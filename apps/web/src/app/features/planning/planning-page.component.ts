@@ -9,44 +9,103 @@ import { ReservationStatusType } from '../../core/models/planning.model';
 import { formatFcfa } from '@residence-blue/shared';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { ActionButtonComponent } from '../../shared/components/action-button/action-button.component';
+import { SeminarCalendarComponent } from './components/seminar-calendar.component';
+
+const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
 
 @Component({
   selector: 'app-planning-page',
   standalone: true,
-  imports: [CommonModule, StatusBadgeComponent, ActionButtonComponent],
+  imports: [CommonModule, StatusBadgeComponent, ActionButtonComponent, SeminarCalendarComponent],
   template: `
     <div class="flex flex-col w-full max-w-full overflow-x-hidden pb-16 text-on-surface" data-testid="planning-page">
-      <!-- 1. EN-TÊTE : Titre et bouton principal Nouvelle réservation -->
-      <header class="flex items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 class="font-headline-md text-2xl sm:text-3xl font-bold tracking-tight text-on-surface">
-            Planning
-          </h1>
-          <p class="font-body-sm text-xs sm:text-sm text-outline mt-0.5">
-            Occupation des {{ planningService.catalogRooms.length }} chambres • Résidence Blue Thiès
-          </p>
-          @if (roomAlertsCount() > 0 && latestRoomAlert(); as latestAlert) {
+      <!-- 1. EN-TÊTE : Titre, bascule Chambres / Salle de séminaire, et bouton Nouvelle réservation -->
+      <header class="flex flex-col gap-4 mb-5">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 class="font-headline-md text-2xl sm:text-3xl font-bold tracking-tight text-on-surface">
+              Planning
+            </h1>
+            <p class="font-body-sm text-xs sm:text-sm text-outline mt-0.5">
+              @if (activePlanningTab() === 'rooms') {
+                Occupation des {{ planningService.catalogRooms.length }} chambres • Résidence Blue Thiès
+              } @else {
+                Calendrier de la salle de séminaire • Résidence Blue Thiès
+              }
+            </p>
+            @if (activePlanningTab() === 'rooms' && roomAlertsCount() > 0 && latestRoomAlert(); as latestAlert) {
+              <button
+                type="button"
+                (click)="acknowledgePlanningAlerts()"
+                data-testid="planning-live-alert-badge"
+                class="mt-2 inline-flex items-center gap-2 min-h-[36px] px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold shadow-xs hover:bg-emerald-100 transition-colors cursor-pointer"
+              >
+                <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
+                <span>{{ roomAlertsCount() }} alerte(s) • {{ latestAlert.message }}</span>
+              </button>
+            }
+          </div>
+          @if (activePlanningTab() === 'rooms') {
             <button
               type="button"
-              (click)="acknowledgePlanningAlerts()"
-              data-testid="planning-live-alert-badge"
-              class="mt-2 inline-flex items-center gap-2 min-h-[36px] px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold shadow-xs hover:bg-emerald-100 transition-colors cursor-pointer"
+              (click)="openNewReservation()"
+              data-testid="planning-header-new-btn"
+              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-on-primary font-title-sm text-sm font-semibold shadow-sm hover:bg-primary-container hover:text-on-primary-container transition-all cursor-pointer shrink-0"
             >
-              <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
-              <span>{{ roomAlertsCount() }} alerte(s) • {{ latestAlert.message }}</span>
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+              <span>+ Nouvelle réservation</span>
             </button>
           }
         </div>
-        <button
-          type="button"
-          (click)="openNewReservation()"
-          data-testid="planning-header-new-btn"
-          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-on-primary font-title-sm text-sm font-semibold shadow-sm hover:bg-primary-container hover:text-on-primary-container transition-all cursor-pointer shrink-0"
+
+        <!-- Deux grands boutons côte à côte : Chambres / Salle de séminaire (choix mémorisé) -->
+        <div
+          class="grid grid-cols-2 gap-2.5 sm:max-w-lg"
+          role="tablist"
+          aria-label="Choisir le planning"
+          data-testid="planning-mode-switcher"
         >
-          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
-          <span>+ Nouvelle réservation</span>
-        </button>
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="activePlanningTab() === 'rooms'"
+            data-testid="planning-tab-rooms"
+            (click)="selectPlanningTab('rooms')"
+            class="min-h-[48px] px-4 py-2.5 rounded-xl border text-base font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            [class.bg-primary]="activePlanningTab() === 'rooms'"
+            [class.text-on-primary]="activePlanningTab() === 'rooms'"
+            [class.border-primary]="activePlanningTab() === 'rooms'"
+            [class.bg-white]="activePlanningTab() !== 'rooms'"
+            [class.text-on-surface]="activePlanningTab() !== 'rooms'"
+            [class.border-outline-variant]="activePlanningTab() !== 'rooms'"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bed</span>
+            <span>Chambres</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="activePlanningTab() === 'seminar'"
+            data-testid="planning-tab-seminar"
+            (click)="selectPlanningTab('seminar')"
+            class="min-h-[48px] px-4 py-2.5 rounded-xl border text-base font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            [class.bg-primary]="activePlanningTab() === 'seminar'"
+            [class.text-on-primary]="activePlanningTab() === 'seminar'"
+            [class.border-primary]="activePlanningTab() === 'seminar'"
+            [class.bg-white]="activePlanningTab() !== 'seminar'"
+            [class.text-on-surface]="activePlanningTab() !== 'seminar'"
+            [class.border-outline-variant]="activePlanningTab() !== 'seminar'"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">meeting_room</span>
+            <span>Salle de séminaire</span>
+          </button>
+        </div>
       </header>
+
+      @if (activePlanningTab() === 'seminar') {
+        <app-seminar-calendar></app-seminar-calendar>
+      } @else {
 
       <!-- 2. BANDE DE 3 CHIFFRES DU JOUR : Arrivées, Départs, Chambres libres (Rien d'autre) -->
       <section
@@ -612,6 +671,7 @@ import { ActionButtonComponent } from '../../shared/components/action-button/act
           </div>
         </aside>
       }
+      }
     </div>
   `
 })
@@ -621,6 +681,9 @@ export class PlanningPageComponent {
   readonly networkService: NetworkService;
 
   private readonly roomsService: RoomsService | null = null;
+
+  /** Choix mémorisé entre « Chambres » et « Salle de séminaire » */
+  readonly activePlanningTab = signal<'rooms' | 'seminar'>('rooms');
 
   constructor(
     planningService?: PlanningService,
@@ -646,6 +709,47 @@ export class PlanningPageComponent {
         this.roomsService = inject(RoomsService, { optional: true });
       } catch {
         this.roomsService = null;
+      }
+    }
+    this.restoreInitialPlanningTab();
+  }
+
+  private restoreInitialPlanningTab(): void {
+    if (typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const tabParam = params.get('tab');
+        if (tabParam === 'seminaire' || tabParam === 'seminar') {
+          this.selectPlanningTab('seminar');
+          return;
+        }
+        if (tabParam === 'chambres' || tabParam === 'rooms') {
+          this.selectPlanningTab('rooms');
+          return;
+        }
+      } catch {
+        // Ignorer
+      }
+    }
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(PLANNING_TAB_STORAGE_KEY);
+        if (saved === 'seminar' || saved === 'rooms') {
+          this.activePlanningTab.set(saved);
+        }
+      } catch {
+        // Ignorer
+      }
+    }
+  }
+
+  selectPlanningTab(tab: 'rooms' | 'seminar'): void {
+    this.activePlanningTab.set(tab);
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(PLANNING_TAB_STORAGE_KEY, tab);
+      } catch {
+        // Ignorer
       }
     }
   }
