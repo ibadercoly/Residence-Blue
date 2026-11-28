@@ -64,6 +64,18 @@ enum PaymentMethod {
   BANK_TRANSFER
 }
 
+enum SeminarBookingStatus {
+  PROVISIONAL
+  CONFIRMED
+  CANCELLED
+}
+
+enum SeminarLunchOption {
+  NONE
+  MENU_1_PLAT
+  BUFFET_2_PLATS
+}
+
 model User {
   id                         String          @id @default(uuid()) @db.Uuid
   email                      String          @unique
@@ -254,6 +266,7 @@ model Guest {
   updatedAt             DateTime      @updatedAt @map("updated_at")
   reservations          Reservation[]
   invoices              Invoice[]
+  seminarBookings       SeminarBooking[]
 
   @@index([phone])
   @@index([email])
@@ -347,6 +360,7 @@ model Invoice {
   updatedAt            DateTime            @updatedAt @map("updated_at")
   lines                InvoiceLine[]
   payments             Payment[]
+  seminarBooking       SeminarBooking?
 
   @@index([reservationId])
   @@index([guestId])
@@ -624,6 +638,52 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([createdAt])
   @@map("audit_log")
+}
+
+model SeminarBooking {
+  id                        String               @id @default(uuid()) @db.Uuid
+  guestId                   String?              @map("guest_id") @db.Uuid
+  guest                     Guest?               @relation(fields: [guestId], references: [id], onDelete: SetNull)
+  clientName                String               @map("client_name")
+  clientPhone               String?              @map("client_phone")
+  billingNinea              String?              @map("billing_ninea")
+  subject                   String?
+  startDate                 DateTime             @map("start_date") @db.Date
+  endDate                   DateTime             @map("end_date") @db.Date
+  daysCount                 Int                  @map("days_count")
+  participantsCount         Int                  @map("participants_count")
+  coffeeBreak               Boolean              @default(false) @map("coffee_break")
+  lunchOption               SeminarLunchOption   @default(NONE) @map("lunch_option")
+  roomUnitPriceFcfa         Int                  @map("room_unit_price_fcfa")
+  coffeeUnitPriceFcfa       Int                  @default(0) @map("coffee_unit_price_fcfa")
+  lunchUnitPriceFcfa        Int                  @default(0) @map("lunch_unit_price_fcfa")
+  dailyTotalFcfa            Int                  @map("daily_total_fcfa")
+  totalFcfa                 Int                  @map("total_fcfa")
+  pricingLinesJson          Json                 @map("pricing_lines_json") @db.JsonB
+  priceOverriddenByDirector Boolean              @default(false) @map("price_overridden_by_director")
+  priceOverrideReason       String?              @map("price_override_reason") @db.Text
+  priceOverriddenById       String?              @map("price_overridden_by_id") @db.Uuid
+  priceOverriddenByName     String?              @map("price_overridden_by_name")
+  status                    SeminarBookingStatus @default(PROVISIONAL)
+  cancellationReason        String?              @map("cancellation_reason") @db.Text
+  cancelledAt               DateTime?            @map("cancelled_at")
+  cancelledById             String?              @map("cancelled_by_id") @db.Uuid
+  cancelledByName           String?              @map("cancelled_by_name")
+  confirmedAt               DateTime?            @map("confirmed_at")
+  confirmedById             String?              @map("confirmed_by_id") @db.Uuid
+  confirmedByName           String?              @map("confirmed_by_name")
+  invoiceId                 String?              @unique @map("invoice_id") @db.Uuid
+  invoice                   Invoice?             @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  reminderNotifiedAt        DateTime?            @map("reminder_notified_at")
+  createdById               String?              @map("created_by_id") @db.Uuid
+  createdByName             String?              @map("created_by_name")
+  createdAt                 DateTime             @default(now()) @map("created_at")
+  updatedAt                 DateTime             @updatedAt @map("updated_at")
+
+  @@index([startDate, endDate])
+  @@index([status])
+  @@index([guestId])
+  @@map("seminar_bookings")
 }
 
 model SyncOperation {
