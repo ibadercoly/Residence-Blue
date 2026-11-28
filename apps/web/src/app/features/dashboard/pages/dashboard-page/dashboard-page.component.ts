@@ -6,6 +6,8 @@ import { RoomsService } from '../../../../core/services/rooms.service';
 import { PlanningService } from '../../../../core/services/planning.service';
 import { FacturationService } from '../../../../facturation-v3/services/facturation.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import { SeminarService } from '../../../../core/services/seminar.service';
+import { SeminarAccueilTodayDto } from '@residence-blue/shared';
 import { AccueilStatsDuJourComponent } from '../../components/accueil-stats-du-jour/accueil-stats-du-jour.component';
 
 @Component({
@@ -95,6 +97,18 @@ import { AccueilStatsDuJourComponent } from '../../components/accueil-stats-du-j
           {{ todayDateFormatted() }}
         </div>
       </div>
+
+      @if (seminarAccueilToday()?.hasSeminar && seminarAccueilToday()?.summaryLine; as semLine) {
+        <a
+          routerLink="/planning"
+          [queryParams]="{ tab: 'seminaire' }"
+          data-testid="accueil-seminar-today-line"
+          class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-950 text-sm font-bold hover:bg-teal-100/80 transition-colors no-underline"
+        >
+          <span class="material-symbols-outlined text-[18px] text-teal-700" aria-hidden="true">meeting_room</span>
+          <span>{{ semLine }}</span>
+        </a>
+      }
 
       <!-- 3. Les 4 Chiffres Clés (Kpi Cards) -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="kpis-section">
@@ -290,11 +304,17 @@ export class DashboardPageComponent {
   readonly planningService = inject(PlanningService, { optional: true });
   readonly facturationService = inject(FacturationService, { optional: true });
   private readonly authService = inject(AuthService, { optional: true });
+  private readonly seminarService = inject(SeminarService, { optional: true });
+
+  readonly seminarAccueilToday = signal<SeminarAccueilTodayDto | null>(null);
 
   constructor() {
     effect(() => {
       if (this.authService?.isAuthenticated()) {
         void this.facturationService?.loadCounter();
+        void this.seminarService?.fetchAccueilToday().then((info) => {
+          this.seminarAccueilToday.set(info);
+        });
       }
     });
   }

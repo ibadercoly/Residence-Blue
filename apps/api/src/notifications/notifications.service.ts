@@ -202,7 +202,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           ? 'MAINTENANCE'
           : raw.category === 'HOUSEKEEPING'
             ? 'HOUSEKEEPING'
-            : 'RESTAURANT',
+            : raw.category === 'SEMINAR'
+              ? 'SEMINAR'
+              : 'RESTAURANT',
       type: raw.type,
       severity: (raw.severity as NotificationSeverity) || 'INFO',
       title: raw.title,
@@ -257,6 +259,33 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         link: params.link || '/chambres',
         importantAlert: Boolean(params.importantAlert),
         targetRoles: normalizedTargets,
+      },
+    });
+    this.emitBufferedEvent({
+      type: 'NOTIFICATION_CREATED',
+      rawMessage: created,
+    });
+    return created;
+  }
+
+  async createSeminarReminderNotification(params: {
+    title: string;
+    detail: string;
+    link?: string;
+  }) {
+    const created = await this.prisma.notificationMessage.create({
+      data: {
+        category: 'SEMINAR',
+        type: 'SEMINAIRE_VEILLE',
+        severity: 'INFO',
+        destinationType: 'SEMINAR',
+        roomNumber: null,
+        destinationLabel: params.detail,
+        guestName: null,
+        title: params.title,
+        link: params.link || '/planning?tab=seminaire',
+        importantAlert: true,
+        targetRoles: ['DIRECTION', 'RECEPTION'],
       },
     });
     this.emitBufferedEvent({
@@ -489,6 +518,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             OR: [
               { category: 'RESTAURANT' },
               { category: 'MAINTENANCE', targetRoles: { has: userRole } },
+              { category: 'SEMINAR', targetRoles: { has: userRole } },
             ],
           }
         : {

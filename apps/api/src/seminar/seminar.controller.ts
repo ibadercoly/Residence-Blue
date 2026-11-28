@@ -43,6 +43,18 @@ export class SeminarController {
     return this.seminarService.getCatalogPrices((req as any)?.user);
   }
 
+  @Get('kitchen/today')
+  @Acces('cuisine', 'LECTURE')
+  getKitchenToday() {
+    return this.seminarService.getKitchenToday();
+  }
+
+  @Get('accueil/today')
+  @Acces('accueil', 'LECTURE')
+  getAccueilToday(@Req() req: Request) {
+    return this.seminarService.getAccueilToday((req as any)?.user);
+  }
+
   @Get('quote')
   @Acces('planning', 'LECTURE')
   getQuote(@Query() query: SeminarQuoteQueryDto, @Req() req: Request) {
@@ -93,5 +105,12 @@ export class SeminarController {
     @Req() req: Request,
   ) {
     return this.seminarService.cancel(id, dto, this.extractActor(req));
+  }
+
+  @Post(':id/invoice')
+  @Acces('planning', 'ECRITURE')
+  @HttpCode(HttpStatus.CREATED)
+  createInvoice(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
+    return this.seminarService.invoiceBooking(id, this.extractActor(req));
   }
 }

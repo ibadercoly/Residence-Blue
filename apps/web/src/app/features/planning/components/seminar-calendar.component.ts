@@ -1326,8 +1326,14 @@ export class SeminarCalendarComponent implements OnInit {
     );
   }
 
-  async invoiceBooking(_bk: SeminarBookingDto): Promise<void> {
-    // Raccordé au backend POST /api/seminar-bookings/:id/invoice dans le Commit 3
+  async invoiceBooking(bk: SeminarBookingDto): Promise<void> {
+    const res = await this.seminarService.invoiceBooking(bk.id);
+    if (res.ok && res.invoiceId) {
+      if (res.booking) {
+        this.selectedBooking.set(res.booking);
+      }
+      this.openInvoice(res.invoiceId);
+    }
   }
 
   openInvoice(invoiceId: string): void {

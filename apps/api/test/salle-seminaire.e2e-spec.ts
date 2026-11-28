@@ -4,6 +4,8 @@ import { PrismaClient, Role } from '@prisma/client';
 import * as supertest from 'supertest';
 import { SEMINAR_SERVICE_CODES } from '@residence-blue/shared';
 import { AppModule } from '../src/app.module';
+import { SeminarService } from '../src/seminar/seminar.service';
+import { addDaysDakarIso, getDakarTodayIso } from '../src/seminar/seminar-pricing.util';
 import { issueDbTestToken } from './auth-test.helper';
 
 const request: any = (supertest as any).default || supertest;
@@ -20,6 +22,7 @@ describe('Salle de séminaire — Données, Concurrence, Prix figé & Droits (e2
   let comptableNoPlanningToken: string;
 
   const createdBookingIds: string[] = [];
+  const createdInvoiceIds: string[] = [];
   const createdUserEmails: string[] = [];
 
   beforeAll(async () => {
@@ -94,6 +97,14 @@ describe('Salle de séminaire — Données, Concurrence, Prix figé & Droits (e2
         where: { id: { in: createdBookingIds } },
       });
     }
+    if (createdInvoiceIds.length > 0) {
+      await prisma.payment.deleteMany({ where: { invoiceId: { in: createdInvoiceIds } } });
+      await prisma.invoiceLine.deleteMany({ where: { invoiceId: { in: createdInvoiceIds } } });
+      await prisma.invoice.deleteMany({ where: { id: { in: createdInvoiceIds } } });
+    }
+    await prisma.notificationMessage.deleteMany({
+      where: { category: 'SEMINAR', destinationLabel: { contains: 'E2E-VEILLE' } },
+    });
     if (createdUserEmails.length > 0) {
       const users = await prisma.user.findMany({
         where: { email: { in: createdUserEmails } },
@@ -357,5 +368,186 @@ describe('Salle de séminaire — Données, Concurrence, Prix figé & Droits (e2
       expect(noAmtList.body[0].dailyTotalFcfa).toBeNull();
       expect(noAmtList.body[0].priceSummaryLine).toBeNull();
     }
+  });
+
+  it('gère facturation unique liée (lignes & totaux exacts), annulée non facturable, info Cuisine sans nom ni prix, Accueil et cloche veille 17h', async () => {
+    // 1. Créer une réservation confirmée pour facturation (2 jours, 20 pers., café + menu 1 plat => 600 000 FCFA)
+    const toInvoice = await request(app.getHttpServer())
+      .post('/api/seminar-bookings')
+      .set('Authorization', `Bearer ${receptionToken}`)
+      .send({
+        clientName: 'SENELEC Thiès',
+        billingNinea: '001122334 2G3',
+        startDate: '2029-07-10',
+        endDate: '2029-07-11',
+        participantsCount: 20,
+        coffeeBreak: true,
+        lunchOption: 'MENU_1_PLAT',
+        status: 'CONFIRMED',
+      });
+    expect(toInvoice.status).toBe(201);
+    createdBookingIds.push(toInvoice.body.id);
+
+    const invRes = await request(app.getHttpServer())
+      .post(`/api/seminar-bookings/${toInvoice.body.id}/invoice`)
+      .set('Authorization', `Bearer ${receptionToken}`);
+    expect(invRes.status).toBe(201);
+    const invoice = invRes.body.invoice;
+    createdInvoiceIds.push(invoice.id);
+    expect(invRes.body.booking.invoiceId).toBe(invoice.id);
+    expect(invoice.totalFcfa).toBe(600000);
+    expect(invoice.tourismTaxFcfa).toBe(0);
+    expect(invoice.lines).toHaveLength(3);
+
+    // 2e facturation refusée (409)
+    const secondInv = await request(app.getHttpServer())
+      .post(`/api/seminar-bookings/${toInvoice.body.id}/invoice`)
+      .set('Authorization', `Bearer ${receptionToken}`);
+    expect(secondInv.status).toBe(409);
+
+    // 2. Réservation annulée non facturable (400)
+    const toCancel = await request(app.getHttpServer())
+      .post('/api/seminar-bookings')
+      .set('Authorization', `Bearer ${receptionToken}`)
+      .send({
+        clientName: 'Client Annulé',
+        startDate: '2029-07-20',
+        endDate: '2029-07-20',
+        participantsCount: 10,
+        coffeeBreak: false,
+        lunchOption: 'NONE',
+        status: 'CONFIRMED',
+      });
+    expect(toCancel.status).toBe(201);
+    createdBookingIds.push(toCancel.body.id);
+
+    await request(app.getHttpServer())
+      .post(`/api/seminar-bookings/${toCancel.body.id}/cancel`)
+      .set('Authorization', `Bearer ${receptionToken}`)
+      .send({ reason: 'Annulation client test' });
+
+    const invCancelled = await request(app.getHttpServer())
+      .post(`/api/seminar-bookings/${toCancel.body.id}/invoice`)
+      .set('Authorization', `Bearer ${receptionToken}`);
+    expect(invCancelled.status).toBe(400);
+
+    // 3. Séminaire du jour (date Dakar) -> info Cuisine (sans nom ni prix, hors flux commandes) + Accueil
+    const todayIso = getDakarTodayIso();
+    // Nettoyer d'éventuelles réservations actives sur todayIso dans residence_blue_e2e
+    const existingToday = await prisma.seminarBooking.findMany({
+      where: {
+        status: { in: ['PROVISIONAL', 'CONFIRMED'] },
+        startDate: { lte: new Date(`${todayIso}T00:00:00.000Z`) },
+        endDate: { gte: new Date(`${todayIso}T00:00:00.000Z`) },
+      },
+    });
+    if (existingToday.length > 0) {
+      await prisma.seminarBooking.deleteMany({
+        where: { id: { in: existingToday.map((b) => b.id) } },
+      });
+    }
+
+    const todayRes = await request(app.getHttpServer())
+      .post('/api/seminar-bookings')
+      .set('Authorization', `Bearer ${receptionToken}`)
+      .send({
+        clientName: 'CONFIDENTIEL-ENTREPRISE-XYZ',
+        startDate: todayIso,
+        endDate: todayIso,
+        participantsCount: 20,
+        coffeeBreak: true,
+        lunchOption: 'MENU_1_PLAT',
+        status: 'CONFIRMED',
+      });
+    expect(todayRes.status).toBe(201);
+    createdBookingIds.push(todayRes.body.id);
+
+    // Cuisine lit /kitchen/today : pas de nom d'entreprise ni de prix !
+    const kitchenRes = await request(app.getHttpServer())
+      .get('/api/seminar-bookings/kitchen/today')
+      .set('Authorization', `Bearer ${kitchenToken}`);
+    expect(kitchenRes.status).toBe(200);
+    expect(kitchenRes.body.hasSeminar).toBe(true);
+    expect(kitchenRes.body.lunchLine).toBe(
+      "Aujourd'hui : séminaire, 20 pauses déjeuner (menu 1 plat)",
+    );
+    expect(kitchenRes.body.coffeeBadge).toBe("Aujourd'hui : séminaire, 20 pauses-café");
+    const rawKitchenJson = JSON.stringify(kitchenRes.body);
+    expect(rawKitchenJson).not.toContain('CONFIDENTIEL-ENTREPRISE-XYZ');
+    expect(rawKitchenJson).not.toContain('100000');
+    expect(rawKitchenJson).not.toContain('300000');
+
+    // Ne doit pas apparaître dans le flux des commandes Cuisine
+    const kitchenOrdersRes = await request(app.getHttpServer())
+      .get('/api/restaurant/orders')
+      .set('Authorization', `Bearer ${kitchenToken}`);
+    if (kitchenOrdersRes.status === 200) {
+      expect(JSON.stringify(kitchenOrdersRes.body)).not.toContain('CONFIDENTIEL-ENTREPRISE-XYZ');
+    }
+
+    // Accueil : 1 ligne avec nom d'entreprise pour Réception
+    const accueilRes = await request(app.getHttpServer())
+      .get('/api/seminar-bookings/accueil/today')
+      .set('Authorization', `Bearer ${receptionToken}`);
+    expect(accueilRes.status).toBe(200);
+    expect(accueilRes.body.hasSeminar).toBe(true);
+    expect(accueilRes.body.summaryLine).toBe(
+      "Séminaire aujourd'hui : CONFIDENTIEL-ENTREPRISE-XYZ, 20 personnes",
+    );
+
+    // 4. Notification cloche la veille à 17 h (heure de Dakar)
+    const tomorrowIso = addDaysDakarIso(todayIso, 1);
+    const existingTomorrow = await prisma.seminarBooking.findMany({
+      where: {
+        status: { in: ['PROVISIONAL', 'CONFIRMED'] },
+        startDate: { lte: new Date(`${tomorrowIso}T00:00:00.000Z`) },
+        endDate: { gte: new Date(`${tomorrowIso}T00:00:00.000Z`) },
+      },
+    });
+    if (existingTomorrow.length > 0) {
+      await prisma.seminarBooking.deleteMany({
+        where: { id: { in: existingTomorrow.map((b) => b.id) } },
+      });
+    }
+
+    const tomorrowRes = await request(app.getHttpServer())
+      .post('/api/seminar-bookings')
+      .set('Authorization', `Bearer ${receptionToken}`)
+      .send({
+        clientName: 'E2E-VEILLE Corp',
+        startDate: tomorrowIso,
+        endDate: tomorrowIso,
+        participantsCount: 20,
+        coffeeBreak: true,
+        lunchOption: 'MENU_1_PLAT',
+        status: 'CONFIRMED',
+      });
+    expect(tomorrowRes.status).toBe(201);
+    createdBookingIds.push(tomorrowRes.body.id);
+
+    const seminarService = app.get(SeminarService);
+    // Avant 17h Dakar (16h59) -> 0 notif
+    const before17 = await seminarService.dispatchEveReminders(new Date(`${todayIso}T16:59:00.000Z`));
+    expect(before17).toBe(0);
+
+    // À 17h05 Dakar -> 1 notif envoyée dans la cloche Réception & Direction
+    const at17 = await seminarService.dispatchEveReminders(new Date(`${todayIso}T17:05:00.000Z`));
+    expect(at17).toBeGreaterThanOrEqual(1);
+
+    // Pas de doublon au second appel
+    const secondCall = await seminarService.dispatchEveReminders(new Date(`${todayIso}T17:10:00.000Z`));
+    expect(secondCall).toBe(0);
+
+    const bellRes = await request(app.getHttpServer())
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${receptionToken}`);
+    expect(bellRes.status).toBe(200);
+    const seminarBell = (bellRes.body.items || []).find(
+      (n: any) =>
+        n.category === 'SEMINAR' &&
+        n.title ===
+          'Demain : séminaire, salle réservée, 20 participants, pause-café et déjeuner (menu)',
+    );
+    expect(seminarBell).toBeDefined();
   });
 });

@@ -4,18 +4,25 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { Prisma, SeminarBookingStatus, SeminarLunchOption } from '@prisma/client';
 import {
+  SeminarAccueilTodayDto,
   SeminarBookingDto,
   SeminarBookingLineSnapshot,
   SeminarCatalogPricesDto,
+  SeminarKitchenTodayDto,
   SeminarQuoteResponseDto,
+  hasScreenAccess,
   hasSpecialPermission,
   isDirectorAccount,
 } from '@residence-blue/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { TariffsService } from '../tariffs/tariffs.service';
+import { BillingService } from '../billing/billing.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
 import {
   CancelSeminarBookingDto,
@@ -25,10 +32,13 @@ import {
   UpdateSeminarBookingDto,
 } from './dto/seminar.dto';
 import {
+  addDaysDakarIso,
   calculateSeminarBookingPrice,
   extractSeminarCatalogPrices,
   formatSeminarConflictMessage,
   formatSeminarPriceSummaryLine,
+  getDakarHour,
+  getDakarTodayIso,
   parseDakarDateStrict,
 } from './seminar-pricing.util';
 
@@ -41,11 +51,32 @@ export interface SeminarActorContext {
 }
 
 @Injectable()
-export class SeminarService {
+export class SeminarService implements OnModuleInit, OnModuleDestroy {
+  private eveReminderTimer: ReturnType<typeof setInterval> | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tariffsService: TariffsService,
+    private readonly billingService: BillingService,
+    private readonly notificationsService: NotificationsService,
   ) {}
+
+  onModuleInit(): void {
+    if (process.env.NODE_ENV !== 'test' && !this.eveReminderTimer) {
+      this.eveReminderTimer = setInterval(() => {
+        void this.dispatchEveReminders().catch(() => 0);
+      }, 5 * 60_000);
+      this.eveReminderTimer.unref?.();
+      void this.dispatchEveReminders().catch(() => 0);
+    }
+  }
+
+  onModuleDestroy(): void {
+    if (this.eveReminderTimer) {
+      clearInterval(this.eveReminderTimer);
+      this.eveReminderTimer = null;
+    }
+  }
 
   private canViewAmounts(user: any): boolean {
     if (!user) return false;
@@ -659,5 +690,264 @@ export class SeminarService {
     });
 
     return this.formatBooking(updated, this.canViewAmounts(actor.user));
+  }
+
+  /**
+   * Crée la note/facture d'entreprise liée à la réservation de salle (une seule fois).
+   * Réutilise BillingService.create() sans modifier TVA ni numérotation.
+   */
+  async invoiceBooking(id: string, actor: SeminarActorContext) {
+    const existing = await this.prisma.seminarBooking.findUnique({
+      where: { id },
+      include: { invoice: { select: { id: true, invoiceNumber: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('Réservation de salle de séminaire introuvable.');
+    }
+    if (existing.status === SeminarBookingStatus.CANCELLED) {
+      throw new BadRequestException('Une réservation annulée ne peut pas être facturée.');
+    }
+    if (existing.status === SeminarBookingStatus.PROVISIONAL) {
+      throw new BadRequestException(
+        'Confirmez d’abord la réservation avant de générer la facture.',
+      );
+    }
+    if (existing.invoiceId) {
+      throw new ConflictException('Cette réservation de salle a déjà été facturée.');
+    }
+
+    const startIso = this.toDateIso(existing.startDate);
+    const endIso = this.toDateIso(existing.endDate);
+    const periodLabel = startIso === endIso ? startIso : `${startIso} → ${endIso}`;
+    const rawLines = Array.isArray(existing.pricingLinesJson)
+      ? (existing.pricingLinesJson as unknown as SeminarBookingLineSnapshot[])
+      : [];
+
+    const invoiceLines =
+      rawLines.length > 0
+        ? rawLines.map((l) => {
+            const plural = l.quantity > 1 && !l.unitLabel.endsWith('s') ? `${l.unitLabel}s` : l.unitLabel;
+            return {
+              dateLabel: periodLabel,
+              description: l.name,
+              subDescription: `${l.quantity} ${plural} × ${l.unitPriceFcfa} FCFA`,
+              category: 'AUTRES',
+              quantity: l.quantity,
+              quantityLabel: `${l.quantity} ${plural}`,
+              unitPriceFcfa: l.unitPriceFcfa,
+            };
+          })
+        : [
+            {
+              dateLabel: periodLabel,
+              description: `Salle de séminaire (${existing.daysCount} ${existing.daysCount > 1 ? 'jours' : 'jour'})`,
+              category: 'AUTRES',
+              quantity: 1,
+              unitPriceFcfa: existing.totalFcfa,
+            },
+          ];
+
+    const createdInvoice = await this.billingService.create(
+      {
+        guestId: existing.guestId ?? undefined,
+        billingCompanyName: existing.clientName,
+        billingNinea: existing.billingNinea ?? undefined,
+        lines: invoiceLines,
+      },
+      {
+        actorId: actor.userId || undefined,
+        actorName: actor.actorName || 'Réception',
+        actorRole: actor.actorRole || 'RECEPTION',
+        ip: actor.ip || undefined,
+      },
+    );
+
+    const linkedCount = await this.prisma.seminarBooking.updateMany({
+      where: {
+        id: existing.id,
+        invoiceId: null,
+        status: SeminarBookingStatus.CONFIRMED,
+      },
+      data: {
+        invoiceId: createdInvoice.id,
+      },
+    });
+
+    if (linkedCount.count === 0) {
+      // Course concurrente : supprimer la facture orpheline si une autre requête a déjà facturé
+      await this.prisma.invoiceLine.deleteMany({ where: { invoiceId: createdInvoice.id } });
+      await this.prisma.invoice.deleteMany({ where: { id: createdInvoice.id } });
+      throw new ConflictException('Cette réservation de salle a déjà été facturée.');
+    }
+
+    await appendChainedAuditLog(this.prisma, {
+      userId: actor.userId || null,
+      action: 'SEMINAR_BOOKING_INVOICED',
+      entity: 'SeminarBooking',
+      entityId: existing.id,
+      before: { invoiceId: null },
+      after: { invoiceId: createdInvoice.id, totalFcfa: createdInvoice.totalFcfa },
+      ip: actor.ip || null,
+    });
+
+    const updatedBooking = await this.findOne(existing.id, actor.user);
+    return {
+      booking: updatedBooking,
+      invoice: createdInvoice,
+    };
+  }
+
+  /**
+   * Information du jour pour l'écran Cuisine : JAMAIS le nom de l'entreprise ni aucun prix.
+   */
+  async getKitchenToday(referenceDate: Date = new Date()): Promise<SeminarKitchenTodayDto> {
+    const todayIso = getDakarTodayIso(referenceDate);
+    const todayDate = parseDakarDateStrict(todayIso, 'aujourd’hui');
+
+    const activeToday = await this.prisma.seminarBooking.findFirst({
+      where: {
+        status: SeminarBookingStatus.CONFIRMED,
+        startDate: { lte: todayDate },
+        endDate: { gte: todayDate },
+      },
+      select: {
+        participantsCount: true,
+        coffeeBreak: true,
+        lunchOption: true,
+      },
+    });
+
+    if (!activeToday) {
+      return {
+        dateDakarIso: todayIso,
+        hasSeminar: false,
+        participantsCount: 0,
+        coffeeBreak: false,
+        lunchOption: 'NONE',
+        lunchLine: null,
+        coffeeBadge: null,
+      };
+    }
+
+    const p = activeToday.participantsCount;
+    let lunchLine: string | null = null;
+    if (activeToday.lunchOption === SeminarLunchOption.MENU_1_PLAT) {
+      lunchLine = `Aujourd'hui : séminaire, ${p} pauses déjeuner (menu 1 plat)`;
+    } else if (activeToday.lunchOption === SeminarLunchOption.BUFFET_2_PLATS) {
+      lunchLine = `Aujourd'hui : séminaire, ${p} pauses déjeuner (buffet 2 plats)`;
+    }
+
+    const coffeeBadge = activeToday.coffeeBreak
+      ? `Aujourd'hui : séminaire, ${p} pauses-café`
+      : null;
+
+    return {
+      dateDakarIso: todayIso,
+      hasSeminar: true,
+      participantsCount: p,
+      coffeeBreak: activeToday.coffeeBreak,
+      lunchOption: activeToday.lunchOption,
+      lunchLine,
+      coffeeBadge,
+    };
+  }
+
+  /**
+   * Ligne synthétique pour l'écran Accueil :
+   * « Séminaire aujourd'hui : [entreprise], 20 personnes » (nom masqué si pas d'accès Planning).
+   */
+  async getAccueilToday(user: any, referenceDate: Date = new Date()): Promise<SeminarAccueilTodayDto> {
+    const todayIso = getDakarTodayIso(referenceDate);
+    const todayDate = parseDakarDateStrict(todayIso, 'aujourd’hui');
+
+    const activeToday = await this.prisma.seminarBooking.findFirst({
+      where: {
+        status: SeminarBookingStatus.CONFIRMED,
+        startDate: { lte: todayDate },
+        endDate: { gte: todayDate },
+      },
+      select: {
+        clientName: true,
+        participantsCount: true,
+      },
+    });
+
+    if (!activeToday) {
+      return {
+        dateDakarIso: todayIso,
+        hasSeminar: false,
+        clientName: null,
+        participantsCount: 0,
+        summaryLine: null,
+      };
+    }
+
+    const canSeeName =
+      Boolean(user) &&
+      (isDirectorAccount(user) || hasScreenAccess(user, 'planning', 'LECTURE'));
+    const p = activeToday.participantsCount;
+    const personWord = p > 1 ? 'personnes' : 'personne';
+    const summaryLine = canSeeName
+      ? `Séminaire aujourd'hui : ${activeToday.clientName}, ${p} ${personWord}`
+      : `Séminaire aujourd'hui : ${p} ${personWord}`;
+
+    return {
+      dateDakarIso: todayIso,
+      hasSeminar: true,
+      clientName: canSeeName ? activeToday.clientName : null,
+      participantsCount: p,
+      summaryLine,
+    };
+  }
+
+  /**
+   * Envoie dans la cloche de la réception et de la direction, à partir de 17 h (heure de Dakar),
+   * un rappel unique pour tout séminaire confirmé qui commence demain.
+   */
+  async dispatchEveReminders(referenceDate: Date = new Date()): Promise<number> {
+    const dakarHour = getDakarHour(referenceDate);
+    if (dakarHour < 17) return 0;
+
+    const todayIso = getDakarTodayIso(referenceDate);
+    const tomorrowIso = addDaysDakarIso(todayIso, 1);
+    const tomorrowDate = parseDakarDateStrict(tomorrowIso, 'demain');
+
+    const upcoming = await this.prisma.seminarBooking.findMany({
+      where: {
+        status: SeminarBookingStatus.CONFIRMED,
+        startDate: tomorrowDate,
+        reminderNotifiedAt: null,
+      },
+    });
+
+    let sentCount = 0;
+    for (const bk of upcoming) {
+      const claimed = await this.prisma.seminarBooking.updateMany({
+        where: { id: bk.id, reminderNotifiedAt: null },
+        data: { reminderNotifiedAt: referenceDate },
+      });
+      if (claimed.count === 0) continue;
+
+      const optionsParts: string[] = [];
+      if (bk.coffeeBreak) optionsParts.push('pause-café');
+      if (bk.lunchOption === SeminarLunchOption.MENU_1_PLAT) {
+        optionsParts.push('déjeuner (menu)');
+      } else if (bk.lunchOption === SeminarLunchOption.BUFFET_2_PLATS) {
+        optionsParts.push('déjeuner (buffet)');
+      }
+
+      const optionsSuffix =
+        optionsParts.length > 0 ? `, ${optionsParts.join(' et ')}` : '';
+      const title = `Demain : séminaire, salle réservée, ${bk.participantsCount} participants${optionsSuffix}`;
+
+      await this.notificationsService.createSeminarReminderNotification({
+        title,
+        detail: `${bk.clientName} · ${this.toDateIso(bk.startDate)} → ${this.toDateIso(bk.endDate)}`,
+        link: '/planning?tab=seminaire',
+      });
+      sentCount += 1;
+    }
+
+    return sentCount;
   }
 }

@@ -1,7 +1,9 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import {
+  SeminarAccueilTodayDto,
   SeminarBookingDto,
   SeminarCatalogPricesDto,
+  SeminarKitchenTodayDto,
   SeminarLunchOption,
   SeminarQuoteResponseDto,
   hasScreenAccess,
@@ -343,6 +345,66 @@ export class SeminarService {
       return { ok: false, error: msg };
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  async invoiceBooking(
+    id: string,
+  ): Promise<{ ok: boolean; invoiceId?: string; booking?: SeminarBookingDto; error?: string }> {
+    this.saving.set(true);
+    this.clearMessages();
+    try {
+      const res = await fetch(`/api/seminar-bookings/${encodeURIComponent(id)}/invoice`, {
+        method: 'POST',
+        headers: this.buildHeaders(),
+      });
+      if (!res.ok) {
+        const msg = await this.extractError(res, 'Impossible de générer la facture.');
+        this.errorMessage.set(msg);
+        return { ok: false, error: msg };
+      }
+      const body = await res.json();
+      const updatedBooking = body?.booking as SeminarBookingDto | undefined;
+      const invoiceId = body?.invoice?.id || updatedBooking?.invoiceId || undefined;
+      if (updatedBooking) {
+        this.bookings.update((arr) =>
+          arr.map((b) => (b.id === updatedBooking.id ? updatedBooking : b)),
+        );
+      }
+      this.successMessage.set('Facture créée dans Facturation.');
+      return { ok: true, invoiceId, booking: updatedBooking };
+    } catch {
+      const msg = 'Erreur réseau lors de la facturation.';
+      this.errorMessage.set(msg);
+      return { ok: false, error: msg };
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async fetchKitchenToday(): Promise<SeminarKitchenTodayDto | null> {
+    try {
+      const res = await fetch('/api/seminar-bookings/kitchen/today', {
+        method: 'GET',
+        headers: this.buildHeaders(),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as SeminarKitchenTodayDto;
+    } catch {
+      return null;
+    }
+  }
+
+  async fetchAccueilToday(): Promise<SeminarAccueilTodayDto | null> {
+    try {
+      const res = await fetch('/api/seminar-bookings/accueil/today', {
+        method: 'GET',
+        headers: this.buildHeaders(),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as SeminarAccueilTodayDto;
+    } catch {
+      return null;
     }
   }
 

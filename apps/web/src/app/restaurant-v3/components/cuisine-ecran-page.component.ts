@@ -10,8 +10,9 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RestaurantOrderV3, isKitchenOnlyRole } from '@residence-blue/shared';
+import { RestaurantOrderV3, SeminarKitchenTodayDto, isKitchenOnlyRole } from '@residence-blue/shared';
 import { AuthService } from '../../core/services/auth.service';
+import { SeminarService } from '../../core/services/seminar.service';
 import {
   computePrepCountdown,
   elapsedMinutesSince,
@@ -145,6 +146,33 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
           </button>
         </div>
       </header>
+
+      <!-- Information séminaire du jour (hors flux commandes, jamais de nom ni de prix) -->
+      @if (seminarToday(); as sem) {
+        @if (sem.hasSeminar && (sem.lunchLine || sem.coffeeBadge)) {
+          <div
+            class="shrink-0 bg-amber-50 border-b border-amber-300 text-amber-950 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+            data-testid="cuisine-seminar-banner"
+            role="status"
+          >
+            @if (sem.lunchLine) {
+              <div class="flex items-center gap-2 text-base lg:text-lg font-extrabold" data-testid="cuisine-seminar-lunch-line">
+                <span class="material-symbols-outlined text-[22px] text-amber-800" aria-hidden="true">restaurant</span>
+                <span>{{ sem.lunchLine }}</span>
+              </div>
+            }
+            @if (sem.coffeeBadge) {
+              <span
+                class="inline-flex items-center gap-1.5 rounded-full bg-amber-200/80 border border-amber-400 px-3 py-1 text-sm lg:text-base font-extrabold text-amber-950"
+                data-testid="cuisine-seminar-coffee-badge"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">coffee</span>
+                <span>{{ sem.coffeeBadge }}</span>
+              </span>
+            }
+          </div>
+        }
+      }
 
       <!-- Bandeau nouvelle commande -->
       @if (newOrderBanner(); as banner) {
@@ -699,6 +727,9 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
 export class CuisineEcranPageComponent implements OnInit, OnDestroy {
   readonly restaurant = inject(RestaurantV3Service);
   private readonly auth = inject(AuthService);
+  private readonly seminarService = inject(SeminarService, { optional: true });
+
+  readonly seminarToday = signal<SeminarKitchenTodayDto | null>(null);
 
   readonly filters: ReadonlyArray<{ id: CuisineFilter; label: string }> = [
     { id: 'ALL', label: 'Tout' },
@@ -819,6 +850,14 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
         void this.restaurant.loadKitchenOrders();
       }
     }, 10_000);
+
+    void this.loadKitchenSeminarInfo();
+  }
+
+  private async loadKitchenSeminarInfo(): Promise<void> {
+    if (!this.seminarService) return;
+    const info = await this.seminarService.fetchKitchenToday();
+    this.seminarToday.set(info);
   }
 
   ngOnDestroy(): void {
