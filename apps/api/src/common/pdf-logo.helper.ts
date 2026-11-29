@@ -3,6 +3,23 @@ import * as path from 'path';
 
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg']);
 
+function getAllowedAssetRoots(): string[] {
+  const roots = [
+    path.resolve(process.cwd(), 'assets'),
+    path.resolve(process.cwd(), 'uploads'),
+    path.resolve(process.cwd(), 'apps/api/assets'),
+    path.resolve(process.cwd(), 'apps/api/uploads'),
+    path.resolve(process.cwd(), 'apps/web/public/assets'),
+  ];
+  if (typeof __dirname !== 'undefined') {
+    roots.unshift(
+      path.resolve(__dirname, '../../assets'),
+      path.resolve(__dirname, '../../../assets'),
+    );
+  }
+  return roots;
+}
+
 function isSafeCustomLogoPath(customPath: string): boolean {
   const trimmed = customPath.trim();
   if (!trimmed || trimmed.includes('\0')) {
@@ -15,15 +32,7 @@ function isSafeCustomLogoPath(customPath: string): boolean {
   }
 
   const resolved = path.resolve(trimmed);
-  const allowedRoots = [
-    path.resolve(__dirname, '../../assets'),
-    path.resolve(__dirname, '../../../assets'),
-    path.resolve(process.cwd(), 'assets'),
-    path.resolve(process.cwd(), 'uploads'),
-    path.resolve(process.cwd(), 'apps/api/assets'),
-    path.resolve(process.cwd(), 'apps/api/uploads'),
-    path.resolve(process.cwd(), 'apps/web/public/assets'),
-  ];
+  const allowedRoots = getAllowedAssetRoots();
 
   return allowedRoots.some((root) => {
     const rel = path.relative(root, resolved);
@@ -40,10 +49,17 @@ export function resolveOfficialLogoPath(customPath?: string | null): string | nu
   const safeCustom =
     customPath && isSafeCustomLogoPath(customPath) ? path.resolve(customPath.trim()) : null;
 
+  const moduleDirCandidates =
+    typeof __dirname !== 'undefined'
+      ? [
+          path.resolve(__dirname, '../../assets/images/logo-residence-blue.png'),
+          path.resolve(__dirname, '../../../assets/images/logo-residence-blue.png'),
+        ]
+      : [];
+
   const candidates = [
     safeCustom,
-    path.resolve(__dirname, '../../assets/images/logo-residence-blue.png'),
-    path.resolve(__dirname, '../../../assets/images/logo-residence-blue.png'),
+    ...moduleDirCandidates,
     path.resolve(process.cwd(), 'assets/images/logo-residence-blue.png'),
     path.resolve(process.cwd(), 'apps/api/assets/images/logo-residence-blue.png'),
     path.resolve(process.cwd(), 'apps/web/public/assets/images/logo-residence-blue.png'),
