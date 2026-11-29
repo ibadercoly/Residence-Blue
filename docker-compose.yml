@@ -74,6 +74,8 @@ services:
       ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:-}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET requis}
       MEDIA_DIR: /app/uploads/rooms
+      # Mode test uniquement : laisser à false en production (active le blocage anti-force-brute par défaut)
+      AUTH_DISABLE_LOGIN_LOCKOUT: ${AUTH_DISABLE_LOGIN_LOCKOUT:-false}
     ports:
       - "${PORT:-3000}:3000"
     volumes:
