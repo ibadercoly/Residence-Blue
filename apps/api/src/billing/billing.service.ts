@@ -5,13 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import * as fs from 'fs';
-import * as path from 'path';
 import PDFDocument from 'pdfkit';
 import * as ExcelJS from 'exceljs';
 import { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
+import { drawCircularOfficialLogo } from '../common/pdf-logo.helper';
 import {
   ArchivesQueryDto,
   CheckoutInvoiceDto,
@@ -1782,38 +1781,21 @@ export class BillingService {
     const doc = new PDFDocument({ margin: 40, size: 'A4' });
     doc.pipe(res);
 
-    // Logo local s'il est configuré et présent sur disque
-    const candidateLogoPaths = [
-      settings.invoiceLogoPath,
-      path.resolve(process.cwd(), 'apps/web/src/assets/images/logo-residence-blue.png'),
-      path.resolve(process.cwd(), 'assets/images/logo-residence-blue.png'),
-    ].filter((p): p is string => !!p);
-
-    let logoRendered = false;
-    for (const logoPath of candidateLogoPaths) {
-      try {
-        if (fs.existsSync(logoPath)) {
-          doc.image(logoPath, 40, 38, { width: 48 });
-          logoRendered = true;
-          break;
-        }
-      } catch {
-        // Ignorer si format non supporté
-      }
-    }
+    // Logo circulaire officiel (découpe strictement circulaire)
+    const logoRendered = drawCircularOfficialLogo(doc, 40, 38, 48, settings.invoiceLogoPath);
 
     if (!logoRendered) {
       doc.save();
-      doc.roundedRect(40, 38, 42, 42, 6).fill('#00666f');
-      doc.fillColor('#ffffff').fontSize(16).text('RB', 40, 51, { width: 42, align: 'center' });
+      doc.circle(64, 62, 22).fill('#00666f');
+      doc.fillColor('#ffffff').fontSize(15).text('RB', 42, 55, { width: 44, align: 'center' });
       doc.restore();
     }
 
     // En-tête hôtel (Paramètres)
-    doc.fillColor('#161d20').fontSize(16).text(settings.legalName || settings.hotelName, 96, 40);
+    doc.fillColor('#161d20').fontSize(16).text(settings.legalName || settings.hotelName, 98, 40);
     doc.fillColor('#3d494a').fontSize(9);
-    doc.text(`${settings.fullAddress} • Tél : ${settings.supportPhone}`, 96, 60);
-    doc.text(`NINEA : ${settings.ninea} • RCCM : ${settings.rccm}`, 96, 73);
+    doc.text(`${settings.fullAddress} • Tél : ${settings.supportPhone}`, 98, 60);
+    doc.text(`NINEA : ${settings.ninea} • RCCM : ${settings.rccm}`, 98, 73);
 
     doc.moveDown(1.8);
     doc.strokeColor('#bdc9ca').lineWidth(1).moveTo(40, doc.y).lineTo(555, doc.y).stroke();
@@ -2036,9 +2018,24 @@ export class BillingService {
 
       const doc = new PDFDocument({ margin: 40, size: 'A4' });
       doc.pipe(res);
-      doc.fillColor('#161d20').fontSize(16).text(`${settings.legalName || settings.hotelName} — CLÔTURE DE CAISSE`);
-      doc.fillColor('#3d494a').fontSize(9.5).text(`${settings.fullAddress} • NINEA : ${settings.ninea} • RCCM : ${settings.rccm}`);
-      doc.moveDown(0.5);
+      const hasClosureLogo = drawCircularOfficialLogo(doc, 40, 38, 44, settings.invoiceLogoPath);
+      const closureHeaderX = hasClosureLogo ? 94 : 40;
+      doc
+        .fillColor('#161d20')
+        .fontSize(15)
+        .text(`${settings.legalName || settings.hotelName} — CLÔTURE DE CAISSE`, closureHeaderX, 42);
+      doc
+        .fillColor('#3d494a')
+        .fontSize(9.5)
+        .text(
+          `${settings.fullAddress} • NINEA : ${settings.ninea} • RCCM : ${settings.rccm}`,
+          closureHeaderX,
+          62,
+        );
+      doc.x = 40;
+      doc.y = 92;
+      doc.strokeColor('#bdc9ca').lineWidth(1).moveTo(40, doc.y).lineTo(555, doc.y).stroke();
+      doc.moveDown(0.6);
       doc.fillColor('#00666f').fontSize(12).text(`Journée du ${new Date(startOfDay).toLocaleDateString('fr-FR')}`);
       doc.moveDown(0.8);
 

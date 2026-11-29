@@ -178,6 +178,17 @@ interface GroupedCategoryLines {
         <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div class="min-w-0 space-y-2">
             <div class="flex flex-wrap items-center gap-2.5">
+              <div class="h-11 w-11 rounded-full shadow-sm shrink-0 overflow-hidden">
+                <img
+                  src="/assets/images/logo-residence-blue.png"
+                  alt="Logo Résidences Blue"
+                  width="44"
+                  height="44"
+                  data-testid="note-sejour-brand-logo"
+                  class="h-full w-full rounded-full object-cover block"
+                />
+              </div>
+
               <a
                 routerLink="/facturation"
                 data-testid="back-to-comptoir"

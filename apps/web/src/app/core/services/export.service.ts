@@ -340,9 +340,12 @@ export class ExportService {
       </head>
       <body>
         <div class="header">
-          <div>
-            <h1 class="title">RÉSIDENCE BLUE • HÔTEL BOUTIQUE</h1>
-            <div class="subtitle">${totalRoomsCount} Clés &bull; Rue 47 Grand Standing, derrière station EDK, Thiès 21000, Sénégal</div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <img src="/assets/images/logo-residence-blue.png" alt="Logo Résidences Blue" width="48" height="48" style="width:48px; height:48px; border-radius:9999px; object-fit:cover; display:block; flex-shrink:0;" />
+            <div>
+              <h1 class="title">RÉSIDENCE BLUE • HÔTEL BOUTIQUE</h1>
+              <div class="subtitle">${totalRoomsCount} Clés &bull; Rue 47 Grand Standing, derrière station EDK, Thiès 21000, Sénégal</div>
+            </div>
           </div>
           <div style="text-align:right;">
             <div style="font-weight:bold; font-size:12px;">${today}</div>

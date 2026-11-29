@@ -8,12 +8,24 @@ import { HotelSettings, HotelSettingsService } from '../../../../core/services/h
   host: { class: 'block w-full min-w-0' },
   template: `
     <section class="mx-auto w-full max-w-4xl space-y-6 overflow-x-hidden px-1 pb-8">
-      <header>
-        <p class="text-sm font-bold uppercase tracking-[0.12em] text-[#005e6a]">Administration</p>
-        <h1 class="mt-1 font-headline text-2xl font-bold text-[#0A2540] sm:text-3xl">Paramètres de l’hôtel</h1>
-        <p class="mt-2 text-sm leading-6 text-slate-600 sm:text-base">
-          Informations légales et taxes appliquées par la Résidence Blue à Grand Standing, Thiès.
-        </p>
+      <header class="flex items-center gap-4">
+        <div class="h-16 w-16 rounded-full shadow-sm shrink-0 overflow-hidden">
+          <img
+            src="/assets/images/logo-residence-blue.webp"
+            alt="Logo Résidences Blue"
+            width="64"
+            height="64"
+            data-testid="hotel-settings-brand-logo"
+            class="h-full w-full rounded-full object-cover block"
+          />
+        </div>
+        <div class="min-w-0">
+          <p class="text-sm font-bold uppercase tracking-[0.12em] text-[#005e6a]">Administration</p>
+          <h1 class="mt-1 font-headline text-2xl font-bold text-[#0A2540] sm:text-3xl">Paramètres de l’hôtel</h1>
+          <p class="mt-2 text-sm leading-6 text-slate-600 sm:text-base">
+            Informations légales et taxes appliquées par la Résidence Blue à Grand Standing, Thiès.
+          </p>
+        </div>
       </header>
 
       @if (errorMessage()) {

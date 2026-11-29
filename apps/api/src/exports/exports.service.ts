@@ -11,6 +11,7 @@ import {
 import { ExportQueryDto } from './dto/export-query.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
+import { drawCircularOfficialLogo } from '../common/pdf-logo.helper';
 
 export function sanitizeSpreadsheetCell(value: any): any {
   if (typeof value === 'string') {
@@ -123,10 +124,12 @@ export class ExportsService {
 
     doc.pipe(res);
 
-    // En-tête officiel Résidence Blue
-    doc.fontSize(18).text('RÉSIDENCE BLUE - GRAND STANDING, THIÈS', { align: 'center' });
-    doc.fontSize(10).fillColor('#64748b').text('Hôtel de charme 12 chambres • Restaurant & Bar', { align: 'center' });
-    doc.moveDown(0.5);
+    // En-tête officiel Résidence Blue avec logo circulaire
+    drawCircularOfficialLogo(doc, 40, 34, 44);
+    doc.fontSize(18).fillColor('#0f172a').text('RÉSIDENCE BLUE - GRAND STANDING, THIÈS', 94, 40, { align: 'left' });
+    doc.fontSize(10).fillColor('#64748b').text('Hôtel de charme 12 chambres • Restaurant & Bar', 94, 62, { align: 'left' });
+    doc.x = 40;
+    doc.y = 86;
     doc.strokeColor('#cbd5e1').lineWidth(1).moveTo(40, doc.y).lineTo(555, doc.y).stroke();
     doc.moveDown(1);
 

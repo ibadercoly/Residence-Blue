@@ -41,8 +41,18 @@ export interface NavItem {
         <!-- Brand Header (fixe en haut) -->
         <div class="h-20 flex items-center justify-between gap-space-md px-gutter shrink-0">
           <div class="flex items-center gap-space-md min-w-0">
-            <div class="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-sm shrink-0">
-              <span class="material-symbols-outlined text-[24px]">hotel</span>
+            <div
+              class="w-11 h-11 rounded-full flex items-center justify-center shadow-sm shrink-0 overflow-hidden"
+              data-adapted-zone="true"
+            >
+              <img
+                src="/assets/images/logo-residence-blue.webp"
+                alt="Logo Résidences Blue"
+                width="44"
+                height="44"
+                data-testid="sidebar-brand-logo"
+                class="w-full h-full rounded-full object-cover block"
+              />
             </div>
             <div class="flex flex-col justify-center min-w-0">
               <span class="font-headline-sm text-headline-sm text-surface-bright tracking-tight truncate leading-tight">

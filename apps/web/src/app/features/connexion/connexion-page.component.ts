@@ -95,8 +95,18 @@ import { HotelSettingsService } from '../../core/services/hotel-settings.service
             <div class="w-full max-w-md mx-auto my-auto flex flex-col">
               <!-- Brand Mark -->
               <div class="flex items-center gap-3 mb-6">
-                <div class="w-11 h-11 rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-md">
-                  <span class="material-symbols-outlined text-[24px]">apartment</span>
+                <div
+                  class="w-11 h-11 rounded-full flex items-center justify-center shadow-md shrink-0 overflow-hidden"
+                  data-adapted-zone="true"
+                >
+                  <img
+                    src="/assets/images/logo-residence-blue.webp"
+                    alt="Logo Résidences Blue"
+                    width="44"
+                    height="44"
+                    data-testid="connexion-brand-logo"
+                    class="w-full h-full rounded-full object-cover block"
+                  />
                 </div>
                 <div>
                   <h1 class="font-headline-sm text-headline-sm font-bold text-primary tracking-tight">Résidence Blue</h1>
