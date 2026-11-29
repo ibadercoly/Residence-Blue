@@ -1,0 +1,890 @@
+GUIDE COMPLET DU MENU RAPPORTS
+Hotel Residence Blue, Thies, Grand Standing
+Document produit a partir du code reel. Aucune regle de gestion n'est changee ici.
+
+1. A QUOI SERT LE MENU RAPPORTS
+
+- Le menu Rapports donne une vue d'ensemble de l'activite de l'hotel.
+- Il repond a quatre questions simples : combien a-t-on vendu, ou viennent les ventes, combien de
+  chambres ont ete occupees, combien d'argent est entre et combien reste a recevoir.
+- Il travaille sur quatre periodes : 30 jours, 3 mois, 12 mois, mois en cours.
+- Il peut comparer la periode choisie avec la periode juste avant.
+- Il montre six chiffres cles, huit diagrammes et un tableau jour par jour.
+- Il peut produire un fichier PDF et un fichier Excel.
+- Il sert a la directrice pour voir la tendance et a la comptable pour controler les chiffres.
+- Il ne remplace pas la Facturation : il ne fait que lire et regrouper des donnees deja
+  enregistrees.
+- Il ne fonctionne pas hors ligne, car les chiffres financiers ne sont pas gardes sur l'appareil.
+- Il ne dit jamais pourquoi un chiffre monte ou descend. Il decrit seulement les faits.
+
+2. QUI PEUT LE VOIR ET QUI NE PEUT PAS
+
+- Peuvent ouvrir le menu : la Direction et la Comptabilite.
+- Preuve serveur : le controleur exige le module rapports actif, l'ecran rapports en lecture et la
+  permission voir_montants (apps/api/src/rapports/rapports.controller.ts:11-12,31-38).
+- Preuve serveur : un controle supplementaire refuse tout compte qui n'est ni directeur ni comptable
+  (apps/api/src/rapports/rapports.controller.ts:34 ; packages/shared/src/access.ts:558-564).
+- Preuve serveur : la liste des profils autorises est DIRECTION et COMPTABLE
+  (apps/api/src/common/services/server-module-config.service.ts:48,58,65).
+- Preuve serveur : les gardes generaux sont module, jeton de connexion, puis roles
+  (apps/api/src/app.module.ts:53-68).
+- Preuve web : le lien Rapports est ajoute apres Facturation seulement si l'utilisateur a l'ecran
+  rapports en lecture (apps/web/src/app/core/services/module-config.service.ts:470-483).
+- Preuve web : la route /rapports exige une session valide et le module rapports actif
+  (apps/web/src/app/app.routes.ts:158-166).
+- Ce que voit la directrice : les memes chiffres que la comptable, car son compte est reconnu comme
+  directeur (packages/shared/src/access.ts:588).
+- Ce que voit la comptable : les memes chiffres, avec les montants, si son compte a la permission
+  voir_montants (apps/api/src/rapports/rapports.controller.ts:37).
+- Si la permission voir_montants manque, les montants du retour JSON sont remplaces par des valeurs
+  vides (apps/api/src/rapports/rapports.controller.ts:37).
+- Les autres profils n'ont pas le lien dans le menu
+  (apps/web/src/app/core/services/module-config.service.ts:481-483).
+- Si un autre profil tape l'adresse /rapports, la route refuse et renvoie vers une page autorisee
+  (apps/web/src/app/app.routes.ts:158-166).
+- Si un autre profil appelle l'API directement, il recoit un refus 403 avec le message Seul le
+  comptable peut voir les rapports (apps/api/src/rapports/rapports.controller.ts:34,69,86).
+- Cote web, un refus 403 affiche Acces non autorise et Acces reserve a la Direction et a la
+  Comptabilite (apps/web/src/app/features/rapports/rapports.service.ts:110-116).
+- Sur telephone, le menu du bas ne contient pas Rapports. Il faut ouvrir le tiroir lateral pour y
+  acceder (apps/web/src/app/shared/components/layout/layout.component.ts:141-156).
+- Les exports ont les memes droits que la lecture. Il n'existe pas de droit d'export separe
+  (apps/api/src/rapports/rapports.controller.ts:62-92).
+
+3. LES REGLES DE CALCUL COMMUNES
+
+3.1 Date utilisee selon le chiffre
+
+- CERTAIN : les ventes et avoirs sont comptes a la date d'emission de la facture, champ issued_at
+  (apps/api/src/rapports/rapports.service.ts:794-795,819-821).
+- CERTAIN : ce n'est pas la date de nuit ou de repas servi. Aucune date de service n'est utilisee
+  pour le chiffre d'affaires (apps/api/src/rapports/rapports.service.ts:783-822).
+- CERTAIN : les encaissements sont comptes a la date du paiement, champ paid_at
+  (apps/api/src/rapports/rapports.service.ts:831,837-838).
+- CERTAIN : les nuits d'hotel sont comptees quand check_in_date est avant ou egal au jour et
+  check_out_date est apres le jour (apps/api/src/rapports/rapports.service.ts:849-855).
+- CERTAIN : les plats sont comptes a la date de creation de la commande, champ created_at
+  (apps/api/src/rapports/rapports.service.ts:921-922).
+- CERTAIN : les origines de reservation comptent soit un sejour qui recouvre la periode, soit une
+  reservation creee dans la periode (apps/api/src/rapports/rapports.service.ts:894-897).
+- A VALIDER : faut-il garder issued_at ou replacer les nuits nuit par nuit ? Le document A-VALIDER
+  pose la question (docs/rapports/A-VALIDER.md:5-7).
+
+3.2 Ce qui est exclu ou deduit
+
+- CERTAIN : les factures annulees sont exclues des ventes
+  (apps/api/src/rapports/rapports.service.ts:793,818).
+- CERTAIN : les paiements rattaches a une facture annulee sont exclus des encaissements
+  (apps/api/src/rapports/rapports.service.ts:835-836).
+- CERTAIN : les commandes annulees sont exclues du classement des plats
+  (apps/api/src/rapports/rapports.service.ts:920).
+- CERTAIN : les reservations annulees et les no-shows sont exclus de l'occupation
+  (apps/api/src/rapports/rapports.service.ts:855).
+- A SURVEILLER : les reservations en attente sont exclues de l'occupation, mais pas du graphique des
+  origines (apps/api/src/rapports/rapports.service.ts:892).
+- CERTAIN : les avoirs sont des documents de type CREDIT_NOTE. Leur montant est deja negatif en base
+  (apps/api/src/rapports/rapports.service.ts:564-565,601-612).
+- CERTAIN : un avoir est impute au prorata des categories de sa facture parente. Si le parent
+  manque, il est recharge depuis la base (apps/api/src/rapports/rapports.service.ts:644-695).
+- CERTAIN : un paiement inverse n'est pas detecte par son drapeau is_reversal. Il est deduit
+  seulement parce que son montant stocke est negatif et qu'il tombe dans la periode
+  (apps/api/src/rapports/rapports.service.ts:825-840).
+- A VALIDER : une inverse enregistree un autre jour que l'original n'est donc pas deduite sur le
+  meme jour.
+
+3.3 Taxes, arrondis et fuseau
+
+- CERTAIN : le chiffre d'affaires, l'hebergement, le restaurant, les autres ventes et les plats sont
+  calcules hors taxes.
+- Source : le service lit subtotal_ht_fcfa et exclut les lignes de categorie TAX
+  (apps/api/src/rapports/rapports.service.ts:787-790,803).
+- CERTAIN : Argent encaisse et Reste a encaisser utilisent des montants TTC. Le code additionne
+  amount_fcfa et balance_fcfa sans les convertir en hors taxes
+  (apps/api/src/rapports/rapports.service.ts:212-213,257-264).
+- Source : amount_fcfa est le montant du paiement et balance_fcfa est le solde de la facture
+  (apps/api/prisma/schema.prisma:415,350).
+- CERTAIN : les montants sont arrondis a l'entier le plus proche avec Math.round
+  (apps/api/src/rapports/rapports.service.ts:105-107).
+- CERTAIN : les pourcentages sont arrondis a l'entier le plus proche
+  (apps/api/src/rapports/rapports.service.ts:284-292,433).
+- CERTAIN : la moyenne de chambres occupees par jour garde une decimale
+  (apps/api/src/rapports/rapports.service.ts:406).
+- EXEMPLE : deux parts arrondies separément peuvent donner 66 % et 28 % avec 7 % pour la troisieme,
+  soit 101 % affiches.
+- CERTAIN : le fuseau est Africa/Dakar, soit UTC+0 toute l'annee
+  (apps/api/src/rapports/rapports-date.util.ts:57-67).
+- CERTAIN : un jour Dakar commence a minuit et se termine avant le lendemain minuit
+  (apps/api/src/rapports/rapports-date.util.ts:69-71).
+- CERTAIN : la reponse indique explicitement timezone Africa/Dakar
+  (apps/api/src/rapports/rapports.service.ts:225-235).
+
+3.4 Classement des ventes
+
+- CERTAIN : une ligne de facture HEBERGEMENT va dans Hebergement
+  (apps/api/src/rapports/rapports.service.ts:787).
+- CERTAIN : une ligne RESTAURANT va dans Restaurant et bar
+  (apps/api/src/rapports/rapports.service.ts:788).
+- CERTAIN : toute autre ligne, sauf TAX, va dans Autres
+  (apps/api/src/rapports/rapports.service.ts:789).
+- CERTAIN : les lignes TAX ne sont pas incluses dans les ventes hors taxes
+  (apps/api/src/rapports/rapports.service.ts:787-790,675-680).
+- CERTAIN : il n'existe pas de tuile Bar separee. Le bar est soit dans Restaurant et bar, soit dans
+  Autres selon la categorie de la ligne (apps/api/src/rapports/rapports-pdf.helper.ts:171-177).
+- CERTAIN : la categorie de chambre vient du nom du type de chambre, sinon du champ category de la
+  chambre, sinon Standard (apps/api/src/rapports/rapports.service.ts:812,867).
+- CERTAIN : un client de passage est une origine de reservation codee WALK_IN et affichee Client de
+  passage (apps/api/src/rapports/rapports.service.ts:85-103).
+- CERTAIN : il n'y a pas de calcul de vente separe pour les clients de passage. Ils apparaissent
+  seulement dans le graphique des origines.
+
+4. LES PERIODES ET LA COMPARAISON
+
+- Le web propose quatre boutons : 30 jours, 3 mois, 12 mois, Mois en cours
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:511-516).
+- La periode par defaut est 30 jours (apps/web/src/app/features/rapports/rapports.service.ts:21).
+- La case Comparer a la periode precedente est cochee par defaut
+  (apps/web/src/app/features/rapports/rapports.service.ts:22).
+
+4.1 Fenetres exactes
+
+- 30 jours : du jour moins 29 au jour courant inclus. La periode precedente est jour moins 59 a jour
+  moins 30 (apps/api/src/rapports/rapports-date.util.ts:215-230).
+- 3 mois : 90 jours du jour moins 89 au jour courant inclus. La periode precedente est la periode de
+  90 jours juste avant (apps/api/src/rapports/rapports-date.util.ts:176-192).
+- 12 mois : du premier jour du mois moins 11 au jour courant inclus. La periode precedente est du
+  mois moins 23 au mois moins 12 (apps/api/src/rapports/rapports-date.util.ts:195-212).
+- Mois en cours : du premier du mois au jour courant inclus
+  (apps/api/src/rapports/rapports-date.util.ts:152-173).
+- Mois precedant : du premier du mois precedant au meme numero de jour. Si le mois precedent est
+  plus court, on s'arrete a son dernier jour (apps/api/src/rapports/rapports-date.util.ts:154-160).
+- EXEMPLE : le 31 mars est compare du 1er fevrier au 28 fevrier, pas au 31 fevrier.
+
+4.2 Granularite des diagrammes
+
+- 30 jours et mois en cours : un point par jour
+  (apps/api/src/rapports/rapports-date.util.ts:172,230).
+- 3 mois : un point par semaine du lundi au dimanche
+  (apps/api/src/rapports/rapports-date.util.ts:191 ;
+  apps/api/src/rapports/rapports-date.util.ts:85-94).
+- 12 mois : un point par mois calendaire (apps/api/src/rapports/rapports-date.util.ts:211 ;
+  apps/api/src/rapports/rapports.service.ts:730-741).
+
+4.3 Comparaison
+
+- CERTAIN : le serveur calcule les variations des tuiles des que la periode precedente a des donnees
+  et un total positif (apps/api/src/rapports/rapports.service.ts:109-112,222-223).
+- CERTAIN : la variation des chambres occupees est une difference de points de pourcentage, pas un
+  pourcentage (apps/api/src/rapports/rapports.service.ts:295-305).
+- CERTAIN : la case web ne recharge pas les donnees. Elle cache ou affiche les deja calculatees
+  (apps/web/src/app/features/rapports/rapports.service.ts:63-71).
+- CERTAIN : l'appel web principal n'envoie pas la valeur de la case au serveur
+  (apps/web/src/app/features/rapports/rapports.service.ts:103).
+- CERTAIN : la case commande seulement l'affichage des variations dans les tuiles et la courbe
+  pointillee de la periode precedente
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:336,421,453 ;
+  apps/web/src/app/features/rapports/rapports-charts.component.ts:270-275).
+- CERTAIN : l'export PDF recoit la case. L'export Excel ne la recoit pas
+  (apps/web/src/app/features/rapports/rapports.service.ts:150-153).
+- CERTAIN : la courbe precedente n'est dessinee que si elle a au moins deux points non nuls
+  (apps/api/src/rapports/rapports.service.ts:349-359).
+- CERTAIN : si la periode precedente est vide, aucune variation n'est ajoutee et la phrase dit
+  seulement le total (apps/api/src/rapports/rapports-evolution.util.ts:265-300).
+- A VALIDER : une periode precedente avec donnees mais total nul ne donne pas de variation. Le code
+  exige un total superieur a zero.
+
+5. LES TUILES
+
+- Il existe six tuiles possibles et aucune autre (apps/api/src/rapports/rapports.service.ts:266-324
+  ; packages/shared/src/rapports.ts:20-27).
+- Une tuile absente signifie que la valeur est nulle ou qu'il n'y a pas d'activite. Le logiciel
+  n'invente pas de tuile vide (apps/api/src/rapports/rapports.service.ts:266).
+
+5.1 Chiffre d'affaires
+
+- Ce que ca veut dire : le total des ventes hors taxes de l'hotel sur la periode, avoirs deduits.
+- Formule en mots : somme de subtotal_ht_fcfa des factures non annulees emises dans la periode, plus
+  les avoirs de type CREDIT_NOTE dont le montant est negatif.
+- Source : table invoices, champs issued_at, document_type, status, subtotal_ht_fcfa
+  (apps/api/src/rapports/rapports.service.ts:779-822).
+- Exemple EXEMPLE : factures 1 000 000 et 500 000 FCFA, avoir moins 50 000 FCFA. Le chiffre affiche
+  est 1 450 000 FCFA.
+- Comment la lire : une hausse est un bon signe. Une baisse doit etre comparee avec les chambres
+  occupees et les encaissements.
+- Piege : toutes les factures non annulees comptent, meme si is_issued est faux. Le rapport ne
+  filtre pas ce champ (apps/api/prisma/schema.prisma:329).
+- Piege : la date est celle de la facture, pas celle du sejour.
+
+5.2 Hebergement
+
+- Ce que ca veut dire : la part du chiffre d'affaires qui vient des nuits de chambre.
+- Formule en mots : montant hors taxes de la facture reparti entre Hebergement, Restaurant et Autres
+  au prorata des lignes hors taxe.
+- Source : tables invoices et invoice_lines, champs subtotal_ht_fcfa, category, total_price_fcfa
+  (apps/api/src/rapports/rapports.service.ts:787-803).
+- Exemple EXEMPLE : 950 000 FCFA d'hebergement sur 1 450 000 FCFA de chiffre d'affaires. La part
+  affichee est 66 %.
+- Comment la lire : cette tuile doit monter quand les nuits vendues et le prix moyen montent.
+- Piege : un avoir est reparti comme sa facture parente. Une remise globale suit donc les memes
+  proportions.
+
+5.3 Restaurant et bar
+
+- Ce que ca veut dire : la part du chiffre d'affaires qui vient des repas et boissons factures.
+- Formule en mots : meme ventilation que pour l'hebergement, mais avec les lignes de categorie
+  RESTAURANT.
+- Source : table invoice_lines, champ category egal RESTAURANT et champ total_price_fcfa
+  (apps/api/src/rapports/rapports.service.ts:788).
+- Exemple EXEMPLE : 400 000 FCFA de restaurant et bar sur 1 450 000 FCFA. La part affichee est 28 %.
+- Comment la lire : une hausse peut venir des plats ou des boissons. Le rapport ne sépare pas les
+  deux.
+- Piege : une consommation en chambre est dans cette tuile seulement si la ligne est codee
+  RESTAURANT. Sinon elle est dans Autres.
+
+5.4 Chambres occupees
+
+- Ce que ca veut dire : le pourcentage moyen des chambres actives occupees chaque nuit.
+- Formule en mots : nombre de nuits occupees divise par nombre de chambres actives fois nombre de
+  jours de la periode.
+- Source : tables reservations et rooms, champs check_in_date, check_out_date, status, is_active
+  (apps/api/src/rapports/rapports.service.ts:168,182,847-858).
+- Exemple EXEMPLE : 15 nuits occupees sur 24 possibles, soit 63 %.
+- Comment la lire : plus le pourcentage est haut, plus l'hotel est rempli. Le delta montre des
+  points, pas un pourcentage relatif.
+- Piege : le nombre de chambres actives est celui du jour du rapport. Une chambre desactivee avant
+  la periode peut encore compter dans le numerateur si un vieux sejour la mentionne.
+
+5.5 Argent encaisse
+
+- Ce que ca veut dire : l'argent reellement reçu sur la periode, tous modes de paiement confondus.
+- Formule en mots : somme de amount_fcfa des paiements dont paid_at est dans la periode, hors
+  factures annulees.
+- Source : tables payments et invoices, champs paid_at, amount_fcfa, method, status
+  (apps/api/src/rapports/rapports.service.ts:825-840).
+- Exemple EXEMPLE : 1 200 000 FCFA reçus, dont 600 000 en especes et 600 000 par mobile money.
+- Comment la lire : ce chiffre doit etre compare a la caisse et aux depots bancaires. Il peut
+  depasser le chiffre d'affaires hors taxes, car il est TTC et peut concerner des factures plus
+  anciennes.
+- Piege : les paiements inverses sont deduits seulement si leur montant negatif est dans la meme
+  periode.
+
+5.6 Reste a encaisser
+
+- Ce que ca veut dire : le solde encore du sur les notes ouvertes ou partiellement payees emises
+  dans la periode.
+- Formule en mots : somme de balance_fcfa quand document_type est INVOICE, status est OPEN ou
+  PARTIAL et balance_fcfa est superieur a zero.
+- Source : table invoices, champs issued_at, document_type, status, balance_fcfa
+  (apps/api/src/rapports/rapports.service.ts:256-264).
+- Exemple EXEMPLE : deux notes ouvertes avec 100 000 et 150 000 FCFA de solde. La tuile affiche 250
+  000 FCFA.
+- Comment la lire : un solde eleve doit etre travaille par la comptable. Ce n'est pas une perte,
+  c'est une creance.
+- Piege : le solde est TTC. Les creances des mois precedents ne sont pas incluses dans une vue
+  mensuelle.
+- Piege : il n'y a pas de tuile Autres. Le montant Autres apparait seulement dans les diagrammes et
+  le tableau.
+
+6. LES DIAGRAMMES
+
+- L'ordre affiche dans la page est : evolution, ventes par type et semaine, chambres par jour, jours
+  de la semaine, paiements, origines, categories de chambre, plats.
+- Chaque diagramme disparait des qu'il n'a aucune valeur non nulle. La page affiche alors seulement
+  la ou les autres sections.
+
+6.1 Evolution du chiffre d'affaires
+
+- Ce qu'il montre : les ventes hors taxes par jour, par semaine ou par mois selon la periode.
+- Source : les memes factures que la tuile Chiffre d'affaires
+  (apps/api/src/rapports/rapports.service.ts:326-384).
+- Conditions : au moins deux points non nuls (apps/api/src/rapports/rapports.service.ts:332-333).
+- Lecture : les barres orange sont les ventes reelles. La courte courbe verte est la tendance.
+- Repere tendance : moyenne mobile sur sept jours glissants en vue journaliere, bornee a zero
+  (apps/api/src/rapports/rapports-evolution.util.ts:114-126).
+- En vue 3 mois et 12 mois, la tendance reprend la valeur reelle de la semaine ou du mois
+  (apps/api/src/rapports/rapports-evolution.util.ts:129-191).
+- Repere meilleur : le point non nul le plus haut. Il est marque par une etoile dans une carte et
+  dans la liste des trois sommets
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:242-257,524-532).
+- Repere plus bas : le point non nul le plus faible, avec une fleche vers le bas dans la legende
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:284-287).
+- Repere hausse et baisse : plus grands ecarts entre deux points consecutifs, zero compris
+  (apps/api/src/rapports/rapports-evolution.util.ts:237-262).
+- Repere moyenne : ligne pointillee avec le montant moyen de la periode
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:276-279,415-433).
+- Periode precedente : courbe pointillee seulement si la case est cochee et si l'ancienne periode a
+  deux points non nuls (apps/web/src/app/features/rapports/rapports-charts.component.ts:270-275).
+- Piege : le texte du rapport dit jour du service, mais les points utilisent issued_at
+  (apps/api/src/rapports/rapports-pdf.helper.ts:144).
+- Piege : les jours sans vente comptent dans la tendance et dans les plus gros ecarts. Ils ne
+  comptent pas pour meilleur et plus bas.
+
+6.2 Ventes par type et par semaine
+
+- Ce qu'il montre : une barre empilee par semaine du lundi au dimanche, avec Hebergement, Restaurant
+  et bar, Autres.
+- Source : les ventes par jour regroupees par lundi de semaine
+  (apps/api/src/rapports/rapports.service.ts:744-777).
+- Conditions : au moins une semaine avec un total non nul
+  (apps/api/src/rapports/rapports.service.ts:386-390).
+- Lecture : la hauteur totale est la vente de la semaine. Les couleurs montrent la part de chaque
+  famille.
+- Piege : la premiere et la derniere semaine peuvent etre partielles selon la periode choisie.
+
+6.3 Chambres occupees par jour
+
+- Ce qu'il montre : une barre par jour avec le nombre de chambres occupees, plus une ligne de
+  moyenne.
+- Source : les reservations qui couvrent chaque jour et le nombre de chambres actives
+  (apps/api/src/rapports/rapports.service.ts:392-413).
+- Conditions : au moins une nuit occupee (apps/api/src/rapports/rapports.service.ts:393).
+- Lecture : une barre haute est une bonne journee. La ligne moyenne aide a voir les jours au-dessus
+  ou au-dessous de la moyenne.
+- Le pourcentage par jour est arrondi a l'entier
+  (apps/api/src/rapports/rapports.service.ts:396-397).
+- Piege : la moyenne de chambres par jour est arrondie a une decimale cote serveur, puis a l'unite
+  dans le texte d'aide (apps/web/src/app/features/rapports/rapports-charts.component.ts:1322-1329).
+
+6.4 Argent encaisse par mode de paiement
+
+- Ce qu'il montre : un anneau avec le total et la liste des modes avec leur part.
+- Source : table payments, champs method, amount_fcfa, paid_at
+  (apps/api/src/rapports/rapports.service.ts:415-437).
+- Conditions : le total des encaissements doit etre superieur a zero
+  (apps/api/src/rapports/rapports.service.ts:416).
+- Les cinq modes reconnus sont Especes, Orange Money, Wave, Carte bancaire et Virement
+  (apps/api/src/rapports/rapports.service.ts:77-83).
+- Lecture : le mode principal indique ou l'argent entre. Cela aide a controler la caisse.
+- Piege : tout mode hors de cette liste est ignore sans message
+  (apps/api/src/rapports/rapports.service.ts:421-425).
+- Piege : les parts sont calculees sur la somme des modes positifs, pas sur la tuile Argent
+  encaisse.
+
+6.5 D'ou viennent les reservations
+
+- Ce qu'il montre : les canaux de reservation, avec nombre de sejours et part en pourcentage.
+- Source : table reservations, champs source, check_in_date, check_out_date, created_at, status
+  (apps/api/src/rapports/rapports.service.ts:881-901).
+- Conditions : au moins une ligne avec source non vide
+  (apps/api/src/rapports/rapports.service.ts:893,440).
+- Lecture : canal principal montre le moyen le plus utilise pour reserver.
+- Les codes connus sont traduits, par exemple WALK_IN devient Client de passage
+  (apps/api/src/rapports/rapports.service.ts:85-103).
+- Piege : les reservations en attente sont incluses ici, alors qu'elles sont exclues de
+  l'occupation.
+
+6.6 Ventes par categorie de chambre
+
+- Ce qu'il montre : le montant hors taxes d'hebergement par categorie, avec le nombre de nuits.
+- Source : invoice_lines pour le montant et reservations, rooms, room_types pour les nuits
+  (apps/api/src/rapports/rapports.service.ts:468-489,861-879).
+- Conditions : au moins une categorie avec montant non nul
+  (apps/api/src/rapports/rapports.service.ts:469-473).
+- Lecture : la categorie la plus demandee aide a voir ce qui se vend le plus.
+- Piege : le pourcentage est calcule par rapport au total des categories, pas par rapport au chiffre
+  d'affaires.
+
+6.7 Jours de la semaine
+
+- Ce qu'il montre : la vente moyenne hors taxes pour chaque jour, du lundi au dimanche.
+- Source : les ventes par jour et l'index du jour Dakar
+  (apps/api/src/rapports/rapports.service.ts:491-509).
+- Conditions : au moins une moyenne superieure a zero
+  (apps/api/src/rapports/rapports.service.ts:507).
+- Lecture : le jour le plus rentable est celui qui rapporte le plus en moyenne.
+- Piege : dans une periode courte, un jour peut n'apparaitre qu'une ou deux fois. La moyenne est
+  alors fragile.
+
+6.8 Les 10 plats les plus vendus
+
+- Ce qu'il montre : un classement des dix plats ou boissons les plus commandes.
+- Source : tables orders et order_lines, champs status, created_at, name, quantity, total_price_fcfa
+  (apps/api/src/rapports/rapports.service.ts:903-928).
+- Conditions : au moins une ligne de commande non annulee
+  (apps/api/src/rapports/rapports.service.ts:512).
+- Tri : quantite decroissante, puis montant hors taxes decroissant, puis nom
+  (apps/api/src/rapports/rapports.service.ts:925).
+- Lecture : le premier plat est celui qui a ete le plus commande, pas celui qui a rapporte le plus.
+- Piege : le montant hors taxes est estime au prorata de la commande. Si la commande n'a pas de
+  total TTC, le code utilise un taux fixe de 10 %
+  (apps/api/src/rapports/rapports.service.ts:911-917).
+
+7. LES PHRASES EXPLICATIVES
+
+- Aucune phrase ne donne de cause. Les tests interdisent les mots parce que, en raison de, a cause
+  de et grace a (apps/web/e2e/rapports.spec.ts:337-344).
+- Les phrases ci-dessous sont ecrites automatiquement. Elles sont factuelles et ne remplacent pas
+  une analyse.
+
+7.1 Phrases de lecture affichees en haut de page
+
+- Ventes comptees le jour du service (nuit passee, repas servi)
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:308).
+- Annulations non comptees et avoirs deduits automatiquement
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:309).
+- Montants hors taxes, exprimees en FCFA entiers
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:310).
+- Attention : la premiere phrase ne correspond pas a la colonne reellement utilisee. Voir partie 13.
+
+7.2 Phrases du bloc Ce que dit ce graphique
+
+- Ces phrases sont calculees cote serveur et affichees telles quelles
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:534-562).
+- Total : Sur la periode choisie : montant, hausse ou baisse de N % par rapport a la periode
+  precedente. Elle apparait si la precedente a un total positif
+  (apps/api/src/rapports/rapports-evolution.util.ts:273-300).
+- Total sans comparaison : Sur la periode choisie : montant. Elle apparait si la precedente est vide
+  ou nulle (apps/api/src/rapports/rapports-evolution.util.ts:295-300).
+- Meilleur et pire : Meilleur jour ou meilleure periode, puis jour ou periode le plus faible. Il
+  faut au moins deux points non nuls et deux dates differentes
+  (apps/api/src/rapports/rapports-evolution.util.ts:302-315).
+- Tendance : La seconde moitie de la periode est en hausse ou en baisse de N % par rapport a la
+  premiere. Il faut au moins cinq points (apps/api/src/rapports/rapports-evolution.util.ts:317-348).
+- Le texte La deuxieme quinzaine remplace La seconde moitie quand la vue est journaliere et qu'il y
+  a au moins quatorze jours (apps/api/src/rapports/rapports-evolution.util.ts:324-327).
+- Plus forts mouvements : Plus forte hausse du X au Y puis Plus forte baisse du X au Y. Elle
+  apparait des qu'il existe un ecart positif ou negatif
+  (apps/api/src/rapports/rapports-evolution.util.ts:350-375).
+- Habitude : Vos meilleurs jours sont les lundis, mardis, etc. Il faut au moins vingt et un jours,
+  un maximum unique et un montant superieur a zero
+  (apps/api/src/rapports/rapports-evolution.util.ts:377-398).
+- Alerte : Attention : les ventes des 7 derniers jours sont en baisse de N % par rapport aux 7 jours
+  precedents. Il faut au moins quatorze jours et une baisse d'au moins 20 %
+  (apps/api/src/rapports/rapports-evolution.util.ts:400-421).
+
+7.3 Phrases de variation des tuiles
+
+- Si la variation est positive : triangle vers le haut, N % de plus que la periode precedente
+  (apps/web/src/app/features/rapports/rapports-formatting.ts:12-20).
+- Si elle est negative : triangle vers le bas, N % de moins que la periode precedente
+  (apps/web/src/app/features/rapports/rapports-formatting.ts:12-20).
+- Si elle est nulle : Identique a la periode precedente
+  (apps/web/src/app/features/rapports/rapports-formatting.ts:12-20).
+- Ces phrases n'apparaissent que si la case de comparaison est cochee et si la variation existe
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:336,421,453).
+
+7.4 Phrases de resume sous les diagrammes
+
+- Semaines : semaine du ..., montant, dont N % d'hebergement ou de restaurant et bar
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1382-1397).
+- Occupation : Jour le plus rempli : date, N chambre ou chambres sur N
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1399-1409).
+- Jours : Jour le plus rentable en moyenne : jour avec montant par jour
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1411-1417).
+- Paiements : Mode principal : mode avec montant et N % des encaissements
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1419-1425).
+- Origines : Canal principal : canal avec N sejour ou sejours et N % des reservations
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1427-1434).
+- Categories : Categorie la plus demandee : categorie avec montant et N % de l'hebergement
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1436-1442).
+- Plats : Plat le plus commande : nom avec N vente ou ventes et montant
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1444-1451).
+- Aide occupation : En moyenne N % des chambres occupees, avec le nombre de chambres arrondi a
+  l'unite (apps/web/src/app/features/rapports/rapports-charts.component.ts:1322-1329).
+- Une phrase calculee evolutionSummary existe dans le code mais n'est pas affichee. Elle lit
+  revenueEvolution alors que le diagramme lit evolution
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1376-1380).
+
+7.5 Phrases d'etat
+
+- Aucune donnee sur cette periode
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:294-296).
+- Changez de periode ou commencez a enregistrer des sejours et des ventes
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:297-299).
+- Rapports indisponibles hors ligne
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:231).
+- Acces non autorise (apps/web/src/app/features/rapports/rapports-page.component.ts:244).
+- Erreur de chargement (apps/web/src/app/features/rapports/rapports-page.component.ts:268).
+
+8. LE TABLEAU JOUR PAR JOUR
+
+- Titre : Jour par jour
+  (apps/web/src/app/features/rapports/rapports-daily-table.component.ts:98-113).
+- Sous-titre : Detail quotidien des chambres occupees et des ventes hors taxes sur la periode
+  (apps/web/src/app/features/rapports/rapports-daily-table.component.ts:106-108).
+- Colonnes bureau : Jour, Chambres occupees, Hebergement, Restaurant et bar, Autres, Total
+  (apps/web/src/app/features/rapports/rapports-daily-table.component.ts:123-130).
+- Chaque ligne montre le jour au format jour mois annee, puis occupees sur actives, puis les quatre
+  montants (apps/web/src/app/features/rapports/rapports-daily-table.component.ts:132-143).
+- La ligne Total montre nuits occupees sur nuits possibles, puis les quatre totaux
+  (apps/web/src/app/features/rapports/rapports-daily-table.component.ts:146-156).
+- Les lignes sont triees du plus recent au plus ancien par le serveur
+  (apps/api/src/rapports/rapports.service.ts:521-534).
+- La page web ne change pas cet ordre
+  (apps/web/src/app/features/rapports/rapports-daily-table.component.ts:132).
+- Source des lignes : memes ventes par jour et meme occupation que les tuiles
+  (apps/api/src/rapports/rapports.service.ts:521-547).
+- Source des totaux : aggregats de la periode, pas une nouvelle somme faite par la page web
+  (apps/api/src/rapports/rapports.service.ts:536-547).
+- Sur telephone, le tableau devient des cartes avec une carte Total periode
+  (apps/web/src/app/features/rapports/rapports-daily-table.component.ts:159-190).
+- Piege : le tableau peut defiler a l'interieur. La ligne Total reste fixe en bas
+  (apps/web/src/app/features/rapports/rapports-daily-table.component.ts:115-156).
+
+9. LES EXPORTS PDF ET EXCEL
+
+9.1 Droits et nom de fichier
+
+- Les deux exports exigent les memes droits que la lecture
+  (apps/api/src/rapports/rapports.controller.ts:62-92).
+- Si la periode n'a aucune donnee, le serveur refuse avec un message clair
+  (apps/api/src/rapports/rapports-export.service.ts:36-41,79-84).
+- Le nom est rapport-AAAA-MM-JJ.pdf ou rapport-AAAA-MM-JJ.xlsx, avec la date du jour a Dakar
+  (apps/api/src/rapports/rapports-export.service.ts:43-44,86-87).
+- Le web lit le nom dans l'en-tete X-Export-Filename
+  (apps/web/src/app/features/rapports/rapports.service.ts:191-206).
+- Chaque export ecrit une entree dans le journal d'actions : RAPPORT_EXPORT_PDF ou
+  RAPPORT_EXPORT_EXCEL, avec periode, dates, nom, taille et role
+  (apps/api/src/rapports/rapports-export.service.ts:51-65,93-107).
+- Le journal est chaine par empreinte SHA-256 (apps/api/src/common/audit/audit.service.ts:96-166).
+
+9.2 Contenu du PDF
+
+- Format A4, marge de 40 points, logo local, titre, periode et date de generation
+  (apps/api/src/rapports/rapports-pdf.helper.ts:101-138).
+- Le PDF reprend les trois regles de lecture, y compris la phrase jour du service
+  (apps/api/src/rapports/rapports-pdf.helper.ts:142-147).
+- Il affiche les tuiles presentes, puis les huit diagrammes en style vectoriel, puis le bloc Ce que
+  dit ce graphique, puis le tableau jour par jour
+  (apps/api/src/rapports/rapports-pdf.helper.ts:149-234,236-573,575-654).
+- Il affiche un pied de page avec le numero de page
+  (apps/api/src/rapports/rapports-pdf.helper.ts:656-682).
+- Les repères affiches sont les memes que sur l'ecran : meilleur, plus bas, trois sommets, moyenne,
+  plus forte hausse et plus forte baisse.
+- Ce qui n'est pas exporte en detail : la liste complete des raisons de variation, les paiements
+  inverses, les dates de service, la ventilation TVA, les charges et les marges.
+
+9.3 Contenu de l'Excel
+
+- Le classeur contient quatre feuilles (apps/api/src/rapports/rapports-excel.helper.ts:29-285).
+- Feuille Resume : Indicateur, Valeur, Variation ou Part, Explication. Elle contient les six tuiles
+  et les phrases Ce que dit le graphique (apps/api/src/rapports/rapports-excel.helper.ts:50-125).
+- Feuille Jour par jour : Jour, Chambres occupees, Chambres actives, Hebergement, Restaurant et bar,
+  Autres, Total. Le total de chaque ligne est une formule Excel
+  (apps/api/src/rapports/rapports-excel.helper.ts:127-174).
+- Feuille Par type et paiement : tableau hebdomadaire puis tableau des modes de paiement avec part
+  (apps/api/src/rapports/rapports-excel.helper.ts:176-249).
+- Feuille Restaurant : Rang, Plat ou boisson, Quantite vendue, Montant HT
+  (apps/api/src/rapports/rapports-excel.helper.ts:251-285).
+- Si aucun plat, la feuille Restaurant ecrit Aucune vente restaurant sur cette periode
+  (apps/api/src/rapports/rapports-excel.helper.ts:263-266).
+- Les montants sont formates avec le suffixe FCFA et les en-tetes sont figes
+  (apps/api/src/rapports/rapports-excel.helper.ts:5-14,30-32,128-130).
+- Les textes sont nettoyes contre l'injection de formule dans une cellule
+  (apps/api/src/rapports/rapports-excel.helper.ts:40,123,146,202,234,270).
+- Attention : la phrase Montants hors taxes en FCFA entiers est ecrite dans le Resume, alors que les
+  lignes Argent encaisse et Reste a encaisser sont TTC
+  (apps/api/src/rapports/rapports-excel.helper.ts:48,90-108).
+- Le parametre comparer n'est pas transmis a l'Excel. Les variations de la feuille Resume dependent
+  seulement du calcul serveur (apps/web/src/app/features/rapports/rapports.service.ts:150-153).
+
+10. COMMENT VERIFIER QU'UN CHIFFRE EST JUSTE
+
+10.1 Verification du Chiffre d'affaires
+
+- Etape 1 : noter la periode affichee en haut de page et ses deux dates.
+- Etape 2 : ouvrir Facturation et lister les factures emises entre ces deux dates.
+- Etape 3 : exclure les factures annulees.
+- Etape 4 : ajouter les montants hors taxes. Soustraire les avoirs emis sur la meme periode.
+- Etape 5 : comparer avec la tuile Chiffre d'affaires.
+- EXEMPLE : deux factures de 300 000 et 200 000 FCFA moins un avoir de 50 000 FCFA donnent 450 000
+  FCFA.
+- Si le total differe, verifier d'abord les dates d'emission, puis les annulations, puis les avoirs.
+
+10.2 Verification de l'occupation
+
+- Etape 1 : ouvrir le Planning et compter les nuits ou la chambre est occupee chaque jour.
+- Etape 2 : une nuit compte si l'arrivee est avant ou egale au jour et si le depart est apres le
+  jour.
+- Etape 3 : ne pas compter les sejours annules, les no-shows et les sejours en attente.
+- Etape 4 : diviser par le nombre de chambres actives fois le nombre de jours de la periode.
+- Etape 5 : comparer avec le pourcentage de la tuile Chambres occupees et avec le tableau jour par
+  jour.
+- EXEMPLE : 18 nuits sur 24 possibles donnent 75 %.
+
+10.3 Verification de l'argent encaisse
+
+- Etape 1 : ouvrir Facturation puis la liste des paiements de la periode.
+- Etape 2 : additionner les paiements par date de paiement, pas par date de facture.
+- Etape 3 : exclure les paiements lies a une facture annulee.
+- Etape 4 : soustraire les paiements inverses dont le montant est negatif.
+- Etape 5 : comparer avec la tuile Argent encaisse et avec le graphique des modes de paiement.
+- Etape 6 : comparer aussi avec la clôture de caisse. La table cash_closures garde un total
+  theorique et un total compte (apps/api/prisma/schema.prisma:434-450).
+- Attention : le rapport est TTC. Une caisse qui ne contient que des especes ne retrouvera pas les
+  paiements Wave ou carte.
+
+10.4 Verification du reste a encaisser
+
+- Etape 1 : dans Facturation, filtrer les notes ouvertes et partiellement payees emises sur la
+  periode.
+- Etape 2 : additionner les soldes positifs.
+- Etape 3 : comparer avec la tuile Reste a encaisser.
+- Etape 4 : ne pas ajouter les creances des mois precedents. Le rapport ne les inclut pas.
+
+10.5 Controles a faire chaque semaine
+
+- Controler que le total du tableau jour par jour egale le total de la tuile Chiffre d'affaires.
+- Controler que Hebergement plus Restaurant et bar plus Autres donnent le chiffre d'affaires, a un
+  ou deux FCFA pres.
+- Controler que le graphique des modes de paiement retrouve la tuile Argent encaisse.
+- Controler que les jours sans activite neportent pas de montant.
+- Controler que les avoirs apparaissent en deduction sur le jour de leur emission.
+- Controler que la periode precedente n'est comparee que si elle contient des donnees.
+- Garder une trace ecrite des ecarts constates et de leur date de controle.
+
+10.6 Causes habituelles d'ecart
+
+- Une vente a ete enregistree sur un autre jour que le service.
+- Une facture annulee a laisse un paiement ou une ligne.
+- Un avoir est attache a une facture d'un autre mois.
+- Le montant de caisse est TTC alors que le chiffre d'affaires affiche est HT.
+- Un mode de paiement hors liste est ignore par le graphique.
+- Une reservation en attente apparait dans les origines mais pas dans l'occupation.
+- Des donnees de test sont restees en base. Les tests utilisent des prefixes comme FA-RAP- ou
+  FA-E2E-RAP- (apps/api/test/rapports.e2e-spec.ts:45,57 ; apps/web/e2e/rapports.spec.ts:16,25).
+- Le serveur n'a pas la meme heure que Dakar. Le code suppose UTC partout
+  (apps/api/src/rapports/rapports-date.util.ts:57-71).
+
+11. CE QUE LES RAPPORTS NE DISENT PAS
+
+- Les depenses, les achats et les marges : aucun champ de ce type dans la reponse
+  (packages/shared/src/rapports.ts:200-222).
+- La taxe de séjour detaillee : elle est exclue du hors taxes mais n'a pas de ligne propre dans le
+  rapport.
+- La TVA detaillee : aucun montant TVA n'est renvoye (packages/shared/src/rapports.ts:200-222).
+- Les no-shows : ils sont exclus de l'occupation et des origines. Ils n'ont pas de compteur
+  (apps/api/src/rapports/rapports.service.ts:855,892).
+- Les dates personnalisees : le parametre periode n'accepte que 30j, 3m, 12m et mois
+  (apps/api/src/rapports/dto/rapports-query.dto.ts:5-7).
+- Le bar separe : il n'existe pas de tuile ou de graphique specifique au bar.
+- Les clients de passage : seulement une origine de reservation, pas un chiffre d'affaires dedie.
+- Les creances anciennes : Reste a encaisser ne couvre que les notes emises dans la periode.
+- L'historique des chambres actives : le denominateur utilise l'effectif actuel
+  (apps/api/src/rapports/rapports.service.ts:168,182).
+- Les modes de paiement hors liste : ils sont ignores
+  (apps/api/src/rapports/rapports.service.ts:77-83).
+- Les causes d'une baisse ou d'une hausse : le logiciel decrit, il n'explique pas.
+- RevPAR, ADR et ALOS : ces indicateurs de la maquette ne sont pas implementes. Les tests
+  interdisent meme leur nom (apps/web/e2e/rapports.spec.ts:238-242).
+- Les comparaisons avec une periode vide ou nulle : aucune variation n'est alors produite.
+- Le travail hors ligne : les rapports sont bloques sans serveur
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:222-237).
+- Ce qui serait trompeur de conclure : une baisse du chiffre d'affaires peut venir d'un changement
+  de date d'emission, et non d'une baisse reelle d'activite. Une hausse des encaissements peut venir
+  de factures anciennes. Une part de 101 % vient des arrondis, pas d'une erreur de base.
+
+12. QUESTIONS A VALIDER AVEC LA COMPTABLE ET LA DIRECTRICE
+
+- Question 1 : Faut-il garder la date d'emission issued_at ou ventiler les nuits nuit par nuit ?
+  Valeur actuelle du code : issued_at (apps/api/src/rapports/rapports.service.ts:794-795).
+- Question 2 : Faut-il ecrire hors taxes sur les tuiles Argent encaisse et Reste a encaisser ?
+  Valeur actuelle : ce sont des montants TTC
+  (apps/api/src/rapports/rapports.service.ts:212-213,257-264).
+- Question 3 : Les avoirs doivent-ils toujours suivre les proportions de la facture parente ? Valeur
+  actuelle : oui, puis ecart d'arrondi dans Autres ou Hebergement
+  (apps/api/src/rapports/rapports.service.ts:604-612,135-141).
+- Question 4 : Les reservations en attente doivent-elles compter dans les origines ? Valeur actuelle
+  : oui (apps/api/src/rapports/rapports.service.ts:892).
+- Question 5 : Faut-il historiser les chambres actives jour par jour ? Valeur actuelle : une seule
+  valeur, celle du jour du rapport (apps/api/src/rapports/rapports.service.ts:168,182).
+- Question 6 : Le reste a encaisser doit-il inclure les creances plus anciennes ? Valeur actuelle :
+  non (apps/api/src/rapports/rapports.service.ts:257-264).
+- Question 7 : Faut-il accepter que les parts affichees fassent 101 % ? Valeur actuelle : oui,
+  chaque part est arrondie separément (apps/api/src/rapports/rapports.service.ts:284-292).
+- Question 8 : Le taux fixe de 10 % pour estimer le HT des plats doit-il suivre le taux de l'hotel ?
+  Valeur actuelle : 10 % en dur (apps/api/src/rapports/rapports.service.ts:915 ;
+  apps/api/prisma/schema.prisma:610).
+- Question 9 : Que faire des paiements avec un mode inconnu ? Valeur actuelle : ils sont ignores du
+  graphique (apps/api/src/rapports/rapports.service.ts:421-425).
+- Question 10 : La case Comparer doit-elle aussi agir sur l'Excel ? Valeur actuelle : non, l'Excel
+  n'a pas ce parametre (apps/web/src/app/features/rapports/rapports.service.ts:150-153).
+- Question 11 : La taxe de séjour doit-elle apparaitre dans un compte separe ? Valeur actuelle :
+  lignes TAX exclues des ventes (apps/api/src/rapports/rapports.service.ts:676,787-790).
+- Question 12 : Faut-il un suivi separe des clients de passage ? Valeur actuelle : seulement le
+  libelle Client de passage dans les origines (apps/api/src/rapports/rapports.service.ts:97).
+
+13. ETAT REEL DE LA FIABILITE
+
+13.1 problemes constates
+
+- BLOQUANT : aucun probleme bloquant constate dans le code lu.
+- IMPORTANT 1 : le texte dit jour du service alors que les ventes utilisent issued_at. Preuve :
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:308 ;
+  apps/api/src/rapports/rapports-pdf.helper.ts:144 ;
+  apps/api/src/rapports/rapports.service.ts:794-795). Risque : la comptable peut controler le
+  mauvais jour. Correction technique proposee : aligner le texte sur le champ reel ou documenter le
+  choix apres validation.
+- IMPORTANT 2 : le texte dit tous les montants hors taxes, mais deux tuiles sont TTC. Preuve :
+  (apps/web/src/app/features/rapports/rapports-page.component.ts:310 ;
+  apps/api/src/rapports/rapports.service.ts:212-213,257-264). Risque : comparaison fausse avec la
+  caisse. Correction technique proposee : precision dans le libelle, sans changer le calcul.
+- IMPORTANT 3 : les reservations en attente sont incluses dans les origines alors que le document
+  les exclut. Preuve : (docs/rapports/DEFINITIONS.md:26 ;
+  apps/api/src/rapports/rapports.service.ts:892). Risque : canal principal surestime. Correction
+  technique proposee : harmoniser le filtre apres validation.
+- IMPORTANT 4 : les modes de paiement inconnus sont ignores sans message. Preuve :
+  (apps/api/src/rapports/rapports.service.ts:77-83,421-425). Risque : total du graphique different
+  de la tuile. Correction technique proposee : prevoir un libelle Autres modes ou un signalement.
+- IMPORTANT 5 : le HT des plats utilise un taux fixe de 10 % quand le total TTC manque. Preuve :
+  (apps/api/src/rapports/rapports.service.ts:911-917 ; apps/api/prisma/schema.prisma:610). Risque :
+  montant approximatif. Correction technique proposee : lire le taux de l'hotel ou rendre
+  l'estimation visible.
+- IMPORTANT 6 : le denominateur d'occupation utilise les chambres actives actuelles, et le
+  numerateur ne verifie pas is_active. Preuve :
+  (apps/api/src/rapports/rapports.service.ts:168,182,847-858). Risque : pourcentage fausse si
+  l'effectif a change. Correction technique proposee : historiser l'effectif ou filtrer aussi le
+  numerateur apres validation.
+- CONFORT 1 : la case de comparaison n'agit pas sur l'Excel. Preuve :
+  (apps/web/src/app/features/rapports/rapports.service.ts:150-153 ;
+  apps/api/src/rapports/rapports-excel.helper.ts:57-59,94-96). Risque : lecteur et fichier peuvent
+  sembler differents. Correction technique proposee : transmettre le parametre ou documenter le
+  comportement.
+- CONFORT 2 : les parts sont arrondies separément et peuvent totaliser 101 %. Preuve :
+  (apps/api/src/rapports/rapports.service.ts:280-293). Risque : lecture trouble. Correction
+  technique proposee : mentionner l'arrondi dans l'aide.
+- CONFORT 3 : une phrase evolutionSummary est calculee mais jamais affichee. Preuve :
+  (apps/web/src/app/features/rapports/rapports-charts.component.ts:1376-1380). Risque : code mort et
+  confusion pour le developpeur. Correction technique proposee : suppressions ou utilisation, apres
+  decision.
+- CONFORT 4 : la documentation de securite parle de Roles alors que le code utilise Acces. Preuve :
+  (docs/security/rapports.md:9 ; apps/api/src/rapports/rapports.controller.ts:32). Risque :
+  documentation fausse. Correction technique proposee : mettre a jour le document.
+- CONFORT 5 : la documentation annonce Content-Disposition alors que le web utilise
+  X-Export-Filename. Preuve : (docs/security/rapports.md:21 ;
+  apps/api/src/rapports/rapports.controller.ts:47-55). Risque : diagnostic d'export difficile.
+  Correction technique proposee : mettre a jour le document.
+
+13.2 ecarts document et code
+
+- E1 : roles documentes par Roles alors que le code utilise Acces et une fonction de compte.
+- E2 : la liste des roles refusés omet CUISINIER, present dans le schema
+  (apps/api/prisma/schema.prisma:17).
+- E3 : la documentation dit que toutes les aggregations passent par queryRaw, mais trois appels
+  Prisma typés existent (apps/api/src/rapports/rapports.service.ts:164-168,658-668).
+- E4 : en-tete d'export documente differt de l'en-tete reel dans le parcours web.
+- E5 : la documentation dit tous les montants HT, mais deux tuiles sont TTC.
+- E6 : la documentation dit que is_reversal est lu, mais le code ne lit que le signe du montant.
+- E7 : la documentation exclut PENDING des origines, mais le code l'inclut.
+- E8 : la documentation parle du taux de TVA de la commande, mais le code utilise 10 % en secours.
+- E9 : la documentation dit chambres actives pour le denomateur, mais le numerateur ne filtre pas
+  is_active.
+- E10 : le PDF dit jour du service alors que le code utilise issued_at.
+- E11 : la maquette documentee demande quatre cartes avec RevPAR et ADR, alors que le code produit
+  six tuiles sans ces indicateurs (docs/design/COMPOSANTS.md:69 ;
+  apps/web/e2e/rapports.spec.ts:215,244).
+- E12 : la documentation donne l'URL /api/exports/download, alors que le menu utilise
+  /api/rapports/export/pdf et /excel (docs/MODULES.md:154-156 ;
+  apps/web/src/app/features/rapports/rapports.service.ts:164).
+- E13 : A-VALIDER dit ecart ajuste sur la derniere categorie non nulle, mais le code suit Autres
+  puis Hebergement puis Restaurant (docs/rapports/A-VALIDER.md:21 ;
+  apps/api/src/rapports/rapports.service.ts:135-141).
+- E14 : la documentation des exports annonce streaming et plafond, alors que les helpers Rapports
+  construisent un buffer en memoire (docs/security/exports.md:36-38 ;
+  apps/api/src/rapports/rapports-excel.helper.ts:287-288 ;
+  apps/api/src/rapports/rapports-pdf.helper.ts:108-114).
+- Total : quatorze ecarts document et code.
+
+13.3 tests executes
+
+- Base utilisee : residence_blue_e2e uniquement pour les tests d'integration. Le test force ce nom
+  et refuse residence_blue_db (apps/api/test/rapports.e2e-spec.ts:23-30,78-80).
+- Tests unitaires API : 3 suites, 13 tests, tous reussis.
+- Tests unitaires Web : 2 suites, 13 tests, tous reussis.
+- Tests d'integration API : 2 suites, 9 tests, tous reussis.
+- Tests de rapports executes au total : 35 tests reussis.
+- Les tests E2E Playwright n'ont pas ete lances, car ils ecrivent des captures d'ecran et demarrent
+  des serveurs. Cela sortirait de la mission lecture seule.
+- Le build n'a pas ete lance, car il creerait des dossiers de sortie. Cela sortirait aussi de la
+  mission lecture seule.
+- Le resultat des E2E deja ecrits n'est donc pas verifie ici. Il est marque non verifie.
+
+14. GLOSSAIRE
+
+- FCFA : unite d'argent utilisee a Thies et dans le guide, toujours en nombre entier.
+- HT : hors taxes, c'est-a-dire avant ajout de la TVA et des taxes.
+- TTC : toutes taxes comprises, c'est-a-dire montant final paye par le client.
+- Chiffre d'affaires : total des ventes hors taxes de la periode, avoirs deduits.
+- Avoir : document qui annule ou reduit une vente. Son montant est negatif.
+- Annulation : vente ou reservation annulee. Elle ne compte pas dans les ventes.
+- No-show : reservation confirmee mais client jamais venu. Elle ne compte pas dans l'occupation.
+- Nuit ou nuitée : une nuit de chambre occupee entre une arrivee et un depart.
+- Chambre active : chambre marquee comme utilisee dans la base au moment du rapport.
+- Capacite : nombre de chambres actives multiplie par le nombre de jours de la periode.
+- Occupation : part des chambres occupees par rapport a la capacite.
+- Encaissement : paiement reellement reçu, avec sa date et son mode.
+- Reste a encaisser : solde encore du sur une note ouverte ou partiellement payee.
+- Solde : montant restant apres soustraction des paiements deja reçus.
+- Facture ou note : document qui demande payement pour des prestations.
+- Commande : ticket du restaurant, avec ses lignes de plats et boissons.
+- Plat : ligne de commande. Le classement compte les quantites et le montant estime.
+- Part : pourcentage d'une famille de ventes dans le total.
+- Periode : intervalle de dates choisi : 30 jours, 3 mois, 12 mois ou mois en cours.
+- Periode precedente : intervalle de meme longueur juste avant la periode choisie.
+- Comparaison : affichage de la difference avec la periode precedente.
+- Variation : difference en pourcentage entre deux periodes, ou difference de points pour
+  l'occupation.
+- Tendance : ligne lisse qui montre la direction generale des ventes.
+- Moyenne mobile : moyenne calculee sur les sept derniers points disponibles.
+- Meilleur jour : jour avec le plus haut montant non nul.
+- Plus bas : periode avec le plus faible montant non nul.
+- Sommet : un des trois points les plus hauts du graphique.
+- Hausse : augmentation d'un montant d'une periode a l'autre.
+- Baisse : diminution d'un montant d'une periode a l'autre.
+- Mode de paiement : facon de payer : especes, Orange Money, Wave, carte ou virement.
+- Mobile money : paiement par telephone, ici Orange Money ou Wave.
+- Origine : facon dont la reservation est arrivee, par exemple reception ou agence.
+- Canal : autre mot pour origine de reservation.
+- Client de passage : client sans reservation a l'avance, code WALK_IN.
+- Categorie de chambre : type de chambre, par exemple Standard, Deluxe ou Suite.
+- Jour de la semaine : lundi, mardi, mercredi, jeudi, vendredi, samedi ou dimanche.
+- Semaine : periode du lundi au dimanche.
+- Tuile : petite carte de chiffre clé en haut de la page.
+- Diagramme : graphique qui montre une evolution ou une repartition.
+- Tableau jour par jour : liste des jours avec les ventes et l'occupation.
+- Export : fichier PDF ou Excel telecharge depuis la page.
+- PDF : fichier de lecture et d'impression.
+- Excel : fichier de calcul avec plusieurs feuilles.
+- Journal d'actions : liste protegee qui garde la trace des exports.
+- Dakar : ville de l'hotel. Le fuseau Africa/Dakar est utilise pour toutes les dates du rapport.
+- Arrondi : passage d'un nombre avec decimales a un nombre entier le plus proche.
+- Donnees de test : exemples crees par les tests. Ils doivent etre nettoyes pour ne pas fausser les
+  rapports.
+- Clôture de caisse : operation qui compare l'argent theorique et l'argent reellement compte en fin
+  de journee.
+
+15. QUESTIONS FREQUENTES
+
+- Pourquoi ce jour est vide ? Parce qu'aucune facture, aucun paiement, aucune occupation ou aucune
+  commande n'est rattache a cette date. Cela peut aussi etre un jour sans activite.
+- Pourquoi le total ne correspond pas a ma caisse ? Le chiffre d'affaires est HT et date de facture.
+  La caisse est TTC et date de paiement. Ce ne sont pas les memes chiffres.
+- Pourquoi une baisse de 27 % ? Le serveur a compare le total de la periode avec celui de la periode
+  precedente. Le calcul est arrondi a l'entier. Il ne dit pas la cause.
+- Pourquoi la phrase dit jour du service alors que le total vient d'une facture ? C'est une
+  contradiction entre le texte affiche et le champ lu par le code. Voir partie 13.
+- Pourquoi les chiffres ne sont pas disponibles hors ligne ? Les donnees financieres ne sont pas
+  conservees sur l'appareil. La page demande une connexion au serveur.
+- Pourquoi le lien Rapports a disparu du menu ? Votre compte n'a pas l'ecran rapports en lecture, ou
+  le module est desactive.
+- Pourquoi l'API repond acces refuse ? Seuls la Direction et la Comptabilite peuvent lire les
+  rapports.
+- Pourquoi la periode precedente n'apparait pas ? Elle ne contient aucune donnee, ou son total est
+  nul, ou sa courbe a moins de deux points non nuls.
+- Pourquoi le mois precedent s'arrete au 28 ? Le code borne la comparison au dernier jour du mois
+  precedent.
+- Pourquoi les parts font 101 % ? Chaque part est arrondie separement. Un ecart d'un point est
+  possible.
+- Pourquoi le graphique des paiements ne retrouve pas la tuile Argent encaisse ? Un mode hors liste
+  peut etre ignore. Les parts du graphique excluent aussi les montants negatifs.
+- Pourquoi une reservation en attente apparait dans les origines ? Le filtre des origines exclut
+  seulement annule et no-show. Ce point est a valider.
+- Pourquoi une creance ancienne n'apparait pas dans Reste a encaisser ? La tuile ne couvre que les
+  notes emises dans la periode choisie.
+- Pourquoi le plat le plus vendu n'est pas celui qui rapporte le plus ? Le classement utilise la
+  quantite vendue, pas le montant.
+- Pourquoi le rapport n'affiche pas RevPAR ou ADR ? Ces indicateurs de la maquette ne sont pas
+  implementes dans le menu actuel.
+- Pourquoi l'Excel n'a pas la fleche de comparaison que j'ai cochee ? Le parametre comparer n'est
+  envoye qu'au PDF. Les variations de l'Excel viennent du calcul serveur.
+- Comment savoir qu'un export a ete fait ? Chaque export ecrit une entree dans le journal d'actions
+  avec le nom du fichier, la periode et le role.
