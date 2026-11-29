@@ -154,6 +154,14 @@ export class AuthService {
     return (ip || 'unknown').split(',')[0].trim() || 'unknown';
   }
 
+  /**
+   * Par défaut, la protection anti-force-brute (blocage 15 min après 5 échecs) est ACTIVE.
+   * Elle ne peut être désactivée qu'en mode test local explicite via AUTH_DISABLE_LOGIN_LOCKOUT=true.
+   */
+  private isLoginLockoutDisabled(): boolean {
+    return process.env.AUTH_DISABLE_LOGIN_LOCKOUT === 'true';
+  }
+
   private getBucketLockRemainingMs(map: Map<string, ThrottleBucket>, key: string): number {
     const b = map.get(key);
     if (!b) return 0;
@@ -316,11 +324,13 @@ export class AuthService {
   ): Promise<IssuedAuthResult> {
     const loginNormalized = dto.login.trim().toLowerCase();
     const ipKey = this.normalizeIp(meta?.ip);
+    const lockoutDisabled = this.isLoginLockoutDisabled();
 
     // 1. Vérification du throttling par compte ET par IP avant toute fuite d'information
     if (
-      this.getBucketLockRemainingMs(this.ipBuckets, ipKey) > 0 ||
-      this.getBucketLockRemainingMs(this.accountBuckets, loginNormalized) > 0
+      !lockoutDisabled &&
+      (this.getBucketLockRemainingMs(this.ipBuckets, ipKey) > 0 ||
+        this.getBucketLockRemainingMs(this.accountBuckets, loginNormalized) > 0)
     ) {
       throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
     }
@@ -329,16 +339,18 @@ export class AuthService {
       where: { email: loginNormalized },
     });
 
-    if (user?.lockedUntil && user.lockedUntil > new Date()) {
+    if (!lockoutDisabled && user?.lockedUntil && user.lockedUntil > new Date()) {
       throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
     }
 
     // 2. Compte absent, supprimé ou désactivé : même logique de comptage et même message
     if (!user || !user.isActive || user.deletedAt) {
-      const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized);
-      const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey);
-      if (accLocked || ipLocked) {
-        throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
+      if (!lockoutDisabled) {
+        const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized);
+        const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey);
+        if (accLocked || ipLocked) {
+          throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
+        }
       }
       throw new UnauthorizedException(GENERIC_INVALID_CREDENTIALS_MSG);
     }
@@ -346,15 +358,17 @@ export class AuthService {
     // 3. Vérification mot de passe (argon2id ou migration depuis scrypt)
     const passwordValid = await verifyPassword(dto.password, user.passwordHash);
     if (!passwordValid) {
-      const nextFailures = user.failedLogins + 1;
-      const shouldLock = nextFailures >= MAX_ATTEMPTS;
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: {
-          failedLogins: nextFailures,
-          lockedUntil: shouldLock ? new Date(Date.now() + LOCK_DURATION_MS) : null,
-        },
-      });
+      const nextFailures = lockoutDisabled ? 0 : user.failedLogins + 1;
+      const shouldLock = !lockoutDisabled && nextFailures >= MAX_ATTEMPTS;
+      if (!lockoutDisabled) {
+        await this.prisma.user.update({
+          where: { id: user.id },
+          data: {
+            failedLogins: nextFailures,
+            lockedUntil: shouldLock ? new Date(Date.now() + LOCK_DURATION_MS) : null,
+          },
+        });
+      }
       await this.logAudit(
         user.id,
         'LOGIN_FAILED',
@@ -364,10 +378,12 @@ export class AuthService {
         ipKey,
       );
 
-      const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized);
-      const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey);
-      if (shouldLock || accLocked || ipLocked) {
-        throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
+      if (!lockoutDisabled) {
+        const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized);
+        const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey);
+        if (shouldLock || accLocked || ipLocked) {
+          throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
+        }
       }
       throw new UnauthorizedException(GENERIC_INVALID_CREDENTIALS_MSG);
     }
