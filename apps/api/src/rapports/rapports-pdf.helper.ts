@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { RapportsResponse } from '@residence-blue/shared';
+import { drawCircularOfficialLogo } from '../common/pdf-logo.helper';
 
 function fmtFcfa(amount: number | undefined | null): string {
   const safe = Math.round(Number(amount) || 0);
@@ -114,23 +115,25 @@ export async function generateRapportsPdfBuffer(params: {
 
   const pageWidth = doc.page.width - 80; // 515.28 pt
 
-  // En-tête document
+  // En-tête document avec logo circulaire officiel
   doc.save();
   doc.roundedRect(40, 38, pageWidth, 62, 6).fill('#eef5f9');
   doc.restore();
-  doc.fillColor('#004f56').font('Helvetica-Bold').fontSize(16).text(report.hotelName, 52, 48);
+  const hasLogo = drawCircularOfficialLogo(doc, 50, 46, 46);
+  const headerTextX = hasLogo ? 106 : 52;
+  doc.fillColor('#004f56').font('Helvetica-Bold').fontSize(16).text(report.hotelName, headerTextX, 48);
   doc
     .fillColor('#161d20')
     .font('Helvetica-Bold')
     .fontSize(11)
-    .text(`Rapport d'activité — ${report.periodLabel}`, 52, 69);
+    .text(`Rapport d'activité — ${report.periodLabel}`, headerTextX, 69);
   doc
     .fillColor('#3d494a')
     .font('Helvetica')
     .fontSize(8.5)
     .text(
       `Période : du ${report.startDateIso} au ${report.endDateIso} • Généré le ${generatedDateLabel}`,
-      52,
+      headerTextX,
       84,
     );
 

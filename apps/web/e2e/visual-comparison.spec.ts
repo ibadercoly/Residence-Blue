@@ -243,6 +243,10 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
       const topUtils = document.querySelector('.flex.items-center.justify-between.w-full.pb-6');
       if (topUtils) (topUtils as HTMLElement).style.visibility = 'hidden';
 
+      // Masquer l'icône générique de marque de la référence (remplacée par le logo officiel adapté)
+      const refBrandMark = document.querySelector('.w-11.h-11');
+      if (refBrandMark) (refBrandMark as HTMLElement).style.visibility = 'hidden';
+
       // Masquer les profils de démonstration
       const demoBox = document.querySelector('.mb-6.p-3.rounded-xl.bg-surface-container-low');
       if (demoBox) (demoBox as HTMLElement).style.display = 'none';

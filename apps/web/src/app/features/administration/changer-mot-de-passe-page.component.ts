@@ -12,8 +12,15 @@ import { AuthService } from '../../core/services/auth.service';
     <div class="min-h-screen w-full bg-[#f5f7fa] flex items-center justify-center p-4">
       <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-md space-y-6">
         <div class="space-y-2 text-center">
-          <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#005e6a]/10 text-[#005e6a]">
-            <span class="material-symbols-outlined text-[30px]" aria-hidden="true">lock_person</span>
+          <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full shadow-sm overflow-hidden">
+            <img
+              src="/assets/images/logo-residence-blue.webp"
+              alt="Logo Résidences Blue"
+              width="64"
+              height="64"
+              data-testid="change-password-brand-logo"
+              class="h-full w-full rounded-full object-cover block"
+            />
           </div>
           <p class="text-base font-semibold text-[#005e6a]">Première connexion</p>
           <h1 class="font-headline text-2xl sm:text-3xl font-bold text-[#0A2540]">

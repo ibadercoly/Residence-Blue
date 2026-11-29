@@ -278,8 +278,18 @@ import {
               <span class="material-symbols-outlined text-[22px]" aria-hidden="true">menu</span>
             </button>
           }
-          <div class="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-sm flex-shrink-0">
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">hotel</span>
+          <div
+            class="w-9 h-9 rounded-full flex items-center justify-center shadow-sm flex-shrink-0 overflow-hidden"
+            data-adapted-zone="true"
+          >
+            <img
+              src="/assets/images/logo-residence-blue.webp"
+              alt="Logo Résidences Blue"
+              width="36"
+              height="36"
+              data-testid="mobile-header-brand-logo"
+              class="w-full h-full rounded-full object-cover block"
+            />
           </div>
           <div class="flex flex-col min-w-0">
             <span class="font-title-md text-title-md text-primary tracking-tight truncate leading-tight">Résidence Blue</span>
