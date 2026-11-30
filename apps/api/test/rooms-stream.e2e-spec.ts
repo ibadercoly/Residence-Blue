@@ -2,7 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as http from 'http';
 import supertest from 'supertest';
-import { Role, RoomStatus } from '@residence-blue/shared';
+import { Role, RoomInterventionStatus, RoomStatus } from '@residence-blue/shared';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { ServerModuleConfigService } from '../src/common/services/server-module-config.service';
@@ -20,6 +20,7 @@ describe('Flux SSE Chambres (/api/rooms/stream) & Révocation (E2E)', () => {
   let baseUrl: string;
   let testRoomId: string;
   let testRoomNumber: string;
+  let interventionId: string | undefined;
   const tokens: Record<string, { token: string; userId: string }> = {};
   const openReqs: http.ClientRequest[] = [];
 
@@ -77,6 +78,11 @@ describe('Flux SSE Chambres (/api/rooms/stream) & Révocation (E2E)', () => {
   });
 
   afterAll(async () => {
+    if (interventionId) {
+      await prisma.roomInterventionRequest
+        .delete({ where: { id: interventionId } })
+        .catch(() => {});
+    }
     if (testRoomId) {
       await prisma.room.update({
         where: { id: testRoomId },
@@ -144,7 +150,20 @@ describe('Flux SSE Chambres (/api/rooms/stream) & Révocation (E2E)', () => {
       .send({ status: RoomStatus.FREE, reason: 'Chambre nettoyée et prête' })
       .expect(200);
 
-    // Ménage signale une fuite d'eau -> MAINTENANCE
+    // Ménage signale une fuite d'eau -> MAINTENANCE.
+    // Le passage en MAINTENANCE exige désormais une intervention approuvée par la direction.
+    const intervention = await prisma.roomInterventionRequest.create({
+      data: {
+        roomId: testRoomId,
+        reportedById: tokens[Role.HOUSEKEEPING].userId,
+        issueDescription: "Fuite d'eau",
+        status: RoomInterventionStatus.APPROVED,
+        approvedById: tokens[Role.DIRECTION].userId,
+        approvedAt: new Date(),
+      },
+    });
+    interventionId = intervention.id;
+
     await request(app.getHttpServer())
       .patch(`/api/rooms/${testRoomId}/status`)
       .set('Authorization', `Bearer ${tokens[Role.HOUSEKEEPING].token}`)
