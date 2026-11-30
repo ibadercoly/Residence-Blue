@@ -33,7 +33,9 @@ export default defineConfig({
         E2E_API_PORT: '3001',
         E2E_WEB_PORT: '4201',
       },
-      timeout: 120000,
+      timeout: 240000,
+      stdout: 'pipe',
+      stderr: 'pipe',
     },
     {
       command: 'node scripts/serve-dist.mjs',
@@ -45,7 +47,9 @@ export default defineConfig({
         PORT: '4201',
         API_PORT: '3001',
       },
-      timeout: 15000,
+      timeout: 30000,
+      stdout: 'pipe',
+      stderr: 'pipe',
     },
   ],
   projects: [
