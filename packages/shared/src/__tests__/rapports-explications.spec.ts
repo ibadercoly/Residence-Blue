@@ -24,6 +24,7 @@ import {
   RAPPORTS_TILE_COPY,
 } from '../rapports-explications';
 import { RapportsResponse } from '../rapports';
+import { SEED_ROOM_TYPES } from '../rooms';
 
 function countSentenceWords(sentence: string): number {
   const cleaned = sentence
@@ -208,6 +209,14 @@ describe('rapports-explications (textes simples et fonctions pures)', () => {
       assertSimplePlainText(entry.term);
       assertSimplePlainText(entry.explanation);
     }
+  });
+
+  it('cite les categories de chambre reelles du code dans le diagramme', () => {
+    const categoriesCopy = RAPPORTS_CHART_COPY.salesByRoomCategory.voir;
+    for (const roomType of SEED_ROOM_TYPES) {
+      expect(categoriesCopy).toContain(roomType.name);
+    }
+    expect(categoriesCopy).not.toMatch(/Deluxe|Suite/i);
   });
 
   it('formate les variations financières et les points d’occupation avec symbole et hausse/baisse', () => {

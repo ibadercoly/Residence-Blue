@@ -120,7 +120,7 @@ export const RAPPORTS_CHART_COPY: Record<
     lire: 'La plus grande part montre comment arrivent le plus de clients.',
   },
   salesByRoomCategory: {
-    voir: 'Ce que chaque sorte de chambre a rapporté : Standard, Deluxe, Suite.',
+    voir: 'Ce que chaque sorte de chambre a rapporté : Standard, Confort, Appartement.',
     lire: 'La plus grande part est la catégorie qui rapporte le plus.',
   },
   topDishes: {
