@@ -1,66 +1,42 @@
-# Définitions et règles de calcul — Écran Rapports (`/rapports`)
+# Définitions et formulations simples — Écran Rapports (`/rapports`)
 
-Ce document précise les règles retenues côté serveur (`GET /api/rapports`) pour produire les indicateurs, graphiques et tableaux à partir des données réelles de PostgreSQL.
+Ce document présente les règles réelles du serveur (`GET /api/rapports`) et les formulations simples utilisées sur l'écran web, le PDF et la feuille « Lisez-moi » de l'Excel (centralisées dans `packages/shared/src/rapports-explications.ts`).
 
-## 1. Fuseau horaire et périodes
+## 1. Lire ce rapport en 1 minute
 
-- Toutes les bornes et regroupements de dates utilisent exclusivement le fuseau horaire **Africa/Dakar** (UTC+0 permanent).
-- Un jour $J$ couvre l'intervalle semi-ouvert `[J 00:00:00.000Z, J+1 00:00:00.000Z)`.
-- En SQL PostgreSQL sur colonnes `TIMESTAMP(3)` stockées en UTC, la date calendaire Dakar est obtenue par :
-  `("colonne" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Dakar')::date`.
-- Périodes disponibles (`periode`) :
-  - `30j` : 30 derniers jours en cours jusqu'à aujourd'hui inclus ; période précédente = les 30 jours immédiatement antérieurs.
-  - `3m` : 90 derniers jours jusqu'à aujourd'hui inclus ; période précédente = les 90 jours immédiatement antérieurs.
-  - `12m` : 12 mois calendaires complets jusqu'à aujourd'hui inclus (du 1er du mois M-11 à aujourd'hui) ; période précédente = les 12 mois immédiatement antérieurs.
-  - `mois` : du 1er jour du mois calendaire Dakar en cours jusqu'à aujourd'hui inclus (jours 1 à N) ; période précédente = les **mêmes jours 1 à N** du mois calendaire précédent (bornés au dernier jour du mois précédent si N dépasse sa longueur, afin d'éviter toute fausse baisse en cours de mois).
+- Une vente est comptée le jour où la note est faite (`invoices.issued_at`). C'est souvent le jour du départ du client.
+- Les notes annulées ne comptent pas. Les corrections de note (`CREDIT_NOTE`) sont déjà retirées.
+- Les ventes (Chiffre d'affaires, Hébergement, Restaurant et bar, Autres, Top plats) sont **avant les taxes**.
+- **Argent encaissé** (`payments.amount_fcfa`) et **Reste à encaisser** (`invoices.balance_fcfa`) sont **taxes comprises**.
+- Les jours et les heures sont ceux de **Dakar** (`Africa/Dakar`, UTC+0 permanent).
 
-## 2. Montants et unités
+## 2. Périodes et comparaison
 
-- Tous les montants financiers sont exprimés **hors taxes** et stockés / arrondis en **FCFA entiers** (`Math.round`, jamais de décimales).
-- Les pourcentages sont arrondis à l'entier le plus proche (`Math.round`).
+- Périodes proposées : `30j` (30 derniers jours), `3m` (90 derniers jours), `12m` (12 derniers mois calendaires), `mois` (du 1er du mois en cours jusqu'à aujourd'hui inclus).
+- Comparaison : on met à côté la période juste avant, de la même durée (pour `mois`, les mêmes jours `1..N` du mois précédent, bornés au dernier jour du mois précédent).
+- Si la période précédente est vide ou nulle, aucune variation n'est affichée.
+- Les variations des tuiles financières s'affichent toujours avec un symbole et le mot **hausse** ou **baisse**.
+- La variation de **Chambres occupées** s'affiche toujours en **points** (jamais en pourcentage relatif).
 
-## 3. Règles d'inclusion et d'exclusion
+## 3. Chiffres clés (tuiles)
 
-- **Annulations exclues** :
-  - Les factures/notes avec `status = 'CANCELLED'` sont exclues des ventes, encaissements, restes à encaisser et tableaux.
-  - Les réservations avec `status IN ('CANCELLED', 'NO_SHOW', 'PENDING')` ne comptent pas dans l'occupation des chambres ni dans les sources de réservation actives (`CANCELLED` et `NO_SHOW` exclues).
-  - Les commandes restaurant avec `status = 'CANCELLED'` sont exclues du classement des plats.
-- **Avoirs déduits** :
-  - Les documents de type `CREDIT_NOTE` (`status <> 'CANCELLED'`) ont un montant `subtotal_ht_fcfa` négatif et viennent en déduction directe du chiffre d'affaires sur la période de leur date comptable (`issued_at`).
-  - Sur la ventilation par catégorie (Hébergement / Restaurant et bar / Autres), un avoir rattaché à une facture parente est imputé au prorata des catégories de la facture parente (ou en Autres si la facture parente est absente).
-- **Date de consommation / service** :
-  - Factures et avoirs : date de prestation / émission (`issued_at`) en heure de Dakar.
-  - Encaissements : date d'encaissement (`payments.paid_at`) en heure de Dakar, en déduisant les écritures inverses (`is_reversal = true`, montant négatif) et en excluant les paiements liés à une facture annulée.
-  - Occupation chambres : chaque nuit passée $N$ telle que `check_in_date <= N` et `check_out_date > N` sur les séjours confirmés, en cours ou terminés (`CONFIRMED`, `CHECKED_IN`, `CHECKED_OUT`), rapportée au nombre de chambres actives (`rooms.is_active = true`).
-  - Plats restaurant : date de la commande (`orders.created_at`) en heure de Dakar, montants hors taxes proportionnels à `subtotal_ht_fcfa / total_ttc_fcfa` (ou taux de TVA de la commande).
+- **Chiffre d'affaires** (*avant les taxes*) : tout ce que l'hôtel a vendu pendant ces jours ; les notes corrigées sont déjà ajustées.
+- **Hébergement** (*avant les taxes*) : part des ventes qui vient des chambres (« Sur 100 FCFA vendus, X viennent des chambres. »).
+- **Restaurant et bar** (*avant les taxes*) : part des ventes qui vient des repas et des boissons (« Sur 100 FCFA vendus, X viennent du restaurant et du bar. »).
+- **Chambres occupées** : en moyenne, combien de chambres avaient un client chaque nuit (« Chaque nuit, environ X chambres sur Y étaient occupées. »).
+- **Argent encaissé** (*taxes comprises*) : l'argent vraiment payé (espèces, Orange Money, Wave, carte ou virement) ; il peut dépasser les ventes car il compte les taxes et d'anciennes notes.
+- **Reste à encaisser** (*taxes comprises*) : l'argent encore dû sur les notes ouvertes ou partiellement payées émises dans cette période.
 
 ## 4. Condition d'affichage sans données fictives
 
-- Si aucune donnée réelle n'existe sur la période, `hasData = false` et toutes les sections optionnelles sont omises de la réponse JSON.
-- Aucune tuile n'est retournée si sa valeur est nulle sans activité.
-- Comparaisons avec la période précédente : omises si la période précédente ne contient pas de données (`previousPeriodHasData = false` ou base de référence nulle).
-- Diagrammes :
-  - Courbe d'évolution du chiffre d'affaires : au moins 2 points non nuls.
-  - Barres (ventes par semaine, occupation par jour, encaissements par mode, ventes par catégorie, jours de la semaine) : au moins 1 valeur non nulle.
-  - Provenance des réservations : au moins 1 réservation active dotée d'une source non vide.
-  - Top 10 plats : au moins 1 vente restaurant non annulée (classement par quantité décroissante, puis chiffre d'affaires hors taxes décroissant en cas d'égalité).
+- Si aucune donnée réelle n'existe sur la période, `hasData = false` : aucune tuile, aucun diagramme, aucun tableau et aucune explication ne sont affichés.
+- Chaque graphique n'apparaît (avec son cadre « Comment lire ce graphique » et sa ligne « Dans votre cas ») que si ses données réelles existent :
+  - **Évolution du chiffre d'affaires** : au moins 2 points non nuls. La ligne verte montre la **direction générale** (moyenne lissée sur 7 jours en vue quotidienne, valeurs réelles en vue semaine/mois).
+  - **Ventes par type et par semaine**, **Chambres occupées par jour**, **Argent encaissé par mode de paiement**, **D'où viennent les réservations**, **Ventes par catégorie de chambre**, **Jours de la semaine**, **Les 10 plats les plus vendus** : au moins 1 valeur non nulle.
+  - La phrase « Votre meilleur jour est le ... » sous **Jours de la semaine** n'apparaît qu'à partir de **3 semaines (21 jours)** de données et avec un jour gagnant unique.
 
-## 5. Section « Évolution du chiffre d'affaires » et seuils documentés
+## 5. Exports PDF et Excel
 
-La section `evolution` de `GET /api/rapports` est calculée côté serveur en fuseau `Africa/Dakar` à partir des mêmes ventes que les tuiles et le tableau jour par jour.
-
-### Constantes de seuils (`apps/api/src/rapports/rapports-evolution.util.ts`)
-
-| Constante | Valeur | Rôle |
-| --- | --- | --- |
-| `EVOLUTION_MIN_POINTS_BEST_WORST` | `2` | Nombre minimum de périodes non nulles requis pour afficher le diagramme et la phrase meilleur / pire jour. |
-| `EVOLUTION_MIN_POINTS_TREND` | `5` | Nombre minimum de périodes requis pour calculer la phrase de tendance (2e moitié vs 1re moitié). |
-| `EVOLUTION_TREND_WINDOW_DAYS` | `7` | Fenêtre en jours de la moyenne mobile en vue journalière (« Tendance sur 7 jours ») et de la comparaison 7 derniers jours vs 7 jours précédents. |
-| `EVOLUTION_HABIT_MIN_WEEKS` | `3` | Nombre minimum de semaines calendaires (`21` jours) requis pour énoncer la phrase d'habitude sur le meilleur jour de la semaine. |
-| `EVOLUTION_ALERT_DROP_PERCENT` | `20` | Seuil de baisse (en %) des 7 derniers jours par rapport aux 7 jours précédents déclenchant l'alerte neutre (cadre orange). |
-
-### Courbe de tendance monotone et phrases factuelles
-
-- **Courbe de tendance** : moyenne mobile sur 7 jours en vue journalière (`30j`, `mois`), valeurs réelles par semaine (`3m`) ou par mois (`12m`). Tracé par interpolation cubique **monotone** (Fritsch-Carlson) garantissant qu'aucun point intermédiaire ne descend sous `0` ni ne sort de l'intervalle des valeurs voisines.
-- **Phrases « Ce que dit ce graphique »** : 3 à 6 phrases courtes et factuelles générées de manière déterministe côté serveur (jamais par IA, jamais de texte inventé). Chaque phrase est omise si ses données minimales manquent.
-- **Aucune interprétation causale** : aucune phrase ne mentionne de cause (« à cause de », « en raison de », « parce que », « grâce à ») ; les chiffres décrivent uniquement ce qui s'est passé.
+- **PDF** (`GET /api/rapports/export/pdf`) : reprend le bloc « Lire ce rapport en 1 minute », les explications (>= 10 pt) sous chaque tuile et graphique présents, ainsi que le tableau « Jour par jour ».
+- **Excel** (`GET /api/rapports/export/excel`) : inclut la feuille **`Lisez-moi`** (guide simple, explications et glossaire) en complément des 4 feuilles de données (`Résumé`, `Jour par jour`, `Par type et paiement`, `Restaurant`) dont les formules `SUM` et totaux restent inchangés.
+- Aucune phrase ne donne de cause (« à cause de », « en raison de », « parce que », « grâce à »).

@@ -591,11 +591,15 @@ describe('Rapports — GET /api/rapports (e2e sur base de test séparée)', () =
     const wb = new ExcelJSClass.Workbook();
     await wb.xlsx.load(excelRes.body);
     expect(wb.worksheets.map((s: any) => s.name)).toEqual([
+      'Lisez-moi',
       'Résumé',
       'Jour par jour',
       'Par type et paiement',
       'Restaurant',
     ]);
+    const wsGuide = wb.getWorksheet('Lisez-moi');
+    expect(wsGuide).toBeDefined();
+    expect(wsGuide.rowCount).toBeGreaterThan(15);
 
     const pdfAudit = await prisma.auditLog.findFirst({
       where: { action: 'RAPPORT_EXPORT_PDF' },
