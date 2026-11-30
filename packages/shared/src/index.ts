@@ -11,6 +11,7 @@ export * from './exports';
 export * from './modules';
 export * from './accueil';
 export * from './rapports';
+export * from './rapports-explications';
 export * from './access';
 export * from './notifications';
 export * from './seminar';

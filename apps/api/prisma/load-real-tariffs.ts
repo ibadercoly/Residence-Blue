@@ -6,7 +6,8 @@ import {
 
 export { RealTariffsLoadReport, loadRealTariffsAndIdentity };
 
-if (require.main === module) {
+// Exécution CLI uniquement : `require` n'existe pas en ESM (Jest/ts-jest).
+if (process.argv[1] && process.argv[1].endsWith('load-real-tariffs.ts')) {
   const client = new PrismaClient();
   loadRealTariffsAndIdentity(client)
     .then((report) => {

@@ -245,13 +245,14 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
           checkInDate: '2026-12-01',
           checkOutDate: '2026-12-05',
           adultsCount: 2,
-          totalFcfa: 140000,
           depositFcfa: 50000,
         })
         .expect(201);
 
       const reservationId = resCreate.body.id;
       expect(resCreate.body.roomNumber).toBe('106');
+      // Le total est calculé par le serveur, jamais accepté du client (champ interdit par le DTO).
+      expect(resCreate.body.totalFcfa).not.toBe(140000);
 
       // 3. Tentative de réservation qui se chevauche sur la même chambre 106 (doit être refusée 409)
       await request(app.getHttpServer())
@@ -263,7 +264,6 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
           checkInDate: '2026-12-03',
           checkOutDate: '2026-12-07',
           adultsCount: 1,
-          totalFcfa: 140000,
         })
         .expect(409);
 

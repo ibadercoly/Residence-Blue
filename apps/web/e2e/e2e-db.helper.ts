@@ -45,6 +45,9 @@ export function getE2eDatabaseUrl(): string {
       `Sécurité E2E : E2E_DB_NAME (${e2eDb}) ne peut pas être identique à la base de développement (${devDb}).`,
     );
   }
+  if (parsed.hostname === 'localhost') {
+    parsed.hostname = '127.0.0.1';
+  }
   parsed.pathname = `/${e2eDb}`;
   return parsed.toString();
 }

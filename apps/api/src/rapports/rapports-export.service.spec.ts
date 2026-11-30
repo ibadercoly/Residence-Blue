@@ -1,13 +1,21 @@
 import * as ExcelJS from 'exceljs';
-import { RapportsResponse } from '@residence-blue/shared';
+import {
+  RAPPORTS_CAUSAL_WORDS_REGEX,
+  RAPPORTS_FORBIDDEN_WORDS_REGEX,
+  RapportsResponse,
+} from '@residence-blue/shared';
 import { RapportsExportService } from './rapports-export.service';
 
 function extractPdfReadableText(buf: Buffer): string {
   const raw = buf.toString('latin1');
-  const hexSegments = Array.from(raw.matchAll(/<([0-9a-fA-F]{2,})>/g))
-    .filter((m) => m[1].length % 2 === 0 && !/trailer|ID/i.test(raw.slice(Math.max(0, (m.index ?? 0) - 10), m.index)))
-    .map((m) => Buffer.from(m[1], 'hex').toString('latin1'));
-  return `${raw}\n${hexSegments.join('')}`;
+  const blocks = Array.from(raw.matchAll(/BT\b([\s\S]*?)\bET/g));
+  const lines = blocks.map((b) => {
+    const hexRuns = Array.from(b[1].matchAll(/<([0-9a-fA-F]{2,})>/g))
+      .filter((m) => m[1].length % 2 === 0)
+      .map((m) => Buffer.from(m[1], 'hex').toString('latin1'));
+    return hexRuns.join('');
+  });
+  return lines.join('\n');
 }
 
 describe('RapportsExportService (unit)', () => {
@@ -133,12 +141,17 @@ describe('RapportsExportService (unit)', () => {
     expect(raw.startsWith('%PDF-')).toBe(true);
     expect(raw.trimEnd().endsWith('%%EOF')).toBe(true);
     expect(decoded).toContain('Résidence Blue');
+    expect(decoded).toContain('Lire ce rapport en 1 minute');
+    expect(decoded).toContain('Comment lire ce graphique');
+    expect(decoded).toContain('Dans votre cas');
     expect(decoded).toContain('Page 1 /');
+    expect(decoded).not.toMatch(RAPPORTS_FORBIDDEN_WORDS_REGEX);
+    expect(decoded).not.toMatch(RAPPORTS_CAUSAL_WORDS_REGEX);
     expect(auditLogs).toHaveLength(1);
     expect(auditLogs[0].action).toBe('RAPPORT_EXPORT_PDF');
   });
 
-  it('génère un classeur Excel valide avec les 4 feuilles, cellules numériques FCFA et formules SUM', async () => {
+  it('génère un classeur Excel valide avec la feuille Lisez-moi et les 4 feuilles de chiffres, formules SUM et zéro mot interdit', async () => {
     const mockService: any = {
       getReport: async () => sampleReport,
     };
@@ -158,11 +171,36 @@ describe('RapportsExportService (unit)', () => {
     await wb.xlsx.load(out.buffer);
 
     expect(wb.worksheets.map((w: any) => w.name)).toEqual([
+      'Lisez-moi',
       'Résumé',
       'Jour par jour',
       'Par type et paiement',
       'Restaurant',
     ]);
+
+    const wsGuide = wb.getWorksheet('Lisez-moi');
+    expect(wsGuide).toBeDefined();
+    let guideText = '';
+    wsGuide.eachRow((row: any) => {
+      row.eachCell((cell: any) => {
+        if (typeof cell.value === 'string') guideText += ` ${cell.value}`;
+      });
+    });
+    expect(guideText).toContain('Lire ce rapport en 1 minute');
+    expect(guideText).toContain('Avant les taxes');
+    expect(guideText).toContain('Taxes comprises');
+
+    // Aucun mot interdit ni formule causale dans l'ensemble des cellules textuelles du classeur
+    for (const sheet of wb.worksheets) {
+      sheet.eachRow((row: any) => {
+        row.eachCell((cell: any) => {
+          if (typeof cell.value === 'string') {
+            expect(cell.value).not.toMatch(RAPPORTS_FORBIDDEN_WORDS_REGEX);
+            expect(cell.value).not.toMatch(RAPPORTS_CAUSAL_WORDS_REGEX);
+          }
+        });
+      });
+    }
 
     const wsDaily = wb.getWorksheet('Jour par jour');
     expect(wsDaily.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });

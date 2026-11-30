@@ -827,6 +827,14 @@ export class RoomsService {
         },
         include: {
           type: true,
+          tariffCategory: {
+            include: {
+              tariffs: {
+                where: { isActive: true },
+                orderBy: { displayOrder: 'asc' },
+              },
+            },
+          },
         },
       });
 

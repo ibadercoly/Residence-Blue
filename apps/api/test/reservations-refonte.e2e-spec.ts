@@ -12,6 +12,7 @@ describe('Réservations Refonte API (e2e)', () => {
   const createdGuestIds: string[] = [];
   const createdRoomIds: string[] = [];
   let roomTypeId = '';
+  let apartmentCategoryId = '';
   const roleTokens: Record<string, string> = {};
 
   beforeAll(async () => {
@@ -44,6 +45,12 @@ describe('Réservations Refonte API (e2e)', () => {
       });
       roomTypeId = rt.id;
     }
+
+    // Le calcul autoritaire utilise la grille tarifaire réelle : une chambre doit être classée.
+    const apartmentCategory = await prisma.tariffCategory.findUnique({
+      where: { code: 'APPARTEMENT' },
+    });
+    apartmentCategoryId = apartmentCategory!.id;
   }, 30000);
 
   afterAll(async () => {
@@ -194,7 +201,8 @@ describe('Réservations Refonte API (e2e)', () => {
         number: `C1${suffix}`,
         typeId: roomTypeId,
         floor: 2,
-        category: 'Deluxe',
+        category: 'Appartement',
+        tariffCategoryId: apartmentCategoryId,
         status: 'FREE',
         isActive: true,
         adultsCapacity: 2,
@@ -240,7 +248,7 @@ describe('Réservations Refonte API (e2e)', () => {
       })
       .expect(400);
 
-    // 3. Création avec acompte + montant client falsifié (serveur recalcule!) + idempotency
+    // 3. Création avec acompte + idempotency (le serveur recalcule le tarif, aucun total client n'est accepté)
     const idemKey = `res-e2e-${suffix}`;
     const res1 = await request(app.getHttpServer())
       .post('/api/reservations')
@@ -253,7 +261,9 @@ describe('Réservations Refonte API (e2e)', () => {
         checkOutDate: '2026-12-22',
         adultsCount: 2,
         childrenCount: 1,
-        totalFcfa: 1000, // doit être ignoré par le calcul serveur !
+        roomsUsed: 2,
+        // Le total fourni par le client est interdit par le DTO (voir porte de sécurité plus bas) :
+        // on vérifie que le serveur calcule autoritairement 154000 et non 1000.
         depositFcfa: 50000,
         paymentMethod: 'WAVE',
         transactionRef: `WV-${suffix}`,
@@ -264,10 +274,11 @@ describe('Réservations Refonte API (e2e)', () => {
       .expect(201);
 
     createdReservationIds.push(res1.body.id);
-    // 2 nuits * 55000 + taxe (1000 * 2 adultes * 2 nuits = 4000) = 114000
-    expect(res1.body.totalFcfa).toBe(114000);
+    // Grille réelle Appartement 3 personnes / 2 chambres : 2 nuits * 75000 + taxe (1000 * 2 adultes * 2 nuits = 4000)
+    expect(res1.body.totalFcfa).toBe(154000);
+    expect(res1.body.totalFcfa).not.toBe(1000);
     expect(res1.body.depositFcfa).toBe(50000);
-    expect(res1.body.remainingFcfa).toBe(64000);
+    expect(res1.body.remainingFcfa).toBe(104000);
     expect(res1.body.paymentId).toBeTruthy();
 
     // Vérifier écritures AuditLog

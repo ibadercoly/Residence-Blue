@@ -10,7 +10,20 @@ import {
   signal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RapportsResponse } from '@residence-blue/shared';
+import {
+  buildEvolutionCasePhrase,
+  buildOccupancyByDayCasePhrase,
+  buildPaymentsCasePhrase,
+  buildRoomCategoryCasePhrase,
+  buildSourcesCasePhrase,
+  buildTopDishesCasePhrase,
+  buildWeekdayCasePhrase,
+  buildWeeklySalesCasePhrase,
+  getAdditionalEvolutionInsights,
+  getRapportsEvolutionTrendLabel,
+  RAPPORTS_CHART_COPY,
+  RapportsResponse,
+} from '@residence-blue/shared';
 import {
   buildDonutSegments,
   buildOccupancyBarsGeometry,
@@ -19,7 +32,6 @@ import {
   buildWeekdayGeometry,
   formatPlainNumber,
   formatShortDateLabel,
-  formatWeekSummaryLabel,
 } from './rapports-charts.util';
 import { formatRapportsFcfa } from './rapports-formatting';
 
@@ -88,10 +100,40 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
         border-radius: 10px;
         background-color: #f3fafe;
         border: 1px solid #dce4e7;
-        font-size: 12px;
-        line-height: 1.45;
+        font-size: 16px;
+        line-height: 1.5;
         font-weight: 700;
         color: #161d20;
+      }
+
+      .rb-explain-box {
+        margin-top: 16px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background-color: #f3fafe;
+        border: 1px solid #b8cfd3;
+        color: #161d20;
+        font-size: 16px;
+        line-height: 1.5;
+      }
+
+      .rb-explain-box-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 15px;
+        font-weight: 800;
+        color: #004f56;
+        margin-bottom: 8px;
+      }
+
+      .rb-explain-case {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid #cfe0e3;
+        font-size: 16px;
+        font-weight: 700;
+        color: #004f56;
       }
 
       .rb-tooltip-pill {
@@ -231,10 +273,10 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   <p class="rb-chart-help mt-1">
                     {{
                       evo.granularity === 'day'
-                        ? 'Ventes quotidiennes hors taxes (barres) et tendance lissée sur 7 jours (courbe).'
+                        ? 'Ventes quotidiennes avant les taxes (barres) et direction générale sur 7 jours (ligne verte).'
                         : evo.granularity === 'week'
-                          ? 'Ventes hebdomadaires hors taxes sur 3 mois (barres et courbe de tendance).'
-                          : 'Ventes mensuelles hors taxes sur 12 mois (barres et courbe de tendance).'
+                          ? 'Ventes par semaine avant les taxes sur 3 mois (barres et ligne verte).'
+                          : 'Ventes par mois avant les taxes sur 12 mois (barres et ligne verte).'
                     }}
                   </p>
                 </div>
@@ -265,7 +307,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 </span>
                 <span class="inline-flex items-center gap-2 text-[#004f56]" data-testid="legend-trend-label">
                   <span class="inline-block h-1 w-5 rounded bg-[#00666f]"></span>
-                  <span>{{ evo.trendLabel }}</span>
+                  <span>{{ evoTrendLabel() }}</span>
                 </span>
                 @if (comparePrevious && geo.prevPath) {
                   <span class="inline-flex items-center gap-2 text-[#2b3638]" data-testid="legend-previous-dashed">
@@ -295,6 +337,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   [attr.viewBox]="'0 0 ' + geo.width + ' ' + geo.height"
                   role="img"
                   [attr.aria-label]="'Évolution du chiffre d affaires : meilleur point ' + cleanDate(evo.bestPoint.label) + ' à ' + fcfa(evo.bestPoint.amountFcfa)"
+                  [attr.aria-describedby]="showExplanations ? 'explain-chart-revenue-evolution' : null"
                 >
                   <defs>
                     <linearGradient id="rbRapportsArea" x1="0" y1="0" x2="0" y2="1">
@@ -531,14 +574,38 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 }
               </div>
 
-              <!-- « Ce que dit ce graphique » : 3 à 6 phrases courtes calculées côté serveur -->
-              @if (evo.insights.length) {
+              @if (showExplanations) {
+                <div
+                  id="explain-chart-revenue-evolution"
+                  data-testid="explain-chart-revenue-evolution"
+                  role="note"
+                  class="rb-explain-box"
+                >
+                  <div class="rb-explain-box-title">
+                    <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+                    <span>Comment lire ce graphique</span>
+                  </div>
+                  <p><strong>Ce que vous voyez :</strong> {{ chartCopy.evolution.voir }}</p>
+                  <p class="mt-1"><strong>Comment le lire :</strong> {{ chartCopy.evolution.lire }}</p>
+                  @if (chartCopy.evolution.aSavoir) {
+                    <p class="mt-1"><strong>À savoir :</strong> {{ chartCopy.evolution.aSavoir }}</p>
+                  }
+                  @if (evolutionCasePhrase(); as evoCase) {
+                    <p class="rb-explain-case" data-testid="summary-revenue-evolution">
+                      Dans votre cas : {{ evoCase }}
+                    </p>
+                  }
+                </div>
+              }
+
+              <!-- « Ce que dit ce graphique » : phrases calculées côté serveur sans répéter le meilleur jour -->
+              @if (additionalEvolutionInsights().length) {
                 <div class="rb-evo-insights" data-testid="evolution-insights">
                   <h3 class="text-sm md:text-base font-extrabold text-[#004f56]">
                     Ce que dit ce graphique
                   </h3>
-                  <ul class="mt-2 space-y-1.5 text-xs md:text-sm font-semibold text-[#161d20]">
-                    @for (ins of evo.insights; track ins.type) {
+                  <ul class="mt-2 space-y-1.5 text-sm md:text-base font-semibold text-[#161d20]">
+                    @for (ins of additionalEvolutionInsights(); track ins.type) {
                       @if (ins.isAlert) {
                         <li class="rb-evo-alert list-none" data-testid="evolution-alert-box">
                           <span class="text-[#93000a] font-extrabold" aria-hidden="true">&#9660;</span>
@@ -572,7 +639,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 <div>
                   <h2 class="text-lg font-extrabold text-[#161d20]">Ventes par type et par semaine</h2>
                   <p class="rb-chart-help mt-1">
-                    Répartition hebdomadaire entre hébergement, restaurant et bar, et autres prestations.
+                    Ventes par semaine entre chambres, restaurant et bar, et autres prestations.
                   </p>
                 </div>
                 @if (activeWeek(); as hw) {
@@ -605,6 +672,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   [attr.viewBox]="'0 0 ' + geo.width + ' ' + geo.height"
                   role="img"
                   aria-label="Ventes hebdomadaires empilées par type : hébergement, restaurant et bar, autres"
+                  [attr.aria-describedby]="showExplanations ? 'explain-chart-sales-by-week' : null"
                 >
                   <defs>
                     <pattern id="rbPatternResto" width="6" height="6" patternUnits="userSpaceOnUse">
@@ -701,10 +769,25 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 </svg>
               </div>
 
-              @if (stackedWeeksSummary(); as summary) {
-                <p class="rb-chart-summary" data-testid="summary-sales-by-week">
-                  {{ summary }}
-                </p>
+              @if (showExplanations) {
+                <div
+                  id="explain-chart-sales-by-week"
+                  data-testid="explain-chart-sales-by-week"
+                  role="note"
+                  class="rb-explain-box"
+                >
+                  <div class="rb-explain-box-title">
+                    <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+                    <span>Comment lire ce graphique</span>
+                  </div>
+                  <p><strong>Ce que vous voyez :</strong> {{ chartCopy.salesByWeek.voir }}</p>
+                  <p class="mt-1"><strong>Comment le lire :</strong> {{ chartCopy.salesByWeek.lire }}</p>
+                  @if (stackedWeeksSummary(); as summary) {
+                    <p class="rb-explain-case" data-testid="summary-sales-by-week">
+                      Dans votre cas : {{ summary }}
+                    </p>
+                  }
+                </div>
               }
             </article>
           }
@@ -747,6 +830,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   [attr.viewBox]="'0 0 ' + geo.width + ' ' + geo.height"
                   role="img"
                   [attr.aria-label]="'Chambres occupées par jour : ' + occupancyHelpText()"
+                  [attr.aria-describedby]="showExplanations ? 'explain-chart-occupancy-by-day' : null"
                 >
                   <rect
                     data-testid="plot-area-occupancy-by-day"
@@ -851,10 +935,25 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 </svg>
               </div>
 
-              @if (occupancySummary(); as summary) {
-                <p class="rb-chart-summary" data-testid="summary-occupancy-by-day">
-                  {{ summary }}
-                </p>
+              @if (showExplanations) {
+                <div
+                  id="explain-chart-occupancy-by-day"
+                  data-testid="explain-chart-occupancy-by-day"
+                  role="note"
+                  class="rb-explain-box"
+                >
+                  <div class="rb-explain-box-title">
+                    <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+                    <span>Comment lire ce graphique</span>
+                  </div>
+                  <p><strong>Ce que vous voyez :</strong> {{ chartCopy.occupancyByDay.voir }}</p>
+                  <p class="mt-1"><strong>Comment le lire :</strong> {{ chartCopy.occupancyByDay.lire }}</p>
+                  @if (occupancySummary(); as summary) {
+                    <p class="rb-explain-case" data-testid="summary-occupancy-by-day">
+                      Dans votre cas : {{ summary }}
+                    </p>
+                  }
+                </div>
               }
             </article>
           }
@@ -868,7 +967,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 <div>
                   <h2 class="text-lg font-extrabold text-[#161d20]">Jours de la semaine</h2>
                   <p class="rb-chart-help mt-1">
-                    Moyenne des ventes hors taxes par jour de la semaine sur la période.
+                    Moyenne des ventes avant les taxes par jour de la semaine sur la période.
                   </p>
                 </div>
                 @if (hoveredWeekday(); as hwd) {
@@ -896,7 +995,8 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   [attr.height]="geo.height"
                   [attr.viewBox]="'0 0 ' + geo.width + ' ' + geo.height"
                   role="img"
-                  aria-label="Moyenne des ventes hors taxes par jour de la semaine du lundi au dimanche"
+                  aria-label="Moyenne des ventes avant les taxes par jour de la semaine du lundi au dimanche"
+                  [attr.aria-describedby]="showExplanations ? 'explain-chart-weekday-averages' : null"
                 >
                   <rect
                     data-testid="plot-area-weekday-averages"
@@ -979,10 +1079,28 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 </svg>
               </div>
 
-              @if (weekdaySummary(); as summary) {
-                <p class="rb-chart-summary" data-testid="summary-weekday-averages">
-                  {{ summary }}
-                </p>
+              @if (showExplanations) {
+                <div
+                  id="explain-chart-weekday-averages"
+                  data-testid="explain-chart-weekday-averages"
+                  role="note"
+                  class="rb-explain-box"
+                >
+                  <div class="rb-explain-box-title">
+                    <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+                    <span>Comment lire ce graphique</span>
+                  </div>
+                  <p><strong>Ce que vous voyez :</strong> {{ chartCopy.weekdayAverages.voir }}</p>
+                  <p class="mt-1"><strong>Comment le lire :</strong> {{ chartCopy.weekdayAverages.lire }}</p>
+                  @if (chartCopy.weekdayAverages.aSavoir) {
+                    <p class="mt-1"><strong>À savoir :</strong> {{ chartCopy.weekdayAverages.aSavoir }}</p>
+                  }
+                  @if (weekdaySummary(); as summary) {
+                    <p class="rb-explain-case" data-testid="summary-weekday-averages">
+                      Dans votre cas : {{ summary }}
+                    </p>
+                  }
+                </div>
               }
             </article>
           }
@@ -1005,6 +1123,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   viewBox="0 0 100 100"
                   role="img"
                   [attr.aria-label]="'Répartition des encaissements pour un total de ' + fcfa(pay.totalFcfa)"
+                  [attr.aria-describedby]="showExplanations ? 'explain-chart-payments-by-method' : null"
                 >
                   <circle cx="50" cy="50" r="38" fill="transparent" stroke="#e8eff3" stroke-width="14"></circle>
                   @for (seg of donutSegments(); track seg.label) {
@@ -1047,10 +1166,25 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
               </div>
             </div>
 
-            @if (paymentsSummary(); as summary) {
-              <p class="rb-chart-summary" data-testid="summary-payments-by-method">
-                {{ summary }}
-              </p>
+            @if (showExplanations) {
+              <div
+                id="explain-chart-payments-by-method"
+                data-testid="explain-chart-payments-by-method"
+                role="note"
+                class="rb-explain-box"
+              >
+                <div class="rb-explain-box-title">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+                  <span>Comment lire ce graphique</span>
+                </div>
+                <p><strong>Ce que vous voyez :</strong> {{ chartCopy.paymentsByMethod.voir }}</p>
+                <p class="mt-1"><strong>Comment le lire :</strong> {{ chartCopy.paymentsByMethod.lire }}</p>
+                @if (paymentsSummary(); as summary) {
+                  <p class="rb-explain-case" data-testid="summary-payments-by-method">
+                    Dans votre cas : {{ summary }}
+                  </p>
+                }
+              </div>
             }
           </article>
         }
@@ -1066,7 +1200,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 </span>
               </div>
               <p class="rb-chart-help mt-1">
-                Canaux par lesquels les clients ont réservé leur séjour.
+                Façons dont les clients ont réservé leur séjour.
               </p>
             </div>
 
@@ -1074,6 +1208,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
               class="mt-4 space-y-3.5 min-h-[280px] md:min-h-[340px] flex flex-col justify-center"
               role="img"
               [attr.aria-label]="'Origine des réservations sur ' + src.totalCount + ' séjours'"
+              [attr.aria-describedby]="showExplanations ? 'explain-chart-reservation-sources' : null"
             >
               @for (item of src.items; track item.source; let i = $index) {
                 <div>
@@ -1092,10 +1227,25 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
               }
             </div>
 
-            @if (sourcesSummary(); as summary) {
-              <p class="rb-chart-summary" data-testid="summary-reservation-sources">
-                {{ summary }}
-              </p>
+            @if (showExplanations) {
+              <div
+                id="explain-chart-reservation-sources"
+                data-testid="explain-chart-reservation-sources"
+                role="note"
+                class="rb-explain-box"
+              >
+                <div class="rb-explain-box-title">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+                  <span>Comment lire ce graphique</span>
+                </div>
+                <p><strong>Ce que vous voyez :</strong> {{ chartCopy.reservationSources.voir }}</p>
+                <p class="mt-1"><strong>Comment le lire :</strong> {{ chartCopy.reservationSources.lire }}</p>
+                @if (sourcesSummary(); as summary) {
+                  <p class="rb-explain-case" data-testid="summary-reservation-sources">
+                    Dans votre cas : {{ summary }}
+                  </p>
+                }
+              </div>
             }
           </article>
         }
@@ -1114,6 +1264,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
               class="mt-4 space-y-3.5 min-h-[280px] md:min-h-[340px] flex flex-col justify-center"
               role="img"
               [attr.aria-label]="'Ventes hébergement par catégorie de chambre pour ' + fcfa(roomCats.totalFcfa)"
+              [attr.aria-describedby]="showExplanations ? 'explain-chart-sales-by-room-category' : null"
             >
               @for (item of roomCats.items; track item.category) {
                 <div class="rounded-xl border border-[#dce4e7] bg-[#f3fafe] p-3.5">
@@ -1138,10 +1289,25 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
               }
             </div>
 
-            @if (roomCategorySummary(); as summary) {
-              <p class="rb-chart-summary" data-testid="summary-sales-by-room-category">
-                {{ summary }}
-              </p>
+            @if (showExplanations) {
+              <div
+                id="explain-chart-sales-by-room-category"
+                data-testid="explain-chart-sales-by-room-category"
+                role="note"
+                class="rb-explain-box"
+              >
+                <div class="rb-explain-box-title">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+                  <span>Comment lire ce graphique</span>
+                </div>
+                <p><strong>Ce que vous voyez :</strong> {{ chartCopy.salesByRoomCategory.voir }}</p>
+                <p class="mt-1"><strong>Comment le lire :</strong> {{ chartCopy.salesByRoomCategory.lire }}</p>
+                @if (roomCategorySummary(); as summary) {
+                  <p class="rb-explain-case" data-testid="summary-sales-by-room-category">
+                    Dans votre cas : {{ summary }}
+                  </p>
+                }
+              </div>
             }
           </article>
         }
@@ -1160,6 +1326,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
               class="mt-4 space-y-2.5 min-h-[280px] md:min-h-[340px]"
               role="img"
               aria-label="Classement horizontal des 10 plats les plus vendus"
+              [attr.aria-describedby]="showExplanations ? 'explain-chart-top-dishes' : null"
             >
               @for (dish of dishes; track dish.name; let i = $index) {
                 <div class="rounded-lg bg-[#f3fafe] px-3 py-2.5">
@@ -1181,10 +1348,28 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
               }
             </div>
 
-            @if (topDishesSummary(); as summary) {
-              <p class="rb-chart-summary" data-testid="summary-top-dishes">
-                {{ summary }}
-              </p>
+            @if (showExplanations) {
+              <div
+                id="explain-chart-top-dishes"
+                data-testid="explain-chart-top-dishes"
+                role="note"
+                class="rb-explain-box"
+              >
+                <div class="rb-explain-box-title">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+                  <span>Comment lire ce graphique</span>
+                </div>
+                <p><strong>Ce que vous voyez :</strong> {{ chartCopy.topDishes.voir }}</p>
+                <p class="mt-1"><strong>Comment le lire :</strong> {{ chartCopy.topDishes.lire }}</p>
+                @if (chartCopy.topDishes.aSavoir) {
+                  <p class="mt-1"><strong>À savoir :</strong> {{ chartCopy.topDishes.aSavoir }}</p>
+                }
+                @if (topDishesSummary(); as summary) {
+                  <p class="rb-explain-case" data-testid="summary-top-dishes">
+                    Dans votre cas : {{ summary }}
+                  </p>
+                }
+              </div>
             }
           </article>
         }
@@ -1210,6 +1395,9 @@ export class RapportsChartsComponent implements AfterViewInit, OnDestroy {
   }
 
   @Input() comparePrevious = true;
+  @Input() showExplanations = true;
+
+  readonly chartCopy = RAPPORTS_CHART_COPY;
 
   readonly chartWidth = signal<number>(960);
   readonly isMobile = signal<boolean>(
@@ -1372,83 +1560,47 @@ export class RapportsChartsComponent implements AfterViewInit, OnDestroy {
     });
   });
 
-  // Phrases de résumé calculées sous chaque diagramme (absentes si aucune donnée)
-  readonly evolutionSummary = computed<string | null>(() => {
-    const evo = this.reportSignal()?.revenueEvolution;
-    if (!evo?.points?.length || evo.bestPoint.amountFcfa <= 0) return null;
-    return `Meilleur jour : ${formatShortDateLabel(evo.bestPoint.label)} avec ${formatRapportsFcfa(evo.bestPoint.amountFcfa)} ; point le plus bas : ${formatShortDateLabel(evo.lowestPoint.label)} (${formatRapportsFcfa(evo.lowestPoint.amountFcfa)}).`;
+  // Libellé simple de la courbe verte et phrases « Dans votre cas » issues de @residence-blue/shared
+  readonly evoTrendLabel = computed<string>(() => {
+    const g = this.reportSignal()?.evolution?.granularity ?? 'day';
+    return getRapportsEvolutionTrendLabel(g);
   });
 
-  readonly stackedWeeksSummary = computed<string | null>(() => {
-    const weeks = this.reportSignal()?.salesByTypeByWeek;
-    if (!weeks?.length) return null;
-    const best = weeks.reduce((acc, w) => (w.totalFcfa > acc.totalFcfa ? w : acc), weeks[0]);
-    if (!best || best.totalFcfa <= 0) return null;
-    const hebPct = Math.round((Math.max(0, best.accommodationFcfa) * 100) / best.totalFcfa);
-    const restPct = Math.round((Math.max(0, best.restaurantFcfa) * 100) / best.totalFcfa);
-    const weekTitle = formatWeekSummaryLabel(best.label);
-    if (hebPct >= restPct && hebPct > 0) {
-      return `${weekTitle} : ${formatRapportsFcfa(best.totalFcfa)}, dont ${hebPct} % d'hébergement.`;
-    }
-    if (restPct > 0) {
-      return `${weekTitle} : ${formatRapportsFcfa(best.totalFcfa)}, dont ${restPct} % de restaurant et bar.`;
-    }
-    return `${weekTitle} : ${formatRapportsFcfa(best.totalFcfa)}.`;
-  });
+  readonly evolutionCasePhrase = computed<string | null>(() =>
+    buildEvolutionCasePhrase(this.reportSignal()),
+  );
 
-  readonly occupancySummary = computed<string | null>(() => {
-    const occ = this.reportSignal()?.occupancyByDay;
-    if (!occ?.points?.length) return null;
-    const peak = occ.points.reduce(
-      (acc, p) => (p.occupiedRooms > acc.occupiedRooms ? p : acc),
-      occ.points[0],
-    );
-    if (!peak || peak.occupiedRooms <= 0) return null;
-    const unit = peak.occupiedRooms === 1 ? 'chambre' : 'chambres';
-    return `Jour le plus rempli : ${formatShortDateLabel(peak.label)}, ${peak.occupiedRooms} ${unit} sur ${peak.activeRooms}.`;
-  });
+  readonly additionalEvolutionInsights = computed(() =>
+    getAdditionalEvolutionInsights(this.reportSignal()),
+  );
 
-  readonly weekdaySummary = computed<string | null>(() => {
-    const items = this.reportSignal()?.weekdayAverages;
-    if (!items?.length) return null;
-    const best = items.reduce((acc, d) => (d.averageFcfa > acc.averageFcfa ? d : acc), items[0]);
-    if (!best || best.averageFcfa <= 0) return null;
-    return `Jour le plus rentable en moyenne : ${best.label} avec ${formatRapportsFcfa(best.averageFcfa)} par jour.`;
-  });
+  readonly stackedWeeksSummary = computed<string | null>(() =>
+    buildWeeklySalesCasePhrase(this.reportSignal()),
+  );
 
-  readonly paymentsSummary = computed<string | null>(() => {
-    const pay = this.reportSignal()?.paymentsByMethod;
-    if (!pay?.items?.length || pay.totalFcfa <= 0) return null;
-    const top = pay.items.reduce((acc, it) => (it.amountFcfa > acc.amountFcfa ? it : acc), pay.items[0]);
-    if (!top || top.amountFcfa <= 0) return null;
-    return `Mode principal : ${top.label} avec ${formatRapportsFcfa(top.amountFcfa)} (${top.percent} % des encaissements).`;
-  });
+  readonly occupancySummary = computed<string | null>(() =>
+    buildOccupancyByDayCasePhrase(this.reportSignal()),
+  );
 
-  readonly sourcesSummary = computed<string | null>(() => {
-    const src = this.reportSignal()?.reservationSources;
-    if (!src?.items?.length || src.totalCount <= 0) return null;
-    const top = src.items.reduce((acc, it) => (it.count > acc.count ? it : acc), src.items[0]);
-    if (!top || top.count <= 0) return null;
-    const unit = top.count > 1 ? 'séjours' : 'séjour';
-    return `Canal principal : ${top.label} avec ${top.count} ${unit} (${top.percent} % des réservations).`;
-  });
+  readonly weekdaySummary = computed<string | null>(() =>
+    buildWeekdayCasePhrase(this.reportSignal()),
+  );
 
-  readonly roomCategorySummary = computed<string | null>(() => {
-    const cats = this.reportSignal()?.salesByRoomCategory;
-    if (!cats?.items?.length || cats.totalFcfa <= 0) return null;
-    const top = cats.items.reduce((acc, it) => (it.amountFcfa > acc.amountFcfa ? it : acc), cats.items[0]);
-    if (!top || top.amountFcfa <= 0) return null;
-    return `Catégorie la plus demandée : ${top.category} avec ${formatRapportsFcfa(top.amountFcfa)} (${top.sharePercent} % de l'hébergement).`;
-  });
+  readonly paymentsSummary = computed<string | null>(() =>
+    buildPaymentsCasePhrase(this.reportSignal()),
+  );
 
-  readonly topDishesSummary = computed<string | null>(() => {
-    const dishes = this.reportSignal()?.topDishes;
-    if (!dishes?.length) return null;
-    const top = dishes[0];
-    if (!top || top.quantity <= 0) return null;
-    const unit = top.quantity > 1 ? 'ventes' : 'vente';
-    return `Plat le plus commandé : ${top.name} avec ${top.quantity} ${unit} (${formatRapportsFcfa(top.amountFcfa)}).`;
-  });
+  readonly sourcesSummary = computed<string | null>(() =>
+    buildSourcesCasePhrase(this.reportSignal()),
+  );
+
+  readonly roomCategorySummary = computed<string | null>(() =>
+    buildRoomCategoryCasePhrase(this.reportSignal()),
+  );
+
+  readonly topDishesSummary = computed<string | null>(() =>
+    buildTopDishesCasePhrase(this.reportSignal()),
+  );
 
   donutSegments() {
     const items = this.reportSignal()?.paymentsByMethod?.items || [];

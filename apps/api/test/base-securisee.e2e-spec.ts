@@ -247,6 +247,9 @@ describe('Base de données sécurisée (feature/base-securisee) — Intégration
       const tmpBackupDir = fs
         .mkdtempSync(path.join(os.tmpdir(), 'rb-backups-'))
         .replace(/\\/g, '/');
+      const tmpOffsiteDir = fs
+        .mkdtempSync(path.join(os.tmpdir(), 'rb-backups-offsite-'))
+        .replace(/\\/g, '/');
 
       const isWindows = process.platform === 'win32';
       const gitUsrBin = 'C:\\Program Files\\Git\\usr\\bin';
@@ -266,6 +269,8 @@ describe('Base de données sécurisée (feature/base-securisee) — Intégration
         PGPASSWORD: ownerPassword,
         PGDATABASE: dbName,
         BACKUP_DIR: tmpBackupDir,
+        // La copie hors site est obligatoire en production : la simulation de test fournit un dossier dédié.
+        BACKUP_OFFSITE_DIR: tmpOffsiteDir,
         BACKUP_ENCRYPTION_KEY: process.env.TEST_BACKUP_ENCRYPTION_KEY,
         // Utilisé seulement si pg_dump/psql ne sont pas installés sur la machine
         PG_CONTAINER: process.env.TEST_PG_CONTAINER || 'residence_blue_postgres',
@@ -319,6 +324,7 @@ describe('Base de données sécurisée (feature/base-securisee) — Intégration
         ).rejects.toThrow(/ajout seul|append-only/i);
       } finally {
         fs.rmSync(tmpBackupDir, { recursive: true, force: true });
+        fs.rmSync(tmpOffsiteDir, { recursive: true, force: true });
       }
     }, 120000);
   });

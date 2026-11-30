@@ -39,6 +39,9 @@ function resolveE2eDatabaseUrl() {
   if (e2eDb === devDb) {
     throw new Error(`La base E2E (${e2eDb}) doit être distincte de la base de développement (${devDb}).`);
   }
+  if (u.hostname === 'localhost') {
+    u.hostname = '127.0.0.1';
+  }
   u.pathname = `/${e2eDb}`;
   return u.toString();
 }
@@ -52,6 +55,7 @@ const childEnv = {
   // Le lot 1 refuse de demarrer sans cle hors "test" : le seed et l'API E2E
   // doivent utiliser le meme environnement que les suites Jest (setup-env.ts).
   NODE_ENV: 'test',
+  AUTH_DISABLE_LOGIN_LOCKOUT: 'true',
   ENCRYPTION_MASTER_KEY:
     process.env.ENCRYPTION_MASTER_KEY ||
     '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
@@ -70,8 +74,11 @@ execFileSync(
 const apiChild = spawn(process.execPath, ['apps/api/dist/main.js'], {
   cwd: repoRoot,
   env: childEnv,
-  stdio: 'inherit',
+  stdio: ['inherit', 'pipe', 'pipe'],
 });
+
+apiChild.stdout.pipe(process.stdout);
+apiChild.stderr.pipe(process.stderr);
 
 const shutdown = (signal) => {
   if (!apiChild.killed) {
