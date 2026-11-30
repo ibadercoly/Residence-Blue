@@ -6,13 +6,30 @@ import {
   inject,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RapportsPeriodKey } from '@residence-blue/shared';
+import {
+  buildAccommodationTilePhrase,
+  buildOccupancyTilePhrase,
+  buildRestaurantTilePhrase,
+  RAPPORTS_COMPARE_HELP,
+  RAPPORTS_EXPLANATIONS_TOGGLE_LABEL,
+  RAPPORTS_INTRO_GUIDE,
+  RAPPORTS_TILE_COPY,
+  RapportsPeriodKey,
+} from '@residence-blue/shared';
 import { RapportsService } from './rapports.service';
 import { RapportsChartsComponent } from './rapports-charts.component';
 import { RapportsDailyTableComponent } from './rapports-daily-table.component';
-import { formatRapportsDeltaPhrase, formatRapportsFcfa } from './rapports-formatting';
+import {
+  formatRapportsDeltaPhrase,
+  formatRapportsFcfa,
+  formatRapportsOccupancyDeltaPhrase,
+} from './rapports-formatting';
 
-export { formatRapportsDeltaPhrase, formatRapportsFcfa } from './rapports-formatting';
+export {
+  formatRapportsDeltaPhrase,
+  formatRapportsFcfa,
+  formatRapportsOccupancyDeltaPhrase,
+} from './rapports-formatting';
 
 interface PeriodOption {
   key: RapportsPeriodKey;
@@ -114,6 +131,28 @@ interface PeriodOption {
         color: #3d494a;
       }
 
+      .rb-toggle-explanations {
+        min-height: 40px;
+        padding: 6px 12px;
+        border-radius: 10px;
+        border: 1px solid #00666f;
+        background-color: #e6f3f4;
+        color: #004f56;
+        font-size: 14px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        transition: background-color 150ms ease, border-color 150ms ease;
+      }
+
+      .rb-toggle-explanations--off {
+        border-color: #95a5a8;
+        background-color: #ffffff;
+        color: #2b3638;
+      }
+
       .rb-tiles-grid {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
@@ -142,7 +181,7 @@ interface PeriodOption {
             <h1 class="rb-rapports-title text-3xl font-semibold leading-tight" data-testid="rapports-title">
               Rapports
             </h1>
-            <p class="mt-1 text-sm font-medium text-[#3d494a]" data-testid="rapports-subtitle">
+            <p class="mt-1 text-sm font-medium text-[#2b3638]" data-testid="rapports-subtitle">
               @if (service.report(); as rep) {
                 <span>{{ rep.hotelName }}</span>
                 <span> &bull; {{ rep.periodLabel }}</span>
@@ -153,8 +192,26 @@ interface PeriodOption {
             </p>
           </div>
 
-          <!-- Exports -->
+          <!-- Interrupteur Explications & Exports -->
           <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              role="switch"
+              data-testid="toggle-explanations-btn"
+              [attr.aria-checked]="service.showExplanations()"
+              [class]="
+                service.showExplanations()
+                  ? 'rb-toggle-explanations'
+                  : 'rb-toggle-explanations rb-toggle-explanations--off'
+              "
+              (click)="toggleExplanations()"
+            >
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">help_outline</span>
+              <span>
+                {{ explanationsToggleLabel }} : {{ service.showExplanations() ? 'Oui' : 'Non' }}
+              </span>
+            </button>
+
             <button
               type="button"
               data-testid="export-pdf-btn"
@@ -189,32 +246,41 @@ interface PeriodOption {
         }
 
         <!-- Périodes et case de comparaison -->
-        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Choix de la période">
-            @for (opt of periodOptions; track opt.key) {
-              <button
-                type="button"
-                [attr.data-testid]="'period-btn-' + opt.key"
-                [attr.aria-pressed]="service.period() === opt.key"
-                class="rb-period-btn"
-                [class.rb-period-btn--active]="service.period() === opt.key"
-                (click)="service.setPeriod(opt.key)"
-              >
-                {{ opt.label }}
-              </button>
-            }
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Choix de la période">
+              @for (opt of periodOptions; track opt.key) {
+                <button
+                  type="button"
+                  [attr.data-testid]="'period-btn-' + opt.key"
+                  [attr.aria-pressed]="service.period() === opt.key"
+                  class="rb-period-btn"
+                  [class.rb-period-btn--active]="service.period() === opt.key"
+                  (click)="service.setPeriod(opt.key)"
+                >
+                  {{ opt.label }}
+                </button>
+              }
+            </div>
+
+            <label class="inline-flex min-h-[40px] cursor-pointer items-center gap-2 text-sm font-semibold text-[#161d20]">
+              <input
+                type="checkbox"
+                data-testid="compare-previous-checkbox"
+                class="h-4 w-4 accent-[#00666f]"
+                [checked]="service.comparePrevious()"
+                (change)="onCompareToggle($event)"
+              />
+              <span>Comparer à la période précédente</span>
+            </label>
           </div>
 
-          <label class="inline-flex min-h-[40px] cursor-pointer items-center gap-2 text-sm font-semibold text-[#161d20]">
-            <input
-              type="checkbox"
-              data-testid="compare-previous-checkbox"
-              class="h-4 w-4 accent-[#00666f]"
-              [checked]="service.comparePrevious()"
-              (change)="onCompareToggle($event)"
-            />
-            <span>Comparer à la période précédente</span>
-          </label>
+          <p
+            data-testid="rapports-compare-help"
+            class="text-base font-medium leading-snug text-[#2b3638]"
+          >
+            {{ compareHelpText }}
+          </p>
         </div>
       </header>
 
@@ -299,15 +365,24 @@ interface PeriodOption {
             </p>
           </section>
         } @else {
-          <!-- Rappel visible en trois lignes -->
+          <!-- Bloc « Lire ce rapport en 1 minute » : toujours visible -->
           <section
-            aria-label="Règles de lecture des chiffres"
+            aria-label="Lire ce rapport en 1 minute"
             data-testid="rapports-reading-note"
-            class="mb-5 rounded-xl border border-[#bdc9ca] bg-[#eef5f9] px-4 py-3 text-xs font-medium text-[#161d20]"
+            class="mb-5 rounded-2xl border border-[#9ec3c7] bg-[#eef5f9] px-5 py-4 text-[#161d20]"
           >
-            <p>1. Ventes comptées le jour du service (nuit passée, repas servi).</p>
-            <p>2. Annulations non comptées et avoirs déduits automatiquement.</p>
-            <p>3. Montants hors taxes, exprimés en FCFA entiers.</p>
+            <div class="flex items-center gap-2 text-base font-extrabold text-[#004f56]">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu_book</span>
+              <h2>{{ introGuide.title }}</h2>
+            </div>
+            <ul class="mt-2 space-y-1 text-base font-medium leading-snug text-[#161d20]">
+              @for (line of introGuide.lines; track line) {
+                <li class="flex items-start gap-2">
+                  <span class="font-extrabold text-[#004f56]" aria-hidden="true">&bull;</span>
+                  <span>{{ line }}</span>
+                </li>
+              }
+            </ul>
           </section>
 
           <!-- Tuiles colorées (affichées uniquement si présentes) -->
@@ -320,171 +395,265 @@ interface PeriodOption {
               @if (tiles.revenue; as rev) {
                 <article
                   data-testid="tile-revenue"
-                  class="flex flex-col justify-between rounded-2xl border border-[#00666f] bg-white p-5 shadow-sm"
+                  class="flex flex-col justify-between rounded-2xl border border-[#00666f] bg-white p-4 sm:p-5 shadow-sm"
                 >
-                  <div class="flex items-start justify-between gap-2">
-                    <span class="text-xs font-extrabold uppercase tracking-wider text-[#004f56]">
-                      Chiffre d'affaires
-                    </span>
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e6f3f4] text-[#004f56]">
-                      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">payments</span>
-                    </span>
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <span class="block text-xs font-extrabold uppercase tracking-wider text-[#004f56]">
+                          Chiffre d'affaires
+                        </span>
+                        <span
+                          data-testid="tile-revenue-tax-tag"
+                          class="mt-1 inline-block rounded-full bg-[#e6f3f4] px-2.5 py-0.5 text-xs font-bold text-[#004f56]"
+                        >
+                          {{ tileCopy.revenue.taxTag }}
+                        </span>
+                      </div>
+                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e6f3f4] text-[#004f56]">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">payments</span>
+                      </span>
+                    </div>
+                    <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-revenue-value">
+                      {{ formatFcfa(rev.amountFcfa) }}
+                    </div>
+                    @if (service.comparePrevious() && rev.deltaPercent !== undefined) {
+                      <p
+                        data-testid="tile-revenue-delta"
+                        class="mt-2 text-sm font-bold"
+                        [class.text-[#004f56]]="rev.deltaPercent >= 0"
+                        [class.text-[#93000a]]="rev.deltaPercent < 0"
+                      >
+                        {{ formatDelta(rev.deltaPercent) }}
+                      </p>
+                    }
                   </div>
-                  <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-revenue-value">
-                    {{ formatFcfa(rev.amountFcfa) }}
-                  </div>
-                  @if (service.comparePrevious() && rev.deltaPercent !== undefined) {
+                  @if (service.showExplanations()) {
                     <p
-                      data-testid="tile-revenue-delta"
-                      class="mt-2 text-xs font-bold"
-                      [class.text-[#004f56]]="rev.deltaPercent >= 0"
-                      [class.text-[#93000a]]="rev.deltaPercent < 0"
+                      data-testid="explain-tile-revenue"
+                      class="mt-2.5 text-base font-medium leading-snug text-[#2b3638]"
                     >
-                      {{ formatDelta(rev.deltaPercent) }}
+                      {{ tileCopy.revenue.description }}
                     </p>
                   }
-                  <p class="mt-2 text-xs font-medium text-[#3d494a]">
-                    Total des ventes de l'hôtel sur la période, avoirs déduits.
-                  </p>
                 </article>
               }
 
               @if (tiles.accommodation; as heb) {
                 <article
                   data-testid="tile-accommodation"
-                  class="flex flex-col justify-between rounded-2xl border border-[#465d7b] bg-white p-5 shadow-sm"
+                  class="flex flex-col justify-between rounded-2xl border border-[#465d7b] bg-white p-4 sm:p-5 shadow-sm"
                 >
-                  <div class="flex items-start justify-between gap-2">
-                    <span class="text-xs font-extrabold uppercase tracking-wider text-[#314865]">
-                      Hébergement
-                    </span>
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#edf3fc] text-[#314865]">
-                      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bed</span>
-                    </span>
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <span class="block text-xs font-extrabold uppercase tracking-wider text-[#314865]">
+                          Hébergement
+                        </span>
+                        <span
+                          data-testid="tile-accommodation-tax-tag"
+                          class="mt-1 inline-block rounded-full bg-[#edf3fc] px-2.5 py-0.5 text-xs font-bold text-[#314865]"
+                        >
+                          {{ tileCopy.accommodation.taxTag }}
+                        </span>
+                      </div>
+                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#edf3fc] text-[#314865]">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bed</span>
+                      </span>
+                    </div>
+                    <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-accommodation-value">
+                      {{ formatFcfa(heb.amountFcfa) }}
+                    </div>
+                    <p class="mt-2 text-sm font-bold text-[#314865]" data-testid="tile-accommodation-share">
+                      Part : {{ heb.sharePercent }} % du chiffre d'affaires
+                    </p>
                   </div>
-                  <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-accommodation-value">
-                    {{ formatFcfa(heb.amountFcfa) }}
-                  </div>
-                  <p class="mt-2 text-xs font-bold text-[#314865]" data-testid="tile-accommodation-share">
-                    Part : {{ heb.sharePercent }} % du chiffre d'affaires
-                  </p>
-                  <p class="mt-2 text-xs font-medium text-[#3d494a]">
-                    Ventes liées aux nuitées des chambres sur la période.
-                  </p>
+                  @if (service.showExplanations()) {
+                    <div data-testid="explain-tile-accommodation" class="mt-2.5 space-y-1">
+                      <p class="text-base font-medium leading-snug text-[#2b3638]">
+                        {{ tileCopy.accommodation.description }}
+                      </p>
+                      @if (accommodationTilePhrase(); as phrase) {
+                        <p class="text-base font-semibold leading-snug text-[#161d20]">
+                          {{ phrase }}
+                        </p>
+                      }
+                    </div>
+                  }
                 </article>
               }
 
               @if (tiles.restaurant; as rest) {
                 <article
                   data-testid="tile-restaurant"
-                  class="flex flex-col justify-between rounded-2xl border border-[#7e5700] bg-white p-5 shadow-sm"
+                  class="flex flex-col justify-between rounded-2xl border border-[#7e5700] bg-white p-4 sm:p-5 shadow-sm"
                 >
-                  <div class="flex items-start justify-between gap-2">
-                    <span class="text-xs font-extrabold uppercase tracking-wider text-[#604100]">
-                      Restaurant et bar
-                    </span>
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#fef6e6] text-[#604100]">
-                      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant</span>
-                    </span>
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <span class="block text-xs font-extrabold uppercase tracking-wider text-[#604100]">
+                          Restaurant et bar
+                        </span>
+                        <span
+                          data-testid="tile-restaurant-tax-tag"
+                          class="mt-1 inline-block rounded-full bg-[#fef6e6] px-2.5 py-0.5 text-xs font-bold text-[#604100]"
+                        >
+                          {{ tileCopy.restaurant.taxTag }}
+                        </span>
+                      </div>
+                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#fef6e6] text-[#604100]">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant</span>
+                      </span>
+                    </div>
+                    <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-restaurant-value">
+                      {{ formatFcfa(rest.amountFcfa) }}
+                    </div>
+                    <p class="mt-2 text-sm font-bold text-[#604100]" data-testid="tile-restaurant-share">
+                      Part : {{ rest.sharePercent }} % du chiffre d'affaires
+                    </p>
                   </div>
-                  <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-restaurant-value">
-                    {{ formatFcfa(rest.amountFcfa) }}
-                  </div>
-                  <p class="mt-2 text-xs font-bold text-[#604100]" data-testid="tile-restaurant-share">
-                    Part : {{ rest.sharePercent }} % du chiffre d'affaires
-                  </p>
-                  <p class="mt-2 text-xs font-medium text-[#3d494a]">
-                    Repas et boissons servis en salle ou portés sur les chambres.
-                  </p>
+                  @if (service.showExplanations()) {
+                    <div data-testid="explain-tile-restaurant" class="mt-2.5 space-y-1">
+                      <p class="text-base font-medium leading-snug text-[#2b3638]">
+                        {{ tileCopy.restaurant.description }}
+                      </p>
+                      @if (restaurantTilePhrase(); as phrase) {
+                        <p class="text-base font-semibold leading-snug text-[#161d20]">
+                          {{ phrase }}
+                        </p>
+                      }
+                    </div>
+                  }
                 </article>
               }
 
               @if (tiles.occupancy; as occ) {
                 <article
                   data-testid="tile-occupancy"
-                  class="flex flex-col justify-between rounded-2xl border border-[#00666f] bg-white p-5 shadow-sm"
+                  class="flex flex-col justify-between rounded-2xl border border-[#00666f] bg-white p-4 sm:p-5 shadow-sm"
                 >
-                  <div class="flex items-start justify-between gap-2">
-                    <span class="text-xs font-extrabold uppercase tracking-wider text-[#004f56]">
-                      Chambres occupées
-                    </span>
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eaf7f1] text-[#004f56]">
-                      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">hotel</span>
-                    </span>
-                  </div>
-                  <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-occupancy-value">
-                    {{ occ.averagePercent }} %
-                  </div>
-                  <p class="mt-2 text-xs font-bold text-[#004f56]">
-                    {{ occ.occupiedRoomNights }} nuitées sur {{ occ.capacityRoomNights }} possibles
-                  </p>
-                  @if (service.comparePrevious() && occ.deltaPercent !== undefined) {
-                    <p
-                      data-testid="tile-occupancy-delta"
-                      class="mt-1 text-xs font-bold"
-                      [class.text-[#004f56]]="occ.deltaPercent >= 0"
-                      [class.text-[#93000a]]="occ.deltaPercent < 0"
-                    >
-                      {{ formatDelta(occ.deltaPercent) }}
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <span class="text-xs font-extrabold uppercase tracking-wider text-[#004f56]">
+                        Chambres occupées
+                      </span>
+                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eaf7f1] text-[#004f56]">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">hotel</span>
+                      </span>
+                    </div>
+                    <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-occupancy-value">
+                      {{ occ.averagePercent }} %
+                    </div>
+                    <p class="mt-2 text-sm font-bold text-[#004f56]">
+                      {{ occ.occupiedRoomNights }} nuitées sur {{ occ.capacityRoomNights }} possibles
                     </p>
+                    @if (service.comparePrevious() && occ.deltaPercent !== undefined) {
+                      <p
+                        data-testid="tile-occupancy-delta"
+                        class="mt-1 text-sm font-bold"
+                        [class.text-[#004f56]]="occ.deltaPercent >= 0"
+                        [class.text-[#93000a]]="occ.deltaPercent < 0"
+                      >
+                        {{ formatOccupancyDelta(occ.deltaPercent) }}
+                      </p>
+                    }
+                  </div>
+                  @if (service.showExplanations()) {
+                    <div data-testid="explain-tile-occupancy" class="mt-2.5 space-y-1">
+                      <p class="text-base font-medium leading-snug text-[#2b3638]">
+                        {{ tileCopy.occupancy.description }}
+                      </p>
+                      @if (occupancyTilePhrase(); as phrase) {
+                        <p class="text-base font-semibold leading-snug text-[#161d20]">
+                          {{ phrase }}
+                        </p>
+                      }
+                    </div>
                   }
-                  <p class="mt-2 text-xs font-medium text-[#3d494a]">
-                    Part moyenne des chambres actives occupées chaque nuit.
-                  </p>
                 </article>
               }
 
               @if (tiles.collected; as col) {
                 <article
                   data-testid="tile-collected"
-                  class="flex flex-col justify-between rounded-2xl border border-[#006972] bg-white p-5 shadow-sm"
+                  class="flex flex-col justify-between rounded-2xl border border-[#006972] bg-white p-4 sm:p-5 shadow-sm"
                 >
-                  <div class="flex items-start justify-between gap-2">
-                    <span class="text-xs font-extrabold uppercase tracking-wider text-[#004f56]">
-                      Argent encaissé
-                    </span>
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e8eff3] text-[#004f56]">
-                      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">account_balance_wallet</span>
-                    </span>
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <span class="block text-xs font-extrabold uppercase tracking-wider text-[#004f56]">
+                          Argent encaissé
+                        </span>
+                        <span
+                          data-testid="tile-collected-tax-tag"
+                          class="mt-1 inline-block rounded-full bg-[#e8eff3] px-2.5 py-0.5 text-xs font-bold text-[#004f56]"
+                        >
+                          {{ tileCopy.collected.taxTag }}
+                        </span>
+                      </div>
+                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e8eff3] text-[#004f56]">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">account_balance_wallet</span>
+                      </span>
+                    </div>
+                    <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-collected-value">
+                      {{ formatFcfa(col.amountFcfa) }}
+                    </div>
+                    @if (service.comparePrevious() && col.deltaPercent !== undefined) {
+                      <p
+                        data-testid="tile-collected-delta"
+                        class="mt-2 text-sm font-bold"
+                        [class.text-[#004f56]]="col.deltaPercent >= 0"
+                        [class.text-[#93000a]]="col.deltaPercent < 0"
+                      >
+                        {{ formatDelta(col.deltaPercent) }}
+                      </p>
+                    }
                   </div>
-                  <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#161d20]" data-testid="tile-collected-value">
-                    {{ formatFcfa(col.amountFcfa) }}
-                  </div>
-                  @if (service.comparePrevious() && col.deltaPercent !== undefined) {
+                  @if (service.showExplanations()) {
                     <p
-                      data-testid="tile-collected-delta"
-                      class="mt-2 text-xs font-bold"
-                      [class.text-[#004f56]]="col.deltaPercent >= 0"
-                      [class.text-[#93000a]]="col.deltaPercent < 0"
+                      data-testid="explain-tile-collected"
+                      class="mt-2.5 text-base font-medium leading-snug text-[#2b3638]"
                     >
-                      {{ formatDelta(col.deltaPercent) }}
+                      {{ tileCopy.collected.description }}
                     </p>
                   }
-                  <p class="mt-2 text-xs font-medium text-[#3d494a]">
-                    Encaissements reçus (espèces, mobile, carte, virement).
-                  </p>
                 </article>
               }
 
               @if (tiles.remaining; as rem) {
                 <article
                   data-testid="tile-remaining"
-                  class="flex flex-col justify-between rounded-2xl border border-[#ba1a1a] bg-white p-5 shadow-sm"
+                  class="flex flex-col justify-between rounded-2xl border border-[#ba1a1a] bg-white p-4 sm:p-5 shadow-sm"
                 >
-                  <div class="flex items-start justify-between gap-2">
-                    <span class="text-xs font-extrabold uppercase tracking-wider text-[#93000a]">
-                      Reste à encaisser
-                    </span>
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffdad6] text-[#93000a]">
-                      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">hourglass_top</span>
-                    </span>
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <span class="block text-xs font-extrabold uppercase tracking-wider text-[#93000a]">
+                          Reste à encaisser
+                        </span>
+                        <span
+                          data-testid="tile-remaining-tax-tag"
+                          class="mt-1 inline-block rounded-full bg-[#ffdad6] px-2.5 py-0.5 text-xs font-bold text-[#93000a]"
+                        >
+                          {{ tileCopy.remaining.taxTag }}
+                        </span>
+                      </div>
+                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffdad6] text-[#93000a]">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">hourglass_top</span>
+                      </span>
+                    </div>
+                    <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#93000a]" data-testid="tile-remaining-value">
+                      {{ formatFcfa(rem.amountFcfa) }}
+                    </div>
                   </div>
-                  <div class="mt-3 text-2xl font-extrabold tracking-tight text-[#93000a]" data-testid="tile-remaining-value">
-                    {{ formatFcfa(rem.amountFcfa) }}
-                  </div>
-                  <p class="mt-2 text-xs font-medium text-[#3d494a]">
-                    Montants des notes de la période encore en attente de règlement.
-                  </p>
+                  @if (service.showExplanations()) {
+                    <p
+                      data-testid="explain-tile-remaining"
+                      class="mt-2.5 text-base font-medium leading-snug text-[#2b3638]"
+                    >
+                      {{ tileCopy.remaining.description }}
+                    </p>
+                  }
                 </article>
               }
             </section>
@@ -494,11 +663,15 @@ interface PeriodOption {
           <app-rapports-charts
             [report]="rep"
             [comparePrevious]="service.comparePrevious()"
+            [showExplanations]="service.showExplanations()"
           />
 
           <!-- Tableau Jour par jour -->
           @if (rep.dailyTable; as table) {
-            <app-rapports-daily-table [table]="table" />
+            <app-rapports-daily-table
+              [table]="table"
+              [showExplanations]="service.showExplanations()"
+            />
           }
         }
       }
@@ -507,6 +680,11 @@ interface PeriodOption {
 })
 export class RapportsPageComponent implements OnInit {
   readonly service: RapportsService;
+
+  readonly introGuide = RAPPORTS_INTRO_GUIDE;
+  readonly compareHelpText = RAPPORTS_COMPARE_HELP;
+  readonly explanationsToggleLabel = RAPPORTS_EXPLANATIONS_TOGGLE_LABEL;
+  readonly tileCopy = RAPPORTS_TILE_COPY;
 
   readonly periodOptions: readonly PeriodOption[] = [
     { key: '30j', label: '30 jours' },
@@ -517,6 +695,18 @@ export class RapportsPageComponent implements OnInit {
 
   readonly canExport = computed(
     () => !this.service.offlineBlocked() && Boolean(this.service.report()?.hasData),
+  );
+
+  readonly accommodationTilePhrase = computed(() =>
+    buildAccommodationTilePhrase(this.service.report()),
+  );
+
+  readonly restaurantTilePhrase = computed(() =>
+    buildRestaurantTilePhrase(this.service.report()),
+  );
+
+  readonly occupancyTilePhrase = computed(() =>
+    buildOccupancyTilePhrase(this.service.report()),
   );
 
   constructor(serviceOverride?: RapportsService) {
@@ -538,11 +728,19 @@ export class RapportsPageComponent implements OnInit {
     this.service.setComparePrevious(Boolean(input.checked));
   }
 
+  toggleExplanations(): void {
+    this.service.setShowExplanations(!this.service.showExplanations());
+  }
+
   formatFcfa(amount: number): string {
     return formatRapportsFcfa(amount);
   }
 
   formatDelta(deltaPercent: number): string {
     return formatRapportsDeltaPhrase(deltaPercent);
+  }
+
+  formatOccupancyDelta(deltaPoints: number): string {
+    return formatRapportsOccupancyDeltaPhrase(deltaPoints);
   }
 }

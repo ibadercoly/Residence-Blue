@@ -240,6 +240,25 @@ test.describe('Écran Rapports (/rapports) — Diagrammes, Tableau, Responsive &
     for (const forbidden of ['Teranga', '2024', 'RevPAR', 'ADR', 'ALOS', 'OHADA', 'certifié']) {
       expect(bodyText.toLowerCase()).not.toContain(forbidden.toLowerCase());
     }
+    expect(bodyText).not.toMatch(
+      /\b(HT|TTC|avoirs?|créances?|soldes?|moyenne\s+mobile|médianes?|taux|indicateurs?|granularités?|canal|canaux|ventilations?|no-?shows?|KPI|tendances?|hors\s+taxes)\b/i,
+    );
+
+    // Bloc « Lire ce rapport en 1 minute » visible + étiquettes taxes et explications sur chaque tuile
+    await expect(page.getByTestId('rapports-reading-note')).toContainText('Lire ce rapport en 1 minute');
+    await expect(page.getByTestId('tile-revenue-tax-tag')).toContainText('avant les taxes');
+    await expect(page.getByTestId('tile-collected-tax-tag')).toContainText('taxes comprises');
+    await expect(page.getByTestId('tile-remaining-tax-tag')).toContainText('taxes comprises');
+    for (const tileExplainId of [
+      'explain-tile-revenue',
+      'explain-tile-accommodation',
+      'explain-tile-restaurant',
+      'explain-tile-occupancy',
+      'explain-tile-collected',
+      'explain-tile-remaining',
+    ]) {
+      await expect(page.getByTestId(tileExplainId)).toBeVisible();
+    }
 
     // Les 6 tuiles et les 8 diagrammes sont rendus avec données réelles
     await expect(page.getByTestId('tile-revenue')).toBeVisible();
@@ -299,8 +318,8 @@ test.describe('Écran Rapports (/rapports) — Diagrammes, Tableau, Responsive &
       expect(plotBox!.height).toBeGreaterThanOrEqual(340);
     }
 
-    // 2b. Diagramme Évolution : légende « Tendance sur 7 jours », courbe monotone, moyenne hors barres, infobulle dans le cadre sur 1re et dernière barre
-    await expect(page.getByTestId('legend-trend-label')).toContainText('Tendance sur 7 jours');
+    // 2b. Diagramme Évolution : légende « Direction générale sur 7 jours », courbe monotone, moyenne hors barres, infobulle dans le cadre sur 1re et dernière barre
+    await expect(page.getByTestId('legend-trend-label')).toContainText('Direction générale sur 7 jours');
     await expect(page.getByTestId('svg-trend-monotone-line')).toBeVisible();
     const evoAvgBox = await page.getByTestId('evolution-avg-label').boundingBox();
     expect(evoAvgBox).not.toBeNull();
@@ -376,8 +395,24 @@ test.describe('Écran Rapports (/rapports) — Diagrammes, Tableau, Responsive &
     await page.locator('[data-testid="chart-occupancy-by-day"] svg g').first().click();
     await expect(page.getByTestId('tooltip-occupancy')).toContainText(/chambres? sur \d+/);
 
-    // 4. Phrases de résumé calculées sous les autres diagrammes
+    // 4. Cadres « Comment lire ce graphique » reliés par aria-describedby + phrases « Dans votre cas »
+    const chartExplainIds = [
+      'explain-chart-revenue-evolution',
+      'explain-chart-sales-by-week',
+      'explain-chart-occupancy-by-day',
+      'explain-chart-weekday-averages',
+      'explain-chart-payments-by-method',
+      'explain-chart-reservation-sources',
+      'explain-chart-sales-by-room-category',
+      'explain-chart-top-dishes',
+    ];
+    for (const explainId of chartExplainIds) {
+      await expect(page.getByTestId(explainId)).toBeVisible();
+      await expect(page.locator(`[aria-describedby="${explainId}"]`)).toHaveCount(1);
+    }
+
     for (const summaryId of [
+      'summary-revenue-evolution',
       'summary-sales-by-week',
       'summary-occupancy-by-day',
       'summary-weekday-averages',
@@ -388,7 +423,26 @@ test.describe('Écran Rapports (/rapports) — Diagrammes, Tableau, Responsive &
     ]) {
       const txt = (await page.getByTestId(summaryId).innerText()).trim();
       expect(txt.length).toBeGreaterThan(10);
+      expect(txt).toContain('Dans votre cas :');
     }
+
+    // Interrupteur « Explications : Oui / Non » mémorisé après rechargement (bloc 1 minute toujours visible)
+    const explainToggle = page.getByTestId('toggle-explanations-btn');
+    await expect(explainToggle).toHaveAttribute('aria-checked', 'true');
+    await explainToggle.click();
+    await expect(explainToggle).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('explain-tile-revenue')).toHaveCount(0);
+    await expect(page.getByTestId('explain-chart-revenue-evolution')).toHaveCount(0);
+    await expect(page.getByTestId('rapports-reading-note')).toBeVisible();
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.getByTestId('toggle-explanations-btn')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('explain-tile-revenue')).toHaveCount(0);
+    await expect(page.getByTestId('rapports-reading-note')).toBeVisible();
+
+    await page.getByTestId('toggle-explanations-btn').click();
+    await expect(page.getByTestId('toggle-explanations-btn')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('explain-tile-revenue')).toBeVisible();
 
     // Décocher la comparaison masque la courbe pointillée
     await page.getByTestId('compare-previous-checkbox').uncheck();
@@ -424,6 +478,7 @@ test.describe('Écran Rapports (/rapports) — Diagrammes, Tableau, Responsive &
     await expect(page.getByTestId('daily-table-total-row')).toBeVisible();
 
     await page.screenshot({ path: path.join(capturesDir, 'rapports-desktop-1440.png'), fullPage: true });
+    await page.screenshot({ path: path.join(capturesDir, 'rapports-apres-1440.png'), fullPage: true });
 
     // Exports PDF & Excel réels par téléchargement blob
     const [pdfDownload] = await Promise.all([
@@ -481,6 +536,7 @@ test.describe('Écran Rapports (/rapports) — Diagrammes, Tableau, Responsive &
     expect(mobileSvgCheck.minWeight).toBeGreaterThanOrEqual(700);
 
     await page.screenshot({ path: path.join(capturesDir, 'rapports-mobile-360.png'), fullPage: true });
+    await page.screenshot({ path: path.join(capturesDir, 'rapports-apres-360.png'), fullPage: true });
   });
 
   test('RECEPTION ne voit pas Rapports dans le menu et l’API renvoie 403', async ({

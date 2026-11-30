@@ -20,6 +20,7 @@ export class RapportsService {
 
   private readonly _period = signal<RapportsPeriodKey>('30j');
   private readonly _comparePrevious = signal<boolean>(true);
+  private readonly _showExplanations = signal<boolean>(true);
   private readonly _report = signal<RapportsResponse | null>(null);
   private readonly _loading = signal<boolean>(false);
   private readonly _exportingFormat = signal<RapportsExportFormat | null>(null);
@@ -30,6 +31,7 @@ export class RapportsService {
 
   readonly period = this._period.asReadonly();
   readonly comparePrevious = this._comparePrevious.asReadonly();
+  readonly showExplanations = this._showExplanations.asReadonly();
   readonly report = this._report.asReadonly();
   readonly loading = this._loading.asReadonly();
   readonly exportingFormat = this._exportingFormat.asReadonly();
@@ -58,6 +60,36 @@ export class RapportsService {
     }
     this.auth = authOverride ?? injectedAuth;
     this.network = networkOverride ?? injectedNetwork;
+    this.loadExplanationsPreference();
+  }
+
+  private getExplanationsStorageKey(): string {
+    const userId = this.auth?.currentUser?.()?.id || 'default';
+    return `rb_rapports_explanations_${userId}`;
+  }
+
+  loadExplanationsPreference(): void {
+    if (typeof localStorage === 'undefined') {
+      this._showExplanations.set(true);
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(this.getExplanationsStorageKey());
+      this._showExplanations.set(saved === '0' ? false : true);
+    } catch {
+      this._showExplanations.set(true);
+    }
+  }
+
+  setShowExplanations(enabled: boolean): void {
+    this._showExplanations.set(enabled);
+    if (typeof localStorage === 'undefined') return;
+    try {
+      // Mémorise uniquement cette préférence d'affichage (aucune donnée financière).
+      localStorage.setItem(this.getExplanationsStorageKey(), enabled ? '1' : '0');
+    } catch {
+      // Ignorer si stockage indisponible
+    }
   }
 
   setPeriod(period: RapportsPeriodKey): void {
@@ -78,6 +110,7 @@ export class RapportsService {
   }
 
   async load(period: RapportsPeriodKey = this._period()): Promise<void> {
+    this.loadExplanationsPreference();
     if (!this.isOnline()) {
       this._offlineBlocked.set(true);
       this._report.set(null);

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RapportsDailyTable } from '@residence-blue/shared';
+import { RAPPORTS_DAILY_TABLE_INTRO, RapportsDailyTable } from '@residence-blue/shared';
 import { formatRapportsFcfa } from './rapports-formatting';
 
 @Component({
@@ -103,9 +103,15 @@ import { formatRapportsFcfa } from './rapports-formatting';
       <header class="flex flex-wrap items-center justify-between gap-2 border-b border-[#dce4e7] px-5 py-4">
         <div class="min-w-0">
           <h2 class="text-lg font-bold text-[#161d20]">Jour par jour</h2>
-          <p class="mt-0.5 text-xs font-medium text-[#3d494a]">
-            Détail quotidien des chambres occupées et des ventes hors taxes sur la période.
-          </p>
+          @if (showExplanations) {
+            <p
+              id="explain-daily-table"
+              data-testid="explain-daily-table"
+              class="mt-1 text-base font-medium leading-relaxed text-[#2b3638]"
+            >
+              {{ dailyTableIntro }}
+            </p>
+          }
         </div>
         <span class="rounded-full bg-[#eef5f9] px-3 py-1 text-xs font-bold text-[#004f56]">
           {{ table.rows.length }} jours
@@ -119,6 +125,7 @@ import { formatRapportsFcfa } from './rapports-formatting';
           data-testid="daily-table-scroll"
           tabindex="0"
           aria-label="Lignes quotidiennes des ventes"
+          [attr.aria-describedby]="showExplanations ? 'explain-daily-table' : null"
         >
           <div class="rb-daily-grid rb-daily-head" role="row">
             <div>Jour</div>
@@ -193,6 +200,9 @@ import { formatRapportsFcfa } from './rapports-formatting';
 })
 export class RapportsDailyTableComponent {
   @Input({ required: true }) table!: RapportsDailyTable;
+  @Input() showExplanations = true;
+
+  readonly dailyTableIntro = RAPPORTS_DAILY_TABLE_INTRO;
 
   fcfa(amount: number): string {
     return formatRapportsFcfa(amount);
