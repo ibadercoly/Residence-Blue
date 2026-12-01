@@ -10,9 +10,16 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RestaurantOrderV3, SeminarKitchenTodayDto, isKitchenOnlyRole } from '@residence-blue/shared';
+import {
+  NOT_PLANNED_TODAY_MESSAGE,
+  RestaurantOrderV3,
+  SeminarKitchenTodayDto,
+  isKitchenOnlyRole,
+} from '@residence-blue/shared';
 import { AuthService } from '../../core/services/auth.service';
+import { DailyStaffService } from '../../core/services/daily-staff.service';
 import { SeminarService } from '../../core/services/seminar.service';
+import { ModalShellComponent } from '../../shared/components/modal-shell/modal-shell.component';
 import {
   computePrepCountdown,
   elapsedMinutesSince,
@@ -34,7 +41,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
 @Component({
   selector: 'app-cuisine-ecran-page',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ModalShellComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [
     `
@@ -66,6 +73,35 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
       "
       data-testid="cuisine-ecran-root"
     >
+      @if (checkingDayStatus()) {
+        <div class="flex-1 flex items-center justify-center p-6 text-lg font-semibold text-on-surface-variant">
+          Vérification de votre service du jour...
+        </div>
+      } @else if (isOffDuty()) {
+        <main
+          class="flex-1 flex flex-col items-center justify-center p-6 text-center gap-6 max-w-xl mx-auto"
+          data-testid="staff-off-duty-screen"
+          role="status"
+        >
+          <span class="material-symbols-outlined text-[72px] text-primary" aria-hidden="true">
+            event_busy
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-bold text-on-surface leading-snug">
+            {{ offDutyMessage() }}
+          </h1>
+          @if (isKitchenOnly()) {
+            <button
+              type="button"
+              (click)="logout()"
+              data-testid="btn-off-duty-logout"
+              class="min-h-[48px] px-6 rounded-xl border-2 border-outline-variant bg-surface-container-lowest hover:bg-surface-container text-on-surface text-base font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+              <span>Se déconnecter</span>
+            </button>
+          }
+        </main>
+      } @else {
       <!-- 1. Barre du haut (72 px, fond principal) -->
       <header
         class="min-h-[72px] min-[1024px]:h-[72px] shrink-0 bg-primary text-on-primary px-3 lg:px-5 flex flex-wrap min-[1024px]:flex-nowrap items-center justify-between gap-2 max-[1023px]:py-2"
@@ -144,6 +180,18 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
             </span>
             <span>Son</span>
           </button>
+
+          @if (canShowEndMyDay()) {
+            <button
+              type="button"
+              (click)="openEndMyDayModal()"
+              data-testid="btn-end-my-day"
+              class="min-h-[44px] px-3 rounded-xl bg-on-primary/20 hover:bg-on-primary/30 text-on-primary border border-on-primary/40 font-bold text-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
+            >
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+              <span>Terminer ma journée</span>
+            </button>
+          }
         </div>
       </header>
 
@@ -262,7 +310,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                     {{ summarizeDishes(ord) }}
                   </p>
 
-                  <div class="flex items-center justify-between gap-2 w-full">
+                  <div class="flex items-center justify-between gap-2 w-full flex-wrap">
                     @if (isReadyOrder(ord)) {
                       <span class="inline-flex items-center gap-1.5 text-base font-bold text-emerald-800">
                         <span class="material-symbols-outlined text-[20px]" aria-hidden="true">check_circle</span>
@@ -271,6 +319,21 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                     } @else {
                       <span class="text-base font-bold text-primary">
                         {{ statusFullLabel(ord) }}
+                      </span>
+                    }
+                    @if (!ord.targetUserId && ord.priseEnChargeByName) {
+                      <span
+                        [attr.data-testid]="'cuisine-taken-by-' + ord.id"
+                        class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold"
+                      >
+                        Pris par {{ ord.priseEnChargeByName }}
+                      </span>
+                    } @else if (ord.targetUserId && ord.targetUserId === currentUserId()) {
+                      <span
+                        [attr.data-testid]="'cuisine-targeted-me-' + ord.id"
+                        class="px-2 py-0.5 rounded-lg bg-primary/10 text-primary border border-primary/30 text-xs font-bold"
+                      >
+                        Pour vous
                       </span>
                     }
                   </div>
@@ -336,12 +399,26 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                   </h2>
                 </div>
 
-                <span
-                  class="px-4 py-2 rounded-full bg-surface-container text-on-surface-variant text-lg font-bold shrink-0"
-                  data-testid="cuisine-active-received"
-                >
-                  Reçue il y a {{ waitMinutes(order) }} min
-                </span>
+                <div class="flex items-center gap-2 flex-wrap shrink-0">
+                  @if (!order.targetUserId && order.priseEnChargeByName) {
+                    <span
+                      [attr.data-testid]="'cuisine-detail-taken-by-' + order.id"
+                      class="px-3.5 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 text-base font-bold"
+                    >
+                      Pris par {{ order.priseEnChargeByName }}
+                    </span>
+                  } @else if (order.targetUserId && order.targetUserId === currentUserId()) {
+                    <span class="px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/30 text-primary text-base font-bold">
+                      Pour vous
+                    </span>
+                  }
+                  <span
+                    class="px-4 py-2 rounded-full bg-surface-container text-on-surface-variant text-lg font-bold shrink-0"
+                    data-testid="cuisine-active-received"
+                  >
+                    Reçue il y a {{ waitMinutes(order) }} min
+                  </span>
+                </div>
               </div>
 
               <!-- Frise 1. Accepter, 2. Préparer, 3. Prête -->
@@ -721,14 +798,73 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
           }
         </section>
       </div>
+      }
+
+      <app-modal-shell
+        [isOpen]="isEndDayModalOpen()"
+        title="Terminer ma journée"
+        subtitle="Fin de service cuisine"
+        icon="logout"
+        testId="end-day-modal"
+        (closed)="closeEndMyDayModal()"
+      >
+        <div modal-body class="space-y-4">
+          @if (endDayActiveCount() > 0) {
+            <div
+              data-testid="end-day-active-warning"
+              class="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-base font-semibold flex items-start gap-3"
+            >
+              <span class="material-symbols-outlined text-[24px] text-amber-700 shrink-0" aria-hidden="true">warning</span>
+              <span>
+                Vous avez {{ endDayActiveCount() }}
+                {{ endDayActiveCount() > 1 ? 'commandes' : 'commande' }} en cours.
+                Elles seront proposées aux autres personnes de service.
+              </span>
+            </div>
+          } @else {
+            <p class="text-base text-on-surface font-medium" data-testid="end-day-confirm-text">
+              Confirmez-vous la fin de votre journée de service ? Vous ne recevrez plus de nouvelles commandes jusqu’au prochain service.
+            </p>
+          }
+          @if (endDayError()) {
+            <div class="p-3 rounded-xl bg-error/10 text-error text-sm font-semibold">
+              {{ endDayError() }}
+            </div>
+          }
+        </div>
+        <div modal-footer class="flex flex-wrap items-center justify-end gap-3 w-full">
+          <button
+            type="button"
+            (click)="closeEndMyDayModal()"
+            data-testid="btn-cancel-end-day"
+            class="min-h-[48px] px-5 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface font-bold text-sm cursor-pointer"
+          >
+            Annuler
+          </button>
+          <button
+            type="button"
+            [disabled]="endingDay()"
+            (click)="confirmEndMyDay()"
+            data-testid="btn-confirm-end-day"
+            class="min-h-[48px] px-5 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-50 text-on-primary font-bold text-sm cursor-pointer"
+          >
+            {{ endingDay() ? 'Validation...' : 'Confirmer' }}
+          </button>
+        </div>
+      </app-modal-shell>
     </div>
   `,
 })
 export class CuisineEcranPageComponent implements OnInit, OnDestroy {
   readonly restaurant = inject(RestaurantV3Service);
   private readonly auth = inject(AuthService);
+  private readonly dailyStaff = inject(DailyStaffService, { optional: true });
   private readonly seminarService = inject(SeminarService, { optional: true });
 
+  readonly checkingDayStatus = signal<boolean>(true);
+  readonly isEndDayModalOpen = signal<boolean>(false);
+  readonly endingDay = signal<boolean>(false);
+  readonly endDayError = signal<string | null>(null);
   readonly seminarToday = signal<SeminarKitchenTodayDto | null>(null);
 
   readonly filters: ReadonlyArray<{ id: CuisineFilter; label: string }> = [
@@ -742,6 +878,28 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
   readonly keypadDigits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const;
 
   readonly isKitchenOnly = computed(() => isKitchenOnlyRole(this.auth.currentRole()));
+  readonly currentUserId = computed(() => this.auth.currentUser()?.id ?? null);
+  readonly isOffDuty = computed(() => {
+    const st = this.dailyStaff?.myStatus();
+    return Boolean(st && st.trade && !st.inService);
+  });
+  readonly offDutyMessage = computed(
+    () => this.dailyStaff?.myStatus()?.message || NOT_PLANNED_TODAY_MESSAGE,
+  );
+  readonly canShowEndMyDay = computed(() => {
+    const st = this.dailyStaff?.myStatus();
+    return Boolean(st && st.trade && st.inService);
+  });
+  readonly endDayActiveCount = computed(() => {
+    const serverCount = this.dailyStaff?.myStatus()?.activeTaskCount;
+    if (typeof serverCount === 'number') return serverCount;
+    const uid = this.currentUserId();
+    return this.restaurant.kitchenOrders().filter(
+      (o) =>
+        o.status === 'IN_PREPARATION' &&
+        (o.priseEnChargeById === uid || o.targetUserId === uid),
+    ).length;
+  });
   readonly activeFilter = signal<CuisineFilter>('ALL');
   readonly selectedOrderId = signal<string | null>(null);
   readonly acceptStep = signal<AcceptSubStep>('ASK');
@@ -806,6 +964,10 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
   constructor() {
     effect(
       () => {
+        if (this.isOffDuty()) {
+          this.stopRealtimeKitchen();
+          return;
+        }
         const orders = this.restaurant.kitchenOrders();
         if (!this.initializedKnownOrders) {
           if (orders.length > 0) {
@@ -829,7 +991,22 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit(): Promise<void> {
+    try {
+      const status = await this.dailyStaff?.getMyStatus().catch(() => null);
+      if (status && status.trade && !status.inService) {
+        this.stopRealtimeKitchen();
+        return;
+      }
+    } finally {
+      this.checkingDayStatus.set(false);
+    }
+
     await this.restaurant.loadKitchenOrders();
+    if (this.isOffDuty()) {
+      this.stopRealtimeKitchen();
+      return;
+    }
+
     this.restaurant.kitchenOrders().forEach((o) => this.knownOrderIds.add(o.id));
     this.initializedKnownOrders = true;
 
@@ -846,12 +1023,67 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
     this.clockTimer = setInterval(() => this.nowTick.set(Date.now()), 5_000);
     // Secours par actualisation toutes les 10 s (si SSE coupé ou en attente)
     this.pollFallbackTimer = setInterval(() => {
+      if (this.isOffDuty()) return;
       if (!this.restaurant.sseConnected()) {
         void this.restaurant.loadKitchenOrders();
       }
     }, 10_000);
 
     void this.loadKitchenSeminarInfo();
+  }
+
+  private stopRealtimeKitchen(): void {
+    this.restaurant.disconnectKitchenStream();
+    this.restaurant.kitchenOrders.set([]);
+    this.seminarToday.set(null);
+    this.newOrderBanner.set(null);
+    this.isEndDayModalOpen.set(false);
+    if (this.clockTimer) {
+      clearInterval(this.clockTimer);
+      this.clockTimer = null;
+    }
+    if (this.pollFallbackTimer) {
+      clearInterval(this.pollFallbackTimer);
+      this.pollFallbackTimer = null;
+    }
+  }
+
+  async openEndMyDayModal(): Promise<void> {
+    this.endDayError.set(null);
+    this.isEndDayModalOpen.set(true);
+    try {
+      await this.dailyStaff?.getMyStatus();
+    } catch {
+      // Conservation du compteur déjà connu
+    }
+  }
+
+  closeEndMyDayModal(): void {
+    if (this.endingDay()) return;
+    this.isEndDayModalOpen.set(false);
+    this.endDayError.set(null);
+  }
+
+  async confirmEndMyDay(): Promise<void> {
+    if (!this.dailyStaff || this.endingDay()) return;
+    this.endingDay.set(true);
+    this.endDayError.set(null);
+    try {
+      await this.dailyStaff.endMyDay();
+      this.stopRealtimeKitchen();
+    } catch (err) {
+      this.endDayError.set(
+        err instanceof Error ? err.message : 'Impossible de terminer la journée.',
+      );
+    } finally {
+      this.endingDay.set(false);
+    }
+  }
+
+  async logout(): Promise<void> {
+    this.stopRealtimeKitchen();
+    this.dailyStaff?.resetMyStatus();
+    await this.auth.logout();
   }
 
   private async loadKitchenSeminarInfo(): Promise<void> {

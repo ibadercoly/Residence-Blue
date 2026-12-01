@@ -97,19 +97,32 @@ import {
           </div>
         </header>
 
-        @if (service.isDirection() && service.activeCooksCount() === 0) {
+        @if (cooksLoaded() && service.cooksInService().length === 0) {
           <div
             data-testid="pos-no-active-cook-warning"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#f59e0b]/45 bg-[#fef3c7]/80 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#925300]"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#f59e0b]/45 bg-[#fef3c7]/90 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#925300]"
           >
-            <span>Aucun compte cuisinier actif : les commandes ne seront pas préparées</span>
-            <a
-              routerLink="/administration/comptes/nouveau"
-              data-testid="link-create-cook-account"
-              class="underline font-bold text-[#0A2540] hover:text-primary whitespace-nowrap cursor-pointer"
-            >
-              Créer un compte cuisinier
-            </a>
+            <span>Aucun cuisinier n'est en service : la commande attend</span>
+            <div class="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                data-testid="btn-alert-no-cook"
+                [disabled]="service.busyAction() || noCookAlertSent()"
+                (click)="notifyReceptionNoCook()"
+                class="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#925300] hover:bg-[#783f00] disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                {{ noCookAlertSent() ? 'Réception prévenue' : 'Prévenir la réception' }}
+              </button>
+              @if (service.isDirection()) {
+                <a
+                  routerLink="/tableau-de-bord"
+                  data-testid="link-equipe-du-jour-dashboard"
+                  class="underline font-bold text-[#0A2540] hover:text-primary whitespace-nowrap cursor-pointer"
+                >
+                  Équipe du jour
+                </a>
+              }
+            </div>
           </div>
         }
 
@@ -392,6 +405,35 @@ import {
             } @else {
               <div class="rounded-xl border border-[#d6e2e4] bg-[#f8fafb] px-3 py-2.5 text-xs font-bold text-[#161d20]">
                 À emporter • Client de passage
+              </div>
+            }
+
+            <!-- Ciblage cuisinier -->
+            @if (service.cooksInService().length === 1) {
+              <div
+                data-testid="pos-target-cook-single"
+                class="rounded-xl border border-[#c2d2d4] bg-[#f8fafb] px-3 py-2 text-xs font-bold text-[#005a66] flex items-center gap-2"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">person</span>
+                <span>Pour : {{ service.cooksInService()[0].fullName }}</span>
+              </div>
+            } @else if (service.cooksInService().length > 1) {
+              <div class="space-y-1">
+                <label for="pos-target-cook-select" class="block text-xs font-bold text-[#3d494a]">
+                  Pour :
+                </label>
+                <select
+                  id="pos-target-cook-select"
+                  data-testid="select-target-cook"
+                  [ngModel]="selectedCookId()"
+                  (ngModelChange)="selectedCookId.set($event)"
+                  class="min-h-[44px] w-full rounded-xl border border-[#7c8c8e] bg-white px-3 text-sm font-semibold text-[#161d20]"
+                >
+                  <option value="">Tous les cuisiniers en service</option>
+                  @for (cook of service.cooksInService(); track cook.id) {
+                    <option [value]="cook.id">{{ cook.fullName }}</option>
+                  }
+                </select>
               </div>
             }
 
@@ -704,7 +746,7 @@ import {
                               : 'inline-flex items-center rounded-lg border border-[#f59e0b]/45 bg-[#fef3c7] px-2.5 py-1 text-xs font-extrabold text-[#925300]'
                           "
                         >
-                          {{ prepCountdown(ord).label }}
+                          {{ posOrderStatusText(ord) }}
                         </span>
                       } @else if (ord.status === 'READY') {
                         <span
@@ -720,6 +762,11 @@ import {
                         >
                           {{ orderStatusLabel(ord.status) }}
                         </span>
+                        @if (ord.targetUserName) {
+                          <div class="mt-0.5 text-[11px] font-semibold text-[#005a66]">
+                            Pour : {{ ord.targetUserName }}
+                          </div>
+                        }
                       }
                     </div>
                     <div class="text-xs font-semibold text-[#3d494a]">
@@ -804,7 +851,7 @@ import {
                               : 'inline-flex items-center rounded-lg border border-[#f59e0b]/45 bg-[#fef3c7] px-2.5 py-0.5 text-xs font-extrabold text-[#925300]'
                           "
                         >
-                          {{ prepCountdown(ord).label }}
+                          {{ posOrderStatusText(ord) }}
                         </span>
                       } @else if (ord.status === 'READY') {
                         <span class="inline-flex items-center rounded-full border border-[#116b41] bg-[#e3f5ec] px-2.5 py-0.5 text-xs font-extrabold text-[#116b41]">
@@ -816,6 +863,11 @@ import {
                         >
                           {{ orderStatusLabel(ord.status) }}
                         </span>
+                        @if (ord.targetUserName) {
+                          <span class="text-[11px] font-semibold text-[#005a66]">
+                            Pour : {{ ord.targetUserName }}
+                          </span>
+                        }
                       }
                       <div class="flex flex-wrap gap-1.5">
                         @if (!ord.syncPending && ord.status === 'READY' && !service.canReadOnly()) {
@@ -944,6 +996,9 @@ export class RestaurantPosPageComponent implements OnInit, OnDestroy {
   readonly productSearch = signal<string>('');
   readonly destinationType = signal<RestaurantDestinationType>('ROOM');
   readonly selectedReservationId = signal<string>('');
+  readonly selectedCookId = signal<string>('');
+  readonly cooksLoaded = signal<boolean>(false);
+  readonly noCookAlertSent = signal<boolean>(false);
   readonly tableLabel = signal<string>('T1');
   readonly draftLines = signal<TicketDraftLine[]>([]);
   readonly selectedPaymentMethod = signal<'CASH' | 'ORANGE_MONEY' | 'WAVE' | 'CARD' | 'BANK_TRANSFER'>('CASH');
@@ -1044,9 +1099,11 @@ export class RestaurantPosPageComponent implements OnInit, OnDestroy {
   async ngOnInit(): Promise<void> {
     await Promise.all([
       this.service.loadCatalog(),
+      this.service.loadCooksInService(),
       this.service.loadOrdersPage({ offset: 0, limit: 50 }),
       this.service.loadStaleOrders(),
     ]);
+    this.cooksLoaded.set(true);
     const stays = this.service.roomsInStay();
     if (stays.length > 0 && !this.selectedReservationId()) {
       this.selectedReservationId.set(stays[0].reservationId);
@@ -1065,6 +1122,7 @@ export class RestaurantPosPageComponent implements OnInit, OnDestroy {
     this.sseDelayTimer = setTimeout(() => {
       this.service.connectKitchenStream(() => {
         void this.service.loadOrdersPage({ offset: 0, limit: 50, search: this.ordersSearch() });
+        void this.service.loadCooksInService();
       });
     }, 1500);
 
@@ -1076,6 +1134,7 @@ export class RestaurantPosPageComponent implements OnInit, OnDestroy {
       if (!this.service.sseConnected()) {
         void this.service.loadOrdersPage({ offset: 0, limit: 50, search: this.ordersSearch() });
       }
+      void this.service.loadCooksInService();
     }, 10_000);
   }
 
@@ -1107,6 +1166,25 @@ export class RestaurantPosPageComponent implements OnInit, OnDestroy {
 
   prepCountdown(ord: RestaurantOrderV3) {
     return computePrepCountdown(ord.heureFinPrevue, this.nowMs());
+  }
+
+  posOrderStatusText(ord: RestaurantOrderV3): string {
+    const countdown = this.prepCountdown(ord);
+    if (ord.priseEnChargeByName) {
+      const dishes = this.formatOrderDishesSummary(ord);
+      const readyAt = ord.heureFinPrevue ? `, prête vers ${formatOrderTime(ord.heureFinPrevue)}` : '';
+      return countdown.isOverdue
+        ? `${ord.priseEnChargeByName} prépare ${dishes} • ${countdown.label}`
+        : `${ord.priseEnChargeByName} prépare ${dishes}${readyAt} (En préparation)`;
+    }
+    return countdown.label;
+  }
+
+  async notifyReceptionNoCook(): Promise<void> {
+    const ok = await this.service.alertNoCookInService();
+    if (ok) {
+      this.noCookAlertSent.set(true);
+    }
   }
 
   formatOrderDestination(ord: RestaurantOrderV3): string {
@@ -1266,9 +1344,21 @@ export class RestaurantPosPageComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const cooks = this.service.cooksInService();
+    let targetUserId: string | undefined;
+    if (cooks.length === 1) {
+      targetUserId = cooks[0].id;
+    } else if (cooks.length > 1) {
+      const picked = this.selectedCookId().trim();
+      if (picked && cooks.some((c) => c.id === picked)) {
+        targetUserId = picked;
+      }
+    }
+
     const payload: CreateOrderRequestPayload = {
       ticketNumber: `#CMD-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}-${Date.now().toString().slice(-3)}`,
       destinationType: dest,
+      ...(targetUserId ? { targetUserId } : {}),
       ...(dest === 'ROOM' && stay
         ? {
             roomId: stay.roomId,

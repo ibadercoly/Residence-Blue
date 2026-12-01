@@ -2,8 +2,14 @@ import { Injectable, inject, signal } from '@angular/core';
 import {
   DailyStaffOverviewDto,
   MyStaffDayStatusDto,
+  NOT_PLANNED_TODAY_MESSAGE,
 } from '@residence-blue/shared';
 import { AuthService } from './auth.service';
+
+export interface StaffPersonOption {
+  id: string;
+  fullName: string;
+}
 
 /**
  * Accès à la carte « Équipe du jour ». Le serveur recalcule chaque état à
@@ -15,10 +21,18 @@ export class DailyStaffService {
   private authService: AuthService | null = inject(AuthService, { optional: true });
 
   readonly overview = signal<DailyStaffOverviewDto | null>(null);
+  readonly myStatus = signal<MyStaffDayStatusDto | null>(null);
+  readonly techniciansInService = signal<StaffPersonOption[]>([]);
   readonly loading = signal<boolean>(false);
   readonly saving = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
   readonly successMessage = signal<string | null>(null);
+  private lastStatusUserId: string | null = null;
+
+  resetMyStatus(): void {
+    this.lastStatusUserId = null;
+    this.myStatus.set(null);
+  }
 
   private async request<T>(url: string, init?: RequestInit): Promise<T> {
     if (!this.authService) {
@@ -53,7 +67,27 @@ export class DailyStaffService {
   }
 
   async getMyStatus(): Promise<MyStaffDayStatusDto> {
-    return this.request<MyStaffDayStatusDto>('/api/equipe-du-jour/moi');
+    const uid = this.authService?.currentUser()?.id ?? null;
+    if (uid !== this.lastStatusUserId) {
+      this.lastStatusUserId = uid;
+      this.myStatus.set(null);
+    }
+    const status = await this.request<MyStaffDayStatusDto>('/api/equipe-du-jour/moi');
+    this.myStatus.set(status);
+    return status;
+  }
+
+  async loadTechniciansInService(): Promise<StaffPersonOption[]> {
+    try {
+      const data = await this.request<{ serviceDate: string; technicians: StaffPersonOption[] }>(
+        '/api/equipe-du-jour/techniciens-en-service',
+      );
+      const list = Array.isArray(data?.technicians) ? data.technicians : [];
+      this.techniciansInService.set(list);
+      return list;
+    } catch {
+      return this.techniciansInService();
+    }
   }
 
   async addAbsence(userId: string): Promise<void> {
@@ -68,13 +102,27 @@ export class DailyStaffService {
     );
   }
 
-  async endMyDay(): Promise<void> {
+  async endMyDay(): Promise<{ ok: boolean; releasedOrders: number }> {
     this.saving.set(true);
     this.errorMessage.set(null);
     this.successMessage.set(null);
     try {
-      await this.request('/api/equipe-du-jour/fin-de-journee', { method: 'POST' });
+      const res = await this.request<{ ok: boolean; serviceDate: string; releasedOrders: number }>(
+        '/api/equipe-du-jour/fin-de-journee',
+        { method: 'POST' },
+      );
+      const prev = this.myStatus();
+      if (prev) {
+        this.myStatus.set({
+          ...prev,
+          status: 'JOURNEE_TERMINEE',
+          inService: false,
+          message: NOT_PLANNED_TODAY_MESSAGE,
+          activeTaskCount: 0,
+        });
+      }
       this.successMessage.set('Votre journée est terminée.');
+      return { ok: true, releasedOrders: Number(res?.releasedOrders ?? 0) };
     } catch (err) {
       this.errorMessage.set(
         err instanceof Error ? err.message : 'Impossible de terminer la journée.',

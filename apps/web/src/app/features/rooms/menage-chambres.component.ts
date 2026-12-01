@@ -1,10 +1,16 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RoomInterventionStatus, RoomStatus } from '@residence-blue/shared';
+import {
+  NOT_PLANNED_TODAY_MESSAGE,
+  RoomInterventionStatus,
+  RoomStatus,
+} from '@residence-blue/shared';
 import { RoomsService, RoomUiItem } from '../../core/services/rooms.service';
+import { DailyStaffService } from '../../core/services/daily-staff.service';
 import { NetworkService } from '../../core/offline/network.service';
 import { OutboxService } from '../../core/offline/outbox.service';
+import { ModalShellComponent } from '../../shared/components/modal-shell/modal-shell.component';
 import {
   INTERVENTION_PROBLEM_CHOICES,
   InterventionProblemChoice,
@@ -17,9 +23,27 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
 @Component({
   selector: 'app-menage-chambres',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReportInterventionModalComponent],
+  imports: [CommonModule, FormsModule, ReportInterventionModalComponent, ModalShellComponent],
   host: { class: 'block w-full max-w-full overflow-x-hidden' },
   template: `
+    @if (checkingDayStatus()) {
+      <div class="p-8 text-center text-lg font-semibold text-on-surface-variant">
+        Vérification de votre service du jour...
+      </div>
+    } @else if (isOffDuty()) {
+      <main
+        class="p-6 sm:p-10 rounded-2xl bg-surface-container-lowest border border-outline-variant/60 shadow-sm flex flex-col items-center justify-center text-center gap-4 min-h-[50dvh] max-w-xl mx-auto my-8"
+        data-testid="staff-off-duty-screen"
+        role="status"
+      >
+        <span class="material-symbols-outlined text-[64px] text-primary" aria-hidden="true">
+          event_busy
+        </span>
+        <h1 class="text-2xl sm:text-3xl font-bold text-on-surface leading-snug">
+          {{ offDutyMessage() }}
+        </h1>
+      </main>
+    } @else {
     <div
       class="menage-page flex flex-col gap-6 pb-16 w-full max-w-full overflow-x-hidden"
       data-testid="menage-chambres-page"
@@ -39,6 +63,17 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
         </div>
 
         <div class="flex items-center gap-3 flex-wrap">
+          @if (canShowEndMyDay()) {
+            <button
+              type="button"
+              (click)="openEndMyDayModal()"
+              data-testid="btn-end-my-day"
+              class="min-h-[48px] px-4 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary text-base font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
+              <span>Terminer ma journée</span>
+            </button>
+          }
           @if (outbox.pendingCount() > 0) {
             <button
               type="button"
@@ -137,6 +172,15 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
                     <div class="text-[20px] text-on-surface-variant font-medium mt-1">
                       Étage {{ room.floor }} · {{ room.category || room.type?.name || 'Standard' }}
                     </div>
+                    @if (room.assignedHousekeeperName) {
+                      <div
+                        [attr.data-testid]="'menage-assigned-' + room.number"
+                        class="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 text-primary border border-primary/30 text-sm font-bold"
+                      >
+                        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">person</span>
+                        <span>Confiée à : {{ room.assignedHousekeeperName }}</span>
+                      </div>
+                    }
                   </div>
                   <span class="px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-950 text-[20px] font-bold shrink-0">
                     À nettoyer
@@ -354,21 +398,174 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
         (submitted)="submitProblemDescription($event)"
       ></app-report-intervention-modal>
     </div>
+
+    <app-modal-shell
+      [isOpen]="isEndDayModalOpen()"
+      title="Terminer ma journée"
+      subtitle="Fin de service ménage"
+      icon="logout"
+      testId="end-day-modal"
+      (closed)="closeEndMyDayModal()"
+    >
+      <div modal-body class="space-y-4">
+        @if (endDayActiveCount() > 0) {
+          <div
+            data-testid="end-day-active-warning"
+            class="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-base font-semibold flex items-start gap-3"
+          >
+            <span class="material-symbols-outlined text-[24px] text-amber-700 shrink-0" aria-hidden="true">warning</span>
+            <span>
+              Vous avez {{ endDayActiveCount() }}
+              {{ endDayActiveCount() > 1 ? 'chambres à nettoyer' : 'chambre à nettoyer' }} en cours.
+              Elles seront proposées aux autres personnes de service.
+            </span>
+          </div>
+        } @else {
+          <p class="text-base text-on-surface font-medium" data-testid="end-day-confirm-text">
+            Confirmez-vous la fin de votre journée de service ? Vous ne verrez plus d'interventions ménage jusqu'au prochain service.
+          </p>
+        }
+        @if (endDayError()) {
+          <div class="p-3 rounded-xl bg-error/10 text-error text-sm font-semibold">
+            {{ endDayError() }}
+          </div>
+        }
+      </div>
+      <div modal-footer class="flex flex-wrap items-center justify-end gap-3 w-full">
+        <button
+          type="button"
+          (click)="closeEndMyDayModal()"
+          data-testid="btn-cancel-end-day"
+          class="min-h-[48px] px-5 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface font-bold text-sm cursor-pointer"
+        >
+          Annuler
+        </button>
+        <button
+          type="button"
+          [disabled]="endingDay()"
+          (click)="confirmEndMyDay()"
+          data-testid="btn-confirm-end-day"
+          class="min-h-[48px] px-5 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-50 text-on-primary font-bold text-sm cursor-pointer"
+        >
+          {{ endingDay() ? 'Validation...' : 'Confirmer' }}
+        </button>
+      </div>
+    </app-modal-shell>
+    }
   `,
 })
-export class MenageChambresComponent {
+export class MenageChambresComponent implements OnInit {
   readonly roomsService: RoomsService;
   readonly network: NetworkService;
   readonly outbox: OutboxService;
+  readonly dailyStaff: DailyStaffService | null;
 
   constructor(
     roomsService?: RoomsService,
     network?: NetworkService,
     outbox?: OutboxService,
+    dailyStaffOverride?: DailyStaffService,
   ) {
     this.roomsService = roomsService ?? inject(RoomsService);
     this.network = network ?? inject(NetworkService);
     this.outbox = outbox ?? inject(OutboxService);
+    let injectedDailyStaff: DailyStaffService | null = null;
+    try {
+      injectedDailyStaff = inject(DailyStaffService, { optional: true });
+    } catch {
+      injectedDailyStaff = null;
+    }
+    this.dailyStaff = dailyStaffOverride ?? injectedDailyStaff;
+    this.checkingDayStatus.set(Boolean(this.dailyStaff));
+    try {
+      effect(
+        () => {
+          if (this.isOffDuty()) {
+            this.roomsService.stopLiveAlerts();
+            this.roomsService.rooms.set([]);
+            this.roomsService.interventions.set([]);
+          }
+        },
+        { allowSignalWrites: true },
+      );
+    } catch {
+      // Hors contexte Angular (tests Jest)
+    }
+  }
+
+  readonly checkingDayStatus = signal<boolean>(false);
+  readonly isEndDayModalOpen = signal<boolean>(false);
+  readonly endingDay = signal<boolean>(false);
+  readonly endDayError = signal<string | null>(null);
+
+  readonly isOffDuty = computed(() => {
+    const st = this.dailyStaff?.myStatus();
+    return Boolean(st && st.trade && !st.inService);
+  });
+  readonly offDutyMessage = computed(
+    () => this.dailyStaff?.myStatus()?.message || NOT_PLANNED_TODAY_MESSAGE,
+  );
+  readonly canShowEndMyDay = computed(() => {
+    const st = this.dailyStaff?.myStatus();
+    return Boolean(st && st.trade && st.inService);
+  });
+  readonly endDayActiveCount = computed(() => {
+    const serverCount = this.dailyStaff?.myStatus()?.activeTaskCount;
+    if (typeof serverCount === 'number') return serverCount;
+    return this.cleaningRooms().length;
+  });
+
+  async ngOnInit(): Promise<void> {
+    if (!this.dailyStaff) {
+      this.checkingDayStatus.set(false);
+      return;
+    }
+    try {
+      const status = await this.dailyStaff.getMyStatus().catch(() => null);
+      if (status && status.trade && !status.inService) {
+        this.roomsService.stopLiveAlerts();
+        this.roomsService.rooms.set([]);
+        this.roomsService.interventions.set([]);
+        return;
+      }
+    } finally {
+      this.checkingDayStatus.set(false);
+    }
+  }
+
+  async openEndMyDayModal(): Promise<void> {
+    this.endDayError.set(null);
+    this.isEndDayModalOpen.set(true);
+    try {
+      await this.dailyStaff?.getMyStatus();
+    } catch {
+      // Conserver l'estimation locale
+    }
+  }
+
+  closeEndMyDayModal(): void {
+    if (this.endingDay()) return;
+    this.isEndDayModalOpen.set(false);
+    this.endDayError.set(null);
+  }
+
+  async confirmEndMyDay(): Promise<void> {
+    if (!this.dailyStaff || this.endingDay()) return;
+    this.endingDay.set(true);
+    this.endDayError.set(null);
+    try {
+      await this.dailyStaff.endMyDay();
+      this.roomsService.stopLiveAlerts();
+      this.roomsService.rooms.set([]);
+      this.roomsService.interventions.set([]);
+      this.isEndDayModalOpen.set(false);
+    } catch (err) {
+      this.endDayError.set(
+        err instanceof Error ? err.message : 'Impossible de terminer la journée.',
+      );
+    } finally {
+      this.endingDay.set(false);
+    }
   }
 
   readonly problemChoices = MENAGE_PROBLEM_CHOICES;

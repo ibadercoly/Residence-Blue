@@ -93,6 +93,7 @@ export class RoomsService {
     const rooms = await this.prisma.room.findMany({
       include: {
         type: true,
+        assignedHousekeeper: { select: { id: true, fullName: true } },
         tariffCategory: {
           include: {
             tariffs: {
@@ -128,7 +129,7 @@ export class RoomsService {
     });
 
     return visibleRooms.map((room: any) => {
-      const { interventionRequests, tariffCategory, ...roomData } = room;
+      const { interventionRequests, tariffCategory, assignedHousekeeper, ...roomData } = room;
       const filteredRequests = (interventionRequests || []).filter((req: any) => {
         if (!isMaintenance) return true;
         if (req.status !== 'APPROVED') return false;
@@ -144,6 +145,7 @@ export class RoomsService {
 
       return {
         ...roomData,
+        assignedHousekeeperName: assignedHousekeeper?.fullName ?? null,
         category: effectiveCategory,
         pricePerNight: minTariffFcfa ?? roomData.pricePerNight ?? null,
         tariffCategory: tariffCategory
@@ -305,6 +307,7 @@ export class RoomsService {
       where: { id },
       include: {
         type: true,
+        assignedHousekeeper: { select: { id: true, fullName: true } },
         tariffCategory: {
           include: {
             tariffs: {
@@ -353,7 +356,10 @@ export class RoomsService {
       }
     }
 
-    return room;
+    const { assignedHousekeeper, ...rest } = room as any;
+    return assignedHousekeeper?.fullName
+      ? { ...rest, assignedHousekeeperName: assignedHousekeeper.fullName }
+      : rest;
   }
 
   /**

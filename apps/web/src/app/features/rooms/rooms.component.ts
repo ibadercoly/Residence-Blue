@@ -1,12 +1,14 @@
-import { Component, HostListener, inject, signal, computed } from '@angular/core';
+import { Component, HostListener, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RoomsService, RoomUiItem } from '../../core/services/rooms.service';
+import { DailyStaffService } from '../../core/services/daily-staff.service';
 import { ReservationModalService } from '../../core/services/reservation-modal.service';
 import { RoomCategoryType } from '../../core/models/reservation-modal.model';
 import { NetworkService } from '../../core/offline/network.service';
 import { OutboxService } from '../../core/offline/outbox.service';
 import {
+  NOT_PLANNED_TODAY_MESSAGE,
   RoomStatus,
   Role,
   CreateRoomDto,
@@ -28,6 +30,23 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
   template: `
     @if (isHousekeepingProfile()) {
       <app-menage-chambres></app-menage-chambres>
+    } @else if (isMaintenanceProfile() && checkingDayStatus()) {
+      <div class="p-8 text-center text-lg font-semibold text-on-surface-variant">
+        Vérification de votre service du jour...
+      </div>
+    } @else if (isMaintenanceProfile() && isOffDuty()) {
+      <main
+        class="p-6 sm:p-10 rounded-2xl bg-surface-container-lowest border border-outline-variant/60 shadow-sm flex flex-col items-center justify-center text-center gap-4 min-h-[50dvh] max-w-xl mx-auto my-8"
+        data-testid="staff-off-duty-screen"
+        role="status"
+      >
+        <span class="material-symbols-outlined text-[64px] text-primary" aria-hidden="true">
+          event_busy
+        </span>
+        <h1 class="text-2xl sm:text-3xl font-bold text-on-surface leading-snug">
+          {{ offDutyMessage() }}
+        </h1>
+      </main>
     } @else {
     <div class="rooms-page flex flex-col gap-6 pb-16 w-full max-w-full overflow-x-hidden" data-testid="rooms-page">
       <!-- 2. NOUVEL EN-TÊTE DE L'ÉCRAN CHAMBRES -->
@@ -44,6 +63,17 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
           </div>
 
           <div class="flex items-center gap-3 flex-wrap">
+            @if (canShowEndMyDay()) {
+              <button
+                type="button"
+                (click)="openEndMyDayModal()"
+                data-testid="btn-end-my-day"
+                class="h-10 px-4 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+                <span>Terminer ma journée</span>
+              </button>
+            }
             <!-- Bouton principal "+ Ajouter une chambre" (Réservé strictement à DIRECTION) -->
             @if (roomsService.currentRole() === Role.DIRECTION) {
               <button
@@ -314,12 +344,32 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
                   <p class="text-xs font-semibold text-on-surface bg-surface-container-low p-2.5 rounded-lg">
                     {{ req.issueDescription }}
                   </p>
+                  <div class="pt-1 flex flex-col gap-1">
+                    <label
+                      [for]="'approve-tech-' + req.id"
+                      class="text-[11px] font-bold text-amber-900"
+                    >
+                      Technicien :
+                    </label>
+                    <select
+                      [id]="'approve-tech-' + req.id"
+                      [attr.data-testid]="'select-approve-technician-' + req.id"
+                      [ngModel]="getApproveTechId(req)"
+                      (ngModelChange)="setApproveTechId(req.id, $event)"
+                      class="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-semibold text-on-surface"
+                    >
+                      <option value="">Tous les techniciens en service</option>
+                      @for (tech of techniciansInService(); track tech.id) {
+                        <option [value]="tech.id">{{ tech.fullName }}</option>
+                      }
+                    </select>
+                  </div>
                 </div>
 
                 <div class="flex items-center gap-2">
                   <button
                     type="button"
-                    (click)="approveIntervention(req.id)"
+                    (click)="approveIntervention(req.id, getApproveTechId(req))"
                     [disabled]="isInterventionActionBusy()"
                     [attr.data-testid]="'btn-approve-intervention-' + req.id"
                     class="flex-1 h-10 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
@@ -382,8 +432,16 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
                         Approuvée
                       </span>
                     </div>
-                    <p class="text-xs text-on-surface-variant">
-                      Validée par <strong>{{ req.approvedByName || 'Direction' }}</strong>
+                    <p class="text-xs text-on-surface-variant flex flex-wrap items-center gap-2">
+                      <span>Validée par <strong>{{ req.approvedByName || 'Direction' }}</strong></span>
+                      @if (req.targetUserName) {
+                        <span
+                          [attr.data-testid]="'tech-target-' + req.id"
+                          class="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold text-[11px]"
+                        >
+                          Pour : {{ req.targetUserName }}
+                        </span>
+                      }
                     </p>
                     <p class="text-xs font-semibold text-on-surface bg-surface-container-low p-2.5 rounded-lg">
                       {{ req.issueDescription }}
@@ -1008,9 +1066,11 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
         [isOpen]="interventionModalRoom() !== null"
         [room]="interventionModalRoom()"
         [isSubmitting]="isInterventionActionBusy()"
+        [canSelectTechnician]="canSelectTechnician()"
+        [technicians]="techniciansInService()"
         testId="modal-report-intervention"
         (closed)="closeInterventionModal()"
-        (submitted)="submitInterventionDescription($event)"
+        (submittedWithTarget)="submitInterventionWithTarget($event)"
       ></app-report-intervention-modal>
 
       <!-- 7. MODALE REFUS DE DEMANDE D'INTERVENTION (ModalShellComponent — Direction) -->
@@ -1067,6 +1127,59 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
           </div>
         </app-modal-shell>
       }
+
+      <app-modal-shell
+        [isOpen]="isEndDayModalOpen()"
+        title="Terminer ma journée"
+        subtitle="Fin de service technique"
+        icon="logout"
+        testId="end-day-modal"
+        (closed)="closeEndMyDayModal()"
+      >
+        <div modal-body class="space-y-4">
+          @if (endDayActiveCount() > 0) {
+            <div
+              data-testid="end-day-active-warning"
+              class="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-sm font-semibold flex items-start gap-3"
+            >
+              <span class="material-symbols-outlined text-[22px] text-amber-700 shrink-0" aria-hidden="true">warning</span>
+              <span>
+                Vous avez {{ endDayActiveCount() }}
+                {{ endDayActiveCount() > 1 ? 'interventions' : 'intervention' }} en cours.
+                Elles seront proposées aux autres personnes de service.
+              </span>
+            </div>
+          } @else {
+            <p class="text-sm text-on-surface font-medium" data-testid="end-day-confirm-text">
+              Confirmez-vous la fin de votre journée de service ? Vous ne verrez plus d'interventions jusqu'au prochain service.
+            </p>
+          }
+          @if (endDayError()) {
+            <div class="p-3 rounded-xl bg-error/10 text-error text-xs font-semibold">
+              {{ endDayError() }}
+            </div>
+          }
+        </div>
+        <div modal-footer class="flex flex-wrap items-center justify-end gap-3 w-full">
+          <button
+            type="button"
+            (click)="closeEndMyDayModal()"
+            data-testid="btn-cancel-end-day"
+            class="h-10 px-4 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface font-bold text-xs cursor-pointer"
+          >
+            Annuler
+          </button>
+          <button
+            type="button"
+            [disabled]="endingDay()"
+            (click)="confirmEndMyDay()"
+            data-testid="btn-confirm-end-day"
+            class="h-10 px-4 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-50 text-on-primary font-bold text-xs cursor-pointer"
+          >
+            {{ endingDay() ? 'Validation...' : 'Confirmer' }}
+          </button>
+        </div>
+      </app-modal-shell>
     </div>
     }
   `,
@@ -1098,7 +1211,7 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
     }
   `]
 })
-export class RoomsComponent {
+export class RoomsComponent implements OnInit {
   readonly RoomStatus = RoomStatus;
   readonly Role = Role;
 
@@ -1163,6 +1276,12 @@ export class RoomsComponent {
   readonly rejectingIntervention = signal<RoomInterventionRequestDto | null>(null);
   readonly rejectReasonInput = signal<string>('');
   readonly isInterventionActionBusy = signal<boolean>(false);
+  private readonly approveTechSelection = signal<Record<string, string>>({});
+
+  readonly checkingDayStatus = signal<boolean>(false);
+  readonly isEndDayModalOpen = signal<boolean>(false);
+  readonly endingDay = signal<boolean>(false);
+  readonly endDayError = signal<string | null>(null);
 
   readonly isDeleteDisabled = computed(() => {
     const room = this.roomToDelete();
@@ -1188,6 +1307,47 @@ export class RoomsComponent {
     return Boolean(user && !this.authService?.isDirector() && isHousekeepingAccount(user));
   });
 
+  readonly isMaintenanceProfile = computed(
+    () => this.roomsService.currentRole() === Role.MAINTENANCE,
+  );
+
+  readonly canSelectTechnician = computed(() => {
+    const r = this.roomsService.currentRole();
+    return Boolean(this.authService?.isDirector()) || r === Role.DIRECTION || r === Role.RECEPTION;
+  });
+
+  readonly dailyStaff: DailyStaffService | null = (() => {
+    try {
+      return inject(DailyStaffService, { optional: true });
+    } catch {
+      return null;
+    }
+  })();
+
+  readonly techniciansInService = computed(
+    () => this.dailyStaff?.techniciansInService() ?? [],
+  );
+
+  readonly isOffDuty = computed(() => {
+    const st = this.dailyStaff?.myStatus();
+    return Boolean(st && st.trade && !st.inService);
+  });
+
+  readonly offDutyMessage = computed(
+    () => this.dailyStaff?.myStatus()?.message || NOT_PLANNED_TODAY_MESSAGE,
+  );
+
+  readonly canShowEndMyDay = computed(() => {
+    const st = this.dailyStaff?.myStatus();
+    return Boolean(st && st.trade && st.inService);
+  });
+
+  readonly endDayActiveCount = computed(() => {
+    const serverCount = this.dailyStaff?.myStatus()?.activeTaskCount;
+    if (typeof serverCount === 'number') return serverCount;
+    return this.roomsService.approvedInterventions().length;
+  });
+
   private readonly reservationModal: ReservationModalService | null = (() => {
     try {
       return inject(ReservationModalService, { optional: true });
@@ -1200,7 +1360,91 @@ export class RoomsComponent {
     public readonly roomsService: RoomsService,
     public readonly network: NetworkService,
     public readonly outbox: OutboxService,
-  ) {}
+  ) {
+    if (this.isMaintenanceProfile() && this.dailyStaff) {
+      this.checkingDayStatus.set(true);
+    }
+    try {
+      effect(
+        () => {
+          if (this.isMaintenanceProfile() && this.isOffDuty()) {
+            this.roomsService.stopLiveAlerts();
+            this.roomsService.rooms.set([]);
+            this.roomsService.interventions.set([]);
+          }
+        },
+        { allowSignalWrites: true },
+      );
+    } catch {
+      // Hors contexte Angular
+    }
+  }
+
+  async ngOnInit(): Promise<void> {
+    if (this.isMaintenanceProfile() && this.dailyStaff) {
+      try {
+        const st = await this.dailyStaff.getMyStatus().catch(() => null);
+        if (st && st.trade && !st.inService) {
+          this.roomsService.stopLiveAlerts();
+          this.roomsService.rooms.set([]);
+          this.roomsService.interventions.set([]);
+          return;
+        }
+      } finally {
+        this.checkingDayStatus.set(false);
+      }
+    } else if (this.canSelectTechnician() && this.dailyStaff) {
+      void this.dailyStaff.loadTechniciansInService();
+    }
+  }
+
+  getApproveTechId(req: RoomInterventionRequestDto): string {
+    const map = this.approveTechSelection();
+    if (req.id in map) return map[req.id];
+    return req.targetUserId || '';
+  }
+
+  setApproveTechId(reqId: string, technicianId: string): void {
+    this.approveTechSelection.update((prev) => ({
+      ...prev,
+      [reqId]: technicianId || '',
+    }));
+  }
+
+  async openEndMyDayModal(): Promise<void> {
+    this.endDayError.set(null);
+    this.isEndDayModalOpen.set(true);
+    try {
+      await this.dailyStaff?.getMyStatus();
+    } catch {
+      // Conservation du compteur déjà connu
+    }
+  }
+
+  closeEndMyDayModal(): void {
+    if (this.endingDay()) return;
+    this.isEndDayModalOpen.set(false);
+    this.endDayError.set(null);
+  }
+
+  async confirmEndMyDay(): Promise<void> {
+    if (!this.dailyStaff || this.endingDay()) return;
+    this.endingDay.set(true);
+    this.endDayError.set(null);
+    try {
+      await this.dailyStaff.endMyDay();
+      this.roomsService.stopLiveAlerts();
+      this.roomsService.rooms.set([]);
+      this.roomsService.interventions.set([]);
+      this.isEndDayModalOpen.set(false);
+    } catch (err) {
+      this.endDayError.set(
+        err instanceof Error ? err.message : 'Impossible de terminer la journée.',
+      );
+    } finally {
+      this.endingDay.set(false);
+    }
+  }
 
   reserveEditingRoom(): void {
     const room = this.roomsService.editingRoom();
@@ -1266,14 +1510,14 @@ export class RoomsComponent {
     this.interventionDescription.set('');
   }
 
-  async submitInterventionDescription(description: string): Promise<void> {
+  async submitInterventionDescription(description: string, targetUserId?: string | null): Promise<void> {
     const room = this.interventionModalRoom();
     const desc = (description || '').trim();
     if (!room || !desc || this.isInterventionActionBusy()) return;
 
     this.isInterventionActionBusy.set(true);
     try {
-      const ok = await this.roomsService.requestIntervention(room.id, desc);
+      const ok = await this.roomsService.requestIntervention(room.id, desc, targetUserId);
       if (ok) {
         this.closeInterventionModal();
       }
@@ -1282,15 +1526,19 @@ export class RoomsComponent {
     }
   }
 
+  async submitInterventionWithTarget(evt: { description: string; targetUserId: string | null }): Promise<void> {
+    await this.submitInterventionDescription(evt.description, evt.targetUserId);
+  }
+
   async submitIntervention(): Promise<void> {
     await this.submitInterventionDescription(this.interventionDescription());
   }
 
-  async approveIntervention(interventionId: string): Promise<void> {
+  async approveIntervention(interventionId: string, targetUserId?: string | null): Promise<void> {
     if (this.isInterventionActionBusy()) return;
     this.isInterventionActionBusy.set(true);
     try {
-      await this.roomsService.approveIntervention(interventionId);
+      await this.roomsService.approveIntervention(interventionId, targetUserId || null);
     } finally {
       this.isInterventionActionBusy.set(false);
     }

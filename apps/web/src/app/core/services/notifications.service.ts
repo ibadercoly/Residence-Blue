@@ -9,6 +9,7 @@ import {
   normalizeLegacyRole,
 } from '@residence-blue/shared';
 import { AuthService } from './auth.service';
+import { DailyStaffService } from './daily-staff.service';
 import { RoomsService } from './rooms.service';
 import { NetworkService } from '../offline/network.service';
 import { OutboxService } from '../offline/outbox.service';
@@ -31,6 +32,7 @@ interface CachedNotificationsPayload {
 })
 export class NotificationsService {
   private readonly authService = inject(AuthService, { optional: true });
+  private readonly dailyStaffService = inject(DailyStaffService, { optional: true });
   private readonly roomsService = inject(RoomsService, { optional: true });
   private readonly network = inject(NetworkService, { optional: true });
   private readonly outbox = inject(OutboxService, { optional: true });
@@ -71,8 +73,15 @@ export class NotificationsService {
     return Boolean(this.roomsService?.canReceiveRoomAlerts());
   });
 
+  readonly isStaffOffDuty = computed<boolean>(() => {
+    const st = this.dailyStaffService?.myStatus();
+    return Boolean(st && st.trade && !st.inService);
+  });
+
   readonly canShowBell = computed<boolean>(
-    () => this.canReceiveOrderNotifications() || this.canReceiveRoomAlerts(),
+    () =>
+      !this.isStaffOffDuty() &&
+      (this.canReceiveOrderNotifications() || this.canReceiveRoomAlerts()),
   );
 
   readonly allMessages = computed<AppNotificationDto[]>(() => {
@@ -150,10 +159,11 @@ export class NotificationsService {
     effect(() => {
       const user = this.authService?.currentUser() ?? null;
       const canOrders = this.canReceiveOrderNotifications();
+      const offDuty = this.isStaffOffDuty();
       const userId = user?.id ?? null;
 
-      if (!user || !canOrders) {
-        if (this.activeUserId !== null) {
+      if (!user || !canOrders || offDuty) {
+        if (this.activeUserId !== null || offDuty) {
           this.resetSessionState();
         }
         return;
@@ -283,6 +293,14 @@ export class NotificationsService {
         method: 'GET',
         headers: this.authHeaders(),
       });
+      if (res.status === 403) {
+        this.serverMessages.set([]);
+        this.unreadServerCount.set(0);
+        this.dismissImportantAlert();
+        this.stopRealtime();
+        void this.dailyStaffService?.getMyStatus().catch(() => undefined);
+        return;
+      }
       if (!res.ok) return;
       const data = (await res.json()) as NotificationsListResponse;
       const items = Array.isArray(data.items) ? data.items.slice(0, MAX_MESSAGES) : [];
@@ -339,6 +357,13 @@ export class NotificationsService {
         });
         if (res.status === 401 || res.status === 403) {
           this.sseConnected.set(false);
+          if (res.status === 403) {
+            this.serverMessages.set([]);
+            this.unreadServerCount.set(0);
+            this.dismissImportantAlert();
+            this.stopRealtime();
+            void this.dailyStaffService?.getMyStatus().catch(() => undefined);
+          }
           return;
         }
         if (!res.ok || !res.body) {
