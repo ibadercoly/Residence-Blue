@@ -740,6 +740,58 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
     }
   }
 
+  // 9. Horaires types par défaut pour le planning du personnel (idempotent)
+  const defaultShiftTemplates: Array<{
+    id: string;
+    role: Role;
+    nom: string;
+    heureDebut: string;
+    heureFin: string;
+  }> = [
+    {
+      id: 'a1000000-0000-4000-8000-000000000001',
+      role: Role.CUISINIER,
+      nom: 'Matin',
+      heureDebut: '08:00',
+      heureFin: '16:00',
+    },
+    {
+      id: 'a1000000-0000-4000-8000-000000000002',
+      role: Role.CUISINIER,
+      nom: 'Soir',
+      heureDebut: '15:00',
+      heureFin: '23:00',
+    },
+    {
+      id: 'a1000000-0000-4000-8000-000000000003',
+      role: Role.HOUSEKEEPING,
+      nom: 'Matin',
+      heureDebut: '08:00',
+      heureFin: '16:00',
+    },
+    {
+      id: 'a1000000-0000-4000-8000-000000000004',
+      role: Role.HOUSEKEEPING,
+      nom: 'Soir',
+      heureDebut: '15:00',
+      heureFin: '20:00',
+    },
+  ];
+  for (const tpl of defaultShiftTemplates) {
+    await customPrisma.shiftTemplate.upsert({
+      where: { role_nom: { role: tpl.role, nom: tpl.nom } },
+      update: {},
+      create: {
+        id: tpl.id,
+        role: tpl.role,
+        nom: tpl.nom,
+        heureDebut: tpl.heureDebut,
+        heureFin: tpl.heureFin,
+        actif: true,
+      },
+    });
+  }
+
   console.log('[SEED] Peuplement intégral de la base de test terminé avec succès.');
 }
 

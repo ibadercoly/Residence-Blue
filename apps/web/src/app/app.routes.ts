@@ -84,6 +84,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'planning-personnel',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/planning-personnel/planning-personnel-page.component').then(
+        (m) => m.PlanningPersonnelPageComponent,
+      ),
+  },
+  {
     path: 'planning',
     canActivate: [authGuard],
     loadComponent: () =>

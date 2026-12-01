@@ -10,11 +10,18 @@ import { SeminarService } from '../../../../core/services/seminar.service';
 import { SeminarAccueilTodayDto } from '@residence-blue/shared';
 import { AccueilStatsDuJourComponent } from '../../components/accueil-stats-du-jour/accueil-stats-du-jour.component';
 import { EquipeDuJourCardComponent } from '../../components/equipe-du-jour-card/equipe-du-jour-card.component';
+import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-attente-card/demandes-en-attente-card.component';
 
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
-  imports: [CommonModule, RouterLink, AccueilStatsDuJourComponent, EquipeDuJourCardComponent],
+  imports: [
+    CommonModule,
+    RouterLink,
+    AccueilStatsDuJourComponent,
+    EquipeDuJourCardComponent,
+    DemandesEnAttenteCardComponent,
+  ],
   host: { class: 'block w-full' },
   template: `
     <div class="w-full font-['Manrope'] pb-16 space-y-6">
@@ -109,6 +116,10 @@ import { EquipeDuJourCardComponent } from '../../components/equipe-du-jour-card/
           <span class="material-symbols-outlined text-[18px] text-teal-700" aria-hidden="true">meeting_room</span>
           <span>{{ semLine }}</span>
         </a>
+      }
+
+      @if (isDirector()) {
+        <app-demandes-en-attente-card />
       }
 
       <!-- 3. Les 4 Chiffres Clés (Kpi Cards) -->

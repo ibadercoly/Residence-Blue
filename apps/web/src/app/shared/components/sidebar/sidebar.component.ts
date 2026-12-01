@@ -225,11 +225,45 @@ export interface NavItem {
               </a>
             }
           </nav>
+
+          @if (isDirector()) {
+            <div
+              class="pt-space-sm mt-space-xs border-t border-outline-variant/15"
+              data-testid="sidebar-planning-personnel-section"
+            >
+              <a
+                routerLink="/planning-personnel"
+                #rlaPers="routerLinkActive"
+                routerLinkActive
+                [attr.aria-current]="rlaPers.isActive ? 'page' : null"
+                data-testid="nav-planning-personnel"
+                (click)="closeMobile.emit()"
+                [class]="
+                  'flex items-center gap-space-md px-space-md py-space-sm rounded-lg font-title-md text-title-md rb-menu-entry rb-menu-color-planning' +
+                  (rlaPers.isActive ? ' rb-menu-entry-active' : '')
+                "
+              >
+                <span class="material-symbols-outlined text-[24px] shrink-0" style="color: #5B9DF9;" aria-hidden="true">badge</span>
+                <span class="flex-1 truncate">Planning personnel</span>
+              </a>
+            </div>
+          }
         </div>
       </div>
 
       <!-- Pied de barre latérale : compte & déconnexion pour CUISINIER, sinon badge Version -->
       <div class="p-gutter shrink-0">
+        @if (!isDirector() && isAuthenticated()) {
+          <a
+            routerLink="/planning-personnel"
+            data-testid="nav-mon-planning"
+            (click)="closeMobile.emit()"
+            class="mb-2 w-full h-11 rounded-lg bg-surface-variant/15 hover:bg-surface-variant/25 text-surface-bright font-label-lg text-label-lg flex items-center justify-center gap-2 transition-colors no-underline"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">event_note</span>
+            <span>Mon planning</span>
+          </a>
+        }
         @if (isKitchenOnly() || isSingleScreenProfile()) {
           <div
             data-testid="sidebar-cook-footer"
@@ -280,6 +314,7 @@ export class SidebarComponent {
   private readonly restaurantService: RestaurantV3Service | null;
   readonly isKitchenOnly: Signal<boolean>;
   readonly isDirector: Signal<boolean>;
+  readonly isAuthenticated: Signal<boolean>;
   readonly isSingleScreenProfile: Signal<boolean>;
   readonly cookAccountName: Signal<string>;
   readonly readyOrdersCount: Signal<number>;
@@ -340,6 +375,7 @@ export class SidebarComponent {
     this.roomsCount = computed(() => (this.roomsService ? this.roomsService.rooms().length : 12));
     this.isKitchenOnly = computed(() => isKitchenOnlyRole(this.authService?.currentRole()));
     this.isDirector = computed(() => this.authService?.isDirector() ?? false);
+    this.isAuthenticated = computed(() => this.authService?.isAuthenticated() ?? false);
     this.isSingleScreenProfile = computed(() => {
       const user = this.authService?.currentUser();
       if (!user || this.isKitchenOnly() || this.authService?.isDirector()) return false;

@@ -16,6 +16,7 @@ import { RapportsModule } from './rapports/rapports.module';
 import { AdministrationModule } from './administration/administration.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { DailyStaffModule } from './daily-staff/daily-staff.module';
+import { ShiftsModule } from './shifts/shifts.module';
 import { TariffsModule } from './tariffs/tariffs.module';
 import { SeminarModule } from './seminar/seminar.module';
 import { AuditModule } from './common/audit/audit.module';
@@ -49,6 +50,7 @@ const securityTestControllers = process.env.NODE_ENV === 'test' ? [SecurityTestC
     AdministrationModule,
     NotificationsModule,
   DailyStaffModule,
+    ShiftsModule,
     TariffsModule,
     SeminarModule,
   ],

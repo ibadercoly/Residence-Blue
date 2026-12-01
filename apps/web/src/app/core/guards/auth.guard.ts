@@ -4,6 +4,7 @@ import { ScreenKey, isKitchenAccount } from '@residence-blue/shared';
 import { AuthService } from '../services/auth.service';
 
 function resolveRequiredScreenForUrl(url: string): ScreenKey | null {
+  if (url.startsWith('/planning-personnel')) return null;
   if (url.startsWith('/tableau-de-bord') || url.startsWith('/accueil')) return 'accueil';
   if (url.startsWith('/planning')) return 'planning';
   if (url.startsWith('/chambres')) return 'chambres';
@@ -55,8 +56,12 @@ export const authGuard: CanActivateFn = async (
     return router.createUrlTree([authService.getFirstAuthorizedRoute()]);
   }
 
-  // Le cuisinier n'accède qu'à /cuisine ; toute autre adresse le redirige vers /cuisine.
-  if (isKitchenAccount(user) && !state.url.startsWith('/cuisine')) {
+  // Le cuisinier accède à /cuisine et à son planning personnel (/planning-personnel).
+  if (
+    isKitchenAccount(user) &&
+    !state.url.startsWith('/cuisine') &&
+    !state.url.startsWith('/planning-personnel')
+  ) {
     return router.createUrlTree(['/cuisine']);
   }
 

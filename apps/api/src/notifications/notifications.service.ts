@@ -337,6 +337,86 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return created;
   }
 
+  async createShiftNotification(params: {
+    type: string;
+    severity?: NotificationSeverity;
+    title: string;
+    detail: string;
+    link?: string;
+    importantAlert?: boolean;
+    targetRoles?: string[];
+    targetUserIds?: string[];
+    dedupKey?: string;
+  }) {
+    const created = await this.prisma.notificationMessage.create({
+      data: {
+        category: 'SHIFT_PLANNING',
+        type: params.type,
+        severity: params.severity ?? 'INFO',
+        destinationType: 'SHIFT_PLANNING',
+        roomNumber: null,
+        destinationLabel: params.detail,
+        guestName: params.dedupKey ?? null,
+        title: params.title,
+        link: params.link || '/planning-personnel',
+        importantAlert: Boolean(params.importantAlert),
+        targetRoles: params.targetRoles ?? [],
+        targetUserIds: params.targetUserIds ?? [],
+      },
+    });
+    this.emitBufferedEvent({
+      type: 'NOTIFICATION_CREATED',
+      rawMessage: created,
+    });
+    return created;
+  }
+
+  async listShiftNotificationsForUser(user: { id?: string; role?: string }): Promise<
+    Array<{
+      id: string;
+      type: string;
+      severity: NotificationSeverity;
+      title: string;
+      detail: string;
+      link: string;
+      createdAt: string;
+      readAt: string | null;
+    }>
+  > {
+    if (!user?.id) return [];
+    const normalizedRole = String(normalizeLegacyRole(user.role || '')).toUpperCase();
+    const since = new Date(Date.now() - 2 * ONE_DAY_MS);
+    const rows = await this.prisma.notificationMessage.findMany({
+      where: {
+        category: 'SHIFT_PLANNING',
+        createdAt: { gte: since },
+        OR: [
+          { targetUserIds: { has: user.id } },
+          { targetUserIds: { isEmpty: true }, targetRoles: { has: normalizedRole } },
+          ...(normalizedRole === 'DIRECTION' ? [{ targetRoles: { has: 'DIRECTION' } }] : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+      take: MAX_PANEL_MESSAGES,
+      include: {
+        reads: {
+          where: { userId: user.id },
+          select: { readAt: true },
+        },
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      type: row.type,
+      severity: (row.severity as NotificationSeverity) || 'INFO',
+      title: row.title,
+      detail: row.destinationLabel,
+      link: row.link,
+      createdAt: new Date(row.createdAt).toISOString(),
+      readAt: row.reads?.[0]?.readAt ? new Date(row.reads[0].readAt).toISOString() : null,
+    }));
+  }
+
   async listInterventionNotificationsForRole(
     user: { id?: string; role?: string } | string,
   ): Promise<AppNotificationDto[]> {
@@ -590,6 +670,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
               { category: 'MAINTENANCE', targetRoles: { has: userRole } },
               { category: 'SEMINAR', targetRoles: { has: userRole } },
               { category: 'STAFF', targetRoles: { has: userRole } },
+              { category: 'SHIFT_PLANNING', targetRoles: { has: userRole } },
+              { category: 'SHIFT_PLANNING', targetUserIds: { has: user.id } },
             ],
           }
         : {
@@ -721,11 +803,17 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           const targets: string[] = Array.isArray(message.targetRoles) ? message.targetRoles : [];
           return targetUserIds.length === 0 && targets.includes(normalizedRole);
         }
-        if (message.category === 'MAINTENANCE' || message.category === 'SEMINAR' || message.category === 'STAFF') {
+        if (
+          message.category === 'MAINTENANCE' ||
+          message.category === 'SEMINAR' ||
+          message.category === 'STAFF' ||
+          message.category === 'SHIFT_PLANNING'
+        ) {
           const targets: string[] = Array.isArray(message.targetRoles)
             ? message.targetRoles
             : [];
-          if (targetUserIds.length > 0 && !targetUserIds.includes(user.id)) return false;
+          if (targetUserIds.includes(user.id)) return true;
+          if (targetUserIds.length > 0 && !targets.includes(normalizedRole)) return false;
           return targets.includes(normalizedRole);
         }
         if (message.category === 'RESTAURANT' && !isDirectionOrReception) {
