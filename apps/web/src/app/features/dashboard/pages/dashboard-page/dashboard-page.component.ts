@@ -9,11 +9,12 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { SeminarService } from '../../../../core/services/seminar.service';
 import { SeminarAccueilTodayDto } from '@residence-blue/shared';
 import { AccueilStatsDuJourComponent } from '../../components/accueil-stats-du-jour/accueil-stats-du-jour.component';
+import { EquipeDuJourCardComponent } from '../../components/equipe-du-jour-card/equipe-du-jour-card.component';
 
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
-  imports: [CommonModule, RouterLink, AccueilStatsDuJourComponent],
+  imports: [CommonModule, RouterLink, AccueilStatsDuJourComponent, EquipeDuJourCardComponent],
   host: { class: 'block w-full' },
   template: `
     <div class="w-full font-['Manrope'] pb-16 space-y-6">
@@ -257,6 +258,11 @@ import { AccueilStatsDuJourComponent } from '../../components/accueil-stats-du-j
       <!-- 4b. Statistiques du jour (composant dédié) -->
       <app-accueil-stats-du-jour />
 
+      @if (canSeeEquipeDuJour()) {
+        <!-- 4c. Équipe du jour : réception et direction uniquement -->
+        <app-equipe-du-jour-card />
+      }
+
       <!-- 5. Dialogue de confirmation Modal / Action Simple -->
       <div
         *ngIf="activeModal()"
@@ -347,6 +353,10 @@ export class DashboardPageComponent {
   readonly canAccessPlanning = computed(() => this.authService?.hasScreen('planning', 'ECRITURE') ?? false);
   readonly canAccessRestaurant = computed(() => this.authService?.hasScreen('restaurant', 'LECTURE') ?? false);
   readonly canAccessFacturation = computed(() => this.authService?.hasScreen('facturation', 'LECTURE') ?? false);
+  readonly canSeeEquipeDuJour = computed(() => {
+    const role = String(this.authService?.currentRole() ?? '').toUpperCase();
+    return role === 'DIRECTION' || role === 'RECEPTION';
+  });
   private readonly router = inject(Router);
   private readonly reservationModal = inject(ReservationModalService);
 

@@ -79,6 +79,7 @@ test.describe('Commit 1 : Verrouillage du profil Ménage, navigation et masquage
             starterProfile: 'MENAGE',
             isActive: true,
             mustChangePassword: false,
+            workDays: [1, 2, 3, 4, 5, 6, 7],
             passwordHash: hash,
             totpEnabled: false,
             screenAccess: {
