@@ -258,7 +258,7 @@ import { AdministrationService, ManagedAccount } from './administration.service'
                     </p>
                   </div>
 
-                  <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                  <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     @for (day of workdayLabels; track day.value) {
                       <button
                         type="button"
@@ -266,16 +266,16 @@ import { AdministrationService, ManagedAccount } from './administration.service'
                         [attr.aria-pressed]="isWorkDaySelected(day.value)"
                         (click)="toggleWorkDay(day.value)"
                         [class]="isWorkDaySelected(day.value)
-                          ? 'min-h-[48px] rounded-xl border-2 border-[#005e6a] bg-[#005e6a]/5 px-2 py-2 text-center text-base font-bold text-[#0A2540] transition-colors focus:outline-none focus:ring-2 focus:ring-[#005e6a]'
-                          : 'min-h-[48px] rounded-xl border border-slate-200 bg-slate-50/70 px-2 py-2 text-center text-base font-medium text-slate-700 hover:border-slate-300 hover:bg-white transition-colors focus:outline-none focus:ring-2 focus:ring-[#005e6a]'"
+                          ? 'min-h-[44px] min-w-0 rounded-xl border-2 border-[#005e6a] bg-[#005e6a]/5 px-2 py-2 text-center text-xs font-bold text-[#0A2540] transition-colors focus:outline-none focus:ring-2 focus:ring-[#005e6a]'
+                          : 'min-h-[44px] min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-2 py-2 text-center text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white transition-colors focus:outline-none focus:ring-2 focus:ring-[#005e6a]'"
                       >
-                        <span class="flex items-center justify-center gap-1.5">
+                        <span class="flex items-center justify-center gap-1 min-w-0">
                           @if (isWorkDaySelected(day.value)) {
-                            <span class="material-symbols-outlined text-[18px] text-[#005e6a]" aria-hidden="true">
+                            <span class="material-symbols-outlined text-[15px] text-[#005e6a] shrink-0" aria-hidden="true">
                               check_circle
                             </span>
                           }
-                          <span>{{ day.label }}</span>
+                          <span class="truncate">{{ day.label }}</span>
                         </span>
                       </button>
                     }

@@ -109,6 +109,29 @@ test.describe('Équipe du jour — Administration (7 jours) & Carte Accueil (E2E
       await expect(page.getByTestId(`workday-${day}`)).toHaveAttribute('aria-pressed', 'false');
     }
 
+    // Cocher les 7 jours pour vérifier visuellement qu'aucun libellé ne déborde de son bouton
+    for (let day = 1; day <= 7; day++) {
+      await page.getByTestId(`workday-${day}`).click();
+    }
+    await expect(page.getByTestId('workdays-summary')).toContainText('7 jour(s) sélectionné(s).');
+    for (const width of [1440, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (let day = 1; day <= 7; day++) {
+        const clipped = await page.getByTestId(`workday-${day}`).evaluate(
+          (el) => el.scrollWidth > el.clientWidth,
+        );
+        expect(clipped, `workday-${day} clipped at width ${width}`).toBe(false);
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId('workdays-section').screenshot({
+      path: path.join(capturesDir, 'admin-workdays-1440.png'),
+    });
+    for (let day = 1; day <= 7; day++) {
+      await page.getByTestId(`workday-${day}`).click();
+    }
+    await expect(page.getByTestId('workdays-summary')).toContainText('Aucun jour sélectionné');
+
     // Créer un compte cuisinier sans aucun jour coché
     const cookEmail = `e2e.cook.admin.${Date.now()}@residenceblue.sn`;
     createdEmails.push(cookEmail);
