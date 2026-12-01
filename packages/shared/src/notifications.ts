@@ -1,4 +1,9 @@
-export type NotificationCategory = 'RESTAURANT' | 'HOUSEKEEPING' | 'MAINTENANCE' | 'SEMINAR';
+export type NotificationCategory =
+  | 'RESTAURANT'
+  | 'HOUSEKEEPING'
+  | 'MAINTENANCE'
+  | 'SEMINAR'
+  | 'STAFF';
 
 export type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
 

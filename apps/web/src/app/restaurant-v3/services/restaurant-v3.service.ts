@@ -13,6 +13,7 @@ import {
   isKitchenOnlyRole,
 } from '@residence-blue/shared';
 import { AuthService } from '../../core/services/auth.service';
+import { DailyStaffService, StaffPersonOption } from '../../core/services/daily-staff.service';
 import { IdbService } from '../../core/offline/idb.service';
 import { NetworkService } from '../../core/offline/network.service';
 import { OutboxService } from '../../core/offline/outbox.service';
@@ -24,6 +25,7 @@ export interface CreateOrderRequestPayload {
   roomId?: string;
   roomNumber?: string;
   reservationId?: string;
+  targetUserId?: string | null;
   action: 'SEND_TO_KITCHEN' | 'ROOM_CHARGE' | 'PAY';
   paymentMethod?: 'CASH' | 'ORANGE_MONEY' | 'WAVE' | 'CARD' | 'BANK_TRANSFER' | 'ROOM_CHARGE';
   paymentRef?: string;
@@ -42,6 +44,7 @@ export interface CreateOrderRequestPayload {
 })
 export class RestaurantV3Service {
   private readonly authService = inject(AuthService, { optional: true });
+  private readonly dailyStaff = inject(DailyStaffService, { optional: true });
   private readonly idb = inject(IdbService, { optional: true });
   private readonly network = inject(NetworkService, { optional: true });
   private readonly outbox = inject(OutboxService, { optional: true });
@@ -76,6 +79,7 @@ export class RestaurantV3Service {
   readonly successMessage = signal<string | null>(null);
   readonly sseConnected = signal<boolean>(false);
   readonly activeCooksCount = signal<number | null>(null);
+  readonly cooksInService = signal<StaffPersonOption[]>([]);
   readonly soundEnabled = signal<boolean>(true);
   readonly kitchenNewOrderNotice = signal<string | null>(null);
 
@@ -722,6 +726,55 @@ export class RestaurantV3Service {
     }
   }
 
+  async loadCooksInService(): Promise<void> {
+    if (!this.isOnline() || this.isKitchenOnly()) return;
+    try {
+      const res = await this.apiFetch('/api/equipe-du-jour/cuisiniers-en-service', {
+        method: 'GET',
+        headers: this.authHeaders(),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        serviceDate: string;
+        cooks: StaffPersonOption[];
+      };
+      const cooks = Array.isArray(data?.cooks) ? data.cooks : [];
+      this.cooksInService.set(cooks);
+      this.activeCooksCount.set(cooks.length);
+    } catch {
+      // Conservation de l'état courant hors ligne
+    }
+  }
+
+  async alertNoCookInService(): Promise<boolean> {
+    this.clearMessages();
+    if (!this.isOnline()) {
+      this.errorMessage.set('Impossible de prévenir la réception hors ligne.');
+      return false;
+    }
+    this.busyAction.set(true);
+    try {
+      const res = await this.apiFetch('/api/equipe-du-jour/alerte-aucun-cuisinier', {
+        method: 'POST',
+        headers: this.authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        this.errorMessage.set(
+          await this.extractError(res, 'Impossible de prévenir la réception.'),
+        );
+        return false;
+      }
+      this.successMessage.set('La réception et la direction ont été prévenues.');
+      return true;
+    } catch {
+      this.errorMessage.set('Erreur réseau lors de l’alerte à la réception.');
+      return false;
+    } finally {
+      this.busyAction.set(false);
+    }
+  }
+
   async loadKitchenOrders(): Promise<void> {
     if (!this.isOnline()) return;
     if (!this.isKitchenOnly()) return;
@@ -730,6 +783,15 @@ export class RestaurantV3Service {
         method: 'GET',
         headers: this.authHeaders(),
       });
+      if (res.status === 401 || res.status === 403) {
+        this.kitchenOrders.set([]);
+        this.disconnectKitchenStream();
+        this.errorMessage.set(await this.extractError(res, 'Cuisine inaccessible.'));
+        if (res.status === 403) {
+          void this.dailyStaff?.getMyStatus().catch(() => undefined);
+        }
+        return;
+      }
       if (!res.ok) {
         this.errorMessage.set(await this.extractError(res, 'Cuisine inaccessible.'));
         return;
@@ -776,6 +838,15 @@ export class RestaurantV3Service {
           headers: this.authHeaders(headers),
           signal: controller.signal,
         });
+        if (res.status === 401 || res.status === 403) {
+          this.sseConnected.set(false);
+          if (res.status === 403 && this.isKitchenOnly()) {
+            this.kitchenOrders.set([]);
+            void this.dailyStaff?.getMyStatus().catch(() => undefined);
+          }
+          controller.abort();
+          return;
+        }
         if (!res.ok || !res.body) {
           this.sseConnected.set(false);
           this.scheduleSseReconnect(controller, connectLoop);
@@ -842,6 +913,9 @@ export class RestaurantV3Service {
       } finally {
         if (this.sseAbort === controller && !controller.signal.aborted) {
           this.sseConnected.set(false);
+          if (this.isKitchenOnly()) {
+            void this.dailyStaff?.getMyStatus().catch(() => undefined);
+          }
           this.scheduleSseReconnect(controller, connectLoop);
         }
       }

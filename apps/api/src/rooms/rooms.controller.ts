@@ -28,6 +28,7 @@ import { RoomsService } from './rooms.service';
 import { RoomInterventionsService } from './room-interventions.service';
 import { CreateRoomInterventionDto } from './dto/create-room-intervention.dto';
 import { RejectRoomInterventionDto } from './dto/reject-room-intervention.dto';
+import { ApproveRoomInterventionDto } from './dto/approve-room-intervention.dto';
 import { AvailableRoomsQueryDto } from './dto/available-rooms-query.dto';
 import { UpdateRoomStatusDto } from './dto/update-room-status.dto';
 import { CreateRoomDto } from './dto/create-room.dto';
@@ -64,7 +65,7 @@ export class RoomsController {
   @Get()
   async findAll(@Req() req: Request) {
     const user = (req as any)?.user;
-    const rooms = await this.roomsService.findAll(user?.role);
+    const rooms = await this.roomsService.findAll(user);
     return hasSpecialPermission(user, 'voir_montants') ? rooms : maskAmountsInPayload(rooms);
   }
 
@@ -168,6 +169,16 @@ export class RoomsController {
   }
 
   /**
+   * Détail d'une demande d'intervention technique par identifiant (403 si hors cible Technique).
+   */
+  @AllowDeferredRoles()
+  @Roles(Role.DIRECTION, Role.RECEPTION, Role.HOUSEKEEPING, Role.MAINTENANCE)
+  @Get('interventions/:id')
+  async getIntervention(@Param('id') id: string, @Req() req: Request) {
+    return this.roomInterventionsService.getRequestById(id, (req as any).user);
+  }
+
+  /**
    * Notifications d'intervention destinées au rôle connecté (DIRECTION, RECEPTION, HOUSEKEEPING, MAINTENANCE).
    */
   @AllowDeferredRoles()
@@ -183,10 +194,14 @@ export class RoomsController {
   @Roles(Role.DIRECTION)
   @Post('interventions/:id/approve')
   @HttpCode(HttpStatus.OK)
-  async approveIntervention(@Param('id') id: string, @Req() req: Request) {
+  async approveIntervention(
+    @Param('id') id: string,
+    @Body() dto: ApproveRoomInterventionDto,
+    @Req() req: Request,
+  ) {
     const user = (req as any).user;
     const ip = req.ip || req.socket.remoteAddress || undefined;
-    return this.roomInterventionsService.approveRequest(id, user, ip);
+    return this.roomInterventionsService.approveRequest(id, user, ip, dto);
   }
 
   /**
@@ -230,8 +245,8 @@ export class RoomsController {
   })
   @Get(':id')
   async findOne(@Param('id') id: string, @Req() req: Request) {
-    const room = await this.roomsService.findOne(id);
     const user = (req as any)?.user;
+    const room = await this.roomsService.findOne(id, user);
     return hasSpecialPermission(user, 'voir_montants') ? room : maskAmountsInPayload(room);
   }
 

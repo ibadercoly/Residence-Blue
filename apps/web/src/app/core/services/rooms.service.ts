@@ -19,6 +19,7 @@ import {
 } from '@residence-blue/shared';
 import { PlanningService } from './planning.service';
 import { AuthService } from './auth.service';
+import { DailyStaffService } from './daily-staff.service';
 
 export interface RoomUiItem extends RoomDto {
   syncPending?: boolean;
@@ -218,6 +219,7 @@ export class RoomsService {
   });
 
   private readonly authService: AuthService | null;
+  private readonly dailyStaff: DailyStaffService | null;
 
   constructor(
     private readonly idb: IdbService,
@@ -226,18 +228,24 @@ export class RoomsService {
     authServiceOverride?: AuthService,
   ) {
     let injectedAuth: AuthService | null = null;
+    let injectedDailyStaff: DailyStaffService | null = null;
     try {
       injectedAuth = inject(AuthService, { optional: true });
+      injectedDailyStaff = inject(DailyStaffService, { optional: true });
     } catch {
       injectedAuth = null;
+      injectedDailyStaff = null;
     }
     this.authService = authServiceOverride ?? injectedAuth;
+    this.dailyStaff = injectedDailyStaff;
     this.initRooms();
     try {
       effect(() => {
         const authenticated = Boolean(this.authService?.isAuthenticated());
-        const allowed = this.canReceiveRoomAlerts();
-        if (authenticated) {
+        const myDay = this.dailyStaff?.myStatus();
+        const offDuty = Boolean(myDay?.trade && !myDay.inService);
+        const allowed = this.canReceiveRoomAlerts() && !offDuty;
+        if (authenticated && !offDuty) {
           void this.fetchFromServer();
           void this.fetchInterventions();
         }
@@ -245,10 +253,14 @@ export class RoomsService {
           this.startLiveAlerts();
         } else {
           this.stopLiveAlerts();
-          if (!authenticated) {
+          if (!authenticated || offDuty) {
             this.roomAlerts.set([]);
             this.recentAlertTimestamps.clear();
             this.lastRoomEventId = null;
+            if (offDuty) {
+              this.rooms.set([]);
+              this.interventions.set([]);
+            }
           }
         }
       });
@@ -309,6 +321,15 @@ export class RoomsService {
         credentials: 'include',
         headers: this.getAuthHeaders(),
       });
+
+      if (response.status === 403) {
+        this.rooms.set([]);
+        this.interventions.set([]);
+        this.roomAlerts.set([]);
+        this.stopLiveAlerts();
+        void this.dailyStaff?.getMyStatus().catch(() => undefined);
+        return false;
+      }
 
       if (response.ok) {
         const serverRooms: RoomDto[] = await response.json();
@@ -991,6 +1012,14 @@ export class RoomsService {
         credentials: 'include',
         headers: this.getAuthHeaders(),
       });
+      if (response.status === 403) {
+        this.interventions.set([]);
+        this.rooms.set([]);
+        this.roomAlerts.set([]);
+        this.stopLiveAlerts();
+        void this.dailyStaff?.getMyStatus().catch(() => undefined);
+        return [];
+      }
       if (!response.ok) {
         return this.interventions();
       }
@@ -1005,7 +1034,11 @@ export class RoomsService {
   /**
    * Constat d'un problème en chambre par Ménage ou Réception -> statut PENDING_DIRECTOR.
    */
-  async requestIntervention(roomId: string, issueDescription: string): Promise<boolean> {
+  async requestIntervention(
+    roomId: string,
+    issueDescription: string,
+    targetUserId?: string | null,
+  ): Promise<boolean> {
     this.errorMessage.set(null);
     this.successMessage.set(null);
 
@@ -1031,9 +1064,15 @@ export class RoomsService {
       reportedByName: this.authService?.currentUser()?.fullName || 'Équipe',
       reportedByRole: this.currentRole(),
       issueDescription: cleanDesc,
+      targetUserId: targetUserId || null,
       status: RoomInterventionStatus.PENDING_DIRECTOR,
       createdAt: nowIso,
       updatedAt: nowIso,
+    };
+
+    const bodyPayload: { issueDescription: string; targetUserId?: string } = {
+      issueDescription: cleanDesc,
+      ...(targetUserId ? { targetUserId } : {}),
     };
 
     const applyLocal = (entry: RoomInterventionRequestDto) => {
@@ -1056,9 +1095,7 @@ export class RoomsService {
     applyLocal(optimistic);
 
     if (!this.network.isOnline()) {
-      await this.outbox.enqueue('POST_ROOM_INTERVENTION', `/api/rooms/${roomId}/intervention`, {
-        issueDescription: cleanDesc,
-      });
+      await this.outbox.enqueue('POST_ROOM_INTERVENTION', `/api/rooms/${roomId}/intervention`, bodyPayload);
       this.successMessage.set("Demande enregistrée hors-ligne (en attente d'accord du Directeur).");
       return true;
     }
@@ -1071,7 +1108,7 @@ export class RoomsService {
           'Content-Type': 'application/json',
           'Idempotency-Key': tempId,
         }),
-        body: JSON.stringify({ issueDescription: cleanDesc }),
+        body: JSON.stringify(bodyPayload),
       });
 
       if (!response.ok) {
@@ -1091,9 +1128,7 @@ export class RoomsService {
       await this.fetchInterventions();
       return true;
     } catch {
-      await this.outbox.enqueue('POST_ROOM_INTERVENTION', `/api/rooms/${roomId}/intervention`, {
-        issueDescription: cleanDesc,
-      });
+      await this.outbox.enqueue('POST_ROOM_INTERVENTION', `/api/rooms/${roomId}/intervention`, bodyPayload);
       this.successMessage.set("Connexion perturbée : demande mise en file d'attente hors-ligne.");
       return true;
     }
@@ -1102,15 +1137,21 @@ export class RoomsService {
   /**
    * Validation par la Direction -> APPROVED + notification Maintenance.
    */
-  async approveIntervention(interventionId: string): Promise<boolean> {
+  async approveIntervention(
+    interventionId: string,
+    targetUserId?: string | null,
+  ): Promise<boolean> {
     this.errorMessage.set(null);
     this.successMessage.set(null);
 
     try {
+      const payload =
+        targetUserId !== undefined ? { targetUserId: targetUserId || null } : {};
       const response = await fetch(`/api/rooms/interventions/${interventionId}/approve`, {
         method: 'POST',
         credentials: 'include',
-        headers: this.getAuthHeaders(),
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
@@ -1233,6 +1274,8 @@ export class RoomsService {
       number: r.number,
       floor: typeof r.floor === 'number' ? r.floor : 1,
       status: r.status || RoomStatus.FREE,
+      assignedHousekeeperId: r.assignedHousekeeperId ?? null,
+      assignedHousekeeperName: r.assignedHousekeeperName ?? null,
       category,
       tariffCategoryId: r.tariffCategoryId ?? r.tariffCategory?.id ?? null,
       tariffCategory: r.tariffCategory ?? null,
@@ -1350,6 +1393,13 @@ export class RoomsService {
 
         if (res.status === 401 || res.status === 403) {
           this.sseConnected.set(false);
+          if (res.status === 403) {
+            this.rooms.set([]);
+            this.interventions.set([]);
+            this.roomAlerts.set([]);
+            this.stopLiveAlerts();
+            void this.dailyStaff?.getMyStatus().catch(() => undefined);
+          }
           return;
         }
         if (!res.ok || !res.body) {

@@ -20,6 +20,8 @@ export interface ManagedAccount {
   starterProfile: StarterProfileKey | string;
   screenAccess: ScreenAccessMap;
   specialPermissions: SpecialPermissionsMap;
+  /** Jours de travail (1 = lundi … 7 = dimanche), aucun par défaut. */
+  workDays: number[];
   totpEnabled: boolean;
   lastLoginAt: string | null;
   createdAt: string;
@@ -37,6 +39,7 @@ export interface CreateManagedAccountPayload {
   starterProfile: StarterProfileKey;
   screenAccess: ScreenAccessMap;
   specialPermissions: SpecialPermissionsMap;
+  workDays?: number[];
 }
 
 export interface UpdateManagedAccountPayload {
@@ -45,6 +48,7 @@ export interface UpdateManagedAccountPayload {
   starterProfile?: StarterProfileKey;
   screenAccess?: ScreenAccessMap;
   specialPermissions?: SpecialPermissionsMap;
+  workDays?: number[];
 }
 
 @Injectable({

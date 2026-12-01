@@ -65,6 +65,11 @@ export function createE2eUser(
           isActive: true,
           passwordHash: hash,
           totpEnabled: false,
+          workDays: ${JSON.stringify(
+            ['CUISINE', 'CUISINIER', 'HOUSEKEEPING', 'MAINTENANCE'].includes(role)
+              ? [1, 2, 3, 4, 5, 6, 7]
+              : [],
+          )},
         },
       });
       await p.$disconnect();

@@ -259,6 +259,8 @@ export interface RestaurantOrderV3 {
   priseEnChargeAt?: string | null;
   priseEnChargeById?: string | null;
   priseEnChargeByName?: string | null;
+  targetUserId?: string | null;
+  targetUserName?: string | null;
   tempsPreparationMinutes?: number | null;
   heureFinPrevue?: string | null;
   preteAt?: string | null;

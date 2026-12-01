@@ -14,4 +14,5 @@ export * from './rapports';
 export * from './rapports-explications';
 export * from './access';
 export * from './notifications';
+export * from './daily-staff';
 export * from './seminar';

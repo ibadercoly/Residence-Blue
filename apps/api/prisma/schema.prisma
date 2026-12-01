@@ -110,6 +110,11 @@ model User {
   reportedInterventions      RoomInterventionRequest[] @relation("ReportedInterventions")
   approvedInterventions      RoomInterventionRequest[] @relation("ApprovedInterventions")
   completedInterventions     RoomInterventionRequest[] @relation("CompletedInterventions")
+  targetedInterventions      RoomInterventionRequest[] @relation("TargetedInterventions")
+  targetedOrders             RestaurantOrder[]          @relation("TargetedOrders")
+  assignedRooms              Room[]                     @relation("AssignedHousekeeper")
+  workDays                   Int[]                      @default([]) @map("work_days")
+  staffDayExceptions         DailyStaffException[]
 
   @@map("users")
 }
@@ -205,6 +210,8 @@ model Room {
   floor                   Int
   category                String                    @default("À classer")
   status                  RoomStatus                @default(FREE)
+  assignedHousekeeperId   String?                   @map("assigned_housekeeper_id") @db.Uuid
+  assignedHousekeeper     User?                     @relation("AssignedHousekeeper", fields: [assignedHousekeeperId], references: [id], onDelete: SetNull)
   adultsCapacity          Int                       @default(2) @map("adults_capacity")
   childrenCapacity        Int                       @default(0) @map("children_capacity")
   bedType                 String                    @default("queen") @map("bed_type")
@@ -504,6 +511,8 @@ model RestaurantOrder {
   reservation     Reservation?          @relation(fields: [reservationId], references: [id], onDelete: Restrict)
   invoiceId          String?               @map("invoice_id") @db.Uuid
   guestName          String?               @map("guest_name")
+  targetUserId       String?               @map("target_user_id") @db.Uuid
+  targetUser         User?                 @relation("TargetedOrders", fields: [targetUserId], references: [id], onDelete: SetNull)
   serverName      String                @default("Service") @map("server_name")
   status          String                @default("PENDING")
   subtotalHtFcfa  Int                   @default(0) @map("subtotal_ht_fcfa")
@@ -547,6 +556,7 @@ model RestaurantOrder {
   @@index([createdAt])
   @@index([status, createdAt])
   @@index([destinationType, createdAt])
+  @@index([targetUserId])
   @@map("orders")
 }
 
@@ -712,6 +722,7 @@ model NotificationMessage {
   link             String
   importantAlert   Boolean            @default(false) @map("important_alert")
   targetRoles      String[]           @default([]) @map("target_roles")
+  targetUserIds    String[]           @default([]) @map("target_user_ids")
   createdAt        DateTime           @default(now()) @map("created_at")
   reads            NotificationRead[]
 
@@ -736,6 +747,8 @@ model RoomInterventionRequest {
   completedById    String?                @map("completed_by_id") @db.Uuid
   completedBy      User?                  @relation("CompletedInterventions", fields: [completedById], references: [id], onDelete: SetNull)
   completedAt      DateTime?              @map("completed_at")
+  targetUserId     String?                @map("target_user_id") @db.Uuid
+  targetUser       User?                  @relation("TargetedInterventions", fields: [targetUserId], references: [id], onDelete: SetNull)
   createdAt        DateTime               @default(now()) @map("created_at")
   updatedAt        DateTime               @updatedAt @map("updated_at")
 
@@ -744,7 +757,6 @@ model RoomInterventionRequest {
   @@index([reportedById])
   @@map("room_intervention_requests")
 }
-
 model NotificationRead {
   notificationId String              @map("notification_id") @db.Uuid
   notification   NotificationMessage @relation(fields: [notificationId], references: [id], onDelete: Cascade)
@@ -756,3 +768,28 @@ model NotificationRead {
   @@index([userId, readAt])
   @@map("notification_reads")
 }
+
+enum DailyStaffExceptionType {
+  ABSENT
+  REMPLACEMENT
+  FIN_DE_JOURNEE
+}
+
+// Exceptions de la journée de service (04:00 -> 04:00, Dakar). La date de
+// service est stockée en AAAA-MM-JJ pour qu'une exception de la veille n'ait
+// plus aucun effet après 04:00.
+model DailyStaffException {
+  id            String                 @id @default(uuid()) @db.Uuid
+  userId        String                 @map("user_id") @db.Uuid
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceDate   String                 @map("service_date") @db.VarChar(10)
+  type          DailyStaffExceptionType
+  createdById   String?                @map("created_by_id") @db.Uuid
+  createdByName String?                @map("created_by_name")
+  createdAt     DateTime               @default(now()) @map("created_at")
+
+  @@unique([userId, serviceDate, type])
+  @@index([serviceDate, type])
+  @@map("daily_staff_exceptions")
+}
+

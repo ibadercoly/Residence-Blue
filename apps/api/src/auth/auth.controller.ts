@@ -16,10 +16,12 @@ import { AuthService, IssuedAuthResult, RequestMeta } from './auth.service';
 import { ChangeInitialPasswordDto, LoginDto } from './dto/auth.dto';
 import { Acces } from '../common/decorators/acces.decorator';
 import { Public, Roles } from '../common/decorators/roles.decorator';
+import { AlwaysAvailable } from '../common/decorators/always-available.decorator';
 import { ALL_ROLES, Role } from '@residence-blue/shared';
 import { parseCookieHeader, REFRESH_COOKIE_NAME } from './jwt.util';
 
 @Controller()
+@AlwaysAvailable()
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 

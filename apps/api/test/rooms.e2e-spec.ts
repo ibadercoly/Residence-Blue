@@ -70,6 +70,19 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
   }, 30000);
 
   afterAll(async () => {
+    if (prisma && testRoomId) {
+      const testRoom = await prisma.room.findUnique({ where: { id: testRoomId } });
+      await prisma.roomInterventionRequest.deleteMany({ where: { roomId: testRoomId } });
+      if (testRoom) {
+        await prisma.notificationMessage.deleteMany({
+          where: { category: 'MAINTENANCE', roomNumber: testRoom.number },
+        });
+      }
+      await prisma.room.update({
+        where: { id: testRoomId },
+        data: { status: RoomStatus.FREE, maintenanceReason: null },
+      }).catch(() => {});
+    }
     if (moduleConfigService) {
       moduleConfigService.resetOverrides();
     }

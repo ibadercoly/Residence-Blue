@@ -37,6 +37,8 @@ export interface RoomInterventionRequestDto {
   completedById?: string | null;
   completedByName?: string | null;
   completedAt?: string | null;
+  targetUserId?: string | null;
+  targetUserName?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -88,6 +90,8 @@ export interface RoomDto {
   minTariffFcfa?: number | null;
   floor: number;
   status: RoomStatus;
+  assignedHousekeeperId?: string | null;
+  assignedHousekeeperName?: string | null;
   amenities: string[];
   imageUrl?: string;
   imageAlt?: string;

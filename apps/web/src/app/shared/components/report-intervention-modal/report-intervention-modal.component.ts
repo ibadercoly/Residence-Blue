@@ -59,6 +59,26 @@ export const INTERVENTION_PROBLEM_CHOICES: InterventionProblemChoice[] = [
             }
           </div>
 
+          @if (canSelectTechnician && technicians.length > 0) {
+            <div class="flex flex-col gap-2">
+              <label for="intervention-target-tech" class="text-base sm:text-[18px] font-semibold text-on-surface">
+                Technicien ciblé (facultatif)
+              </label>
+              <select
+                id="intervention-target-tech"
+                [ngModel]="selectedTechnicianId()"
+                (ngModelChange)="selectedTechnicianId.set($event)"
+                data-testid="select-intervention-technician"
+                class="w-full min-h-[48px] px-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant text-on-surface text-base outline-none focus:ring-2 focus:ring-primary/30"
+              >
+                <option value="">Tous les techniciens en service</option>
+                @for (tech of technicians; track tech.id) {
+                  <option [value]="tech.id">{{ tech.fullName }}</option>
+                }
+              </select>
+            </div>
+          }
+
           <div class="flex flex-col gap-2">
             <label for="intervention-problem-note" class="text-base sm:text-[18px] font-semibold text-on-surface">
               Précision (facultatif)
@@ -114,18 +134,23 @@ export class ReportInterventionModalComponent implements OnChanges {
   @Input() room: RoomUiItem | null = null;
   @Input() isSubmitting = false;
   @Input() testId = 'modal-report-intervention';
+  @Input() technicians: Array<{ id: string; fullName: string }> = [];
+  @Input() canSelectTechnician = false;
 
   @Output() closed = new EventEmitter<void>();
   @Output() submitted = new EventEmitter<string>();
+  @Output() submittedWithTarget = new EventEmitter<{ description: string; targetUserId: string | null }>();
 
   readonly problemChoices = INTERVENTION_PROBLEM_CHOICES;
   readonly selectedChoice = signal<string | null>("Fuite d'eau");
   readonly details = signal<string>('');
+  readonly selectedTechnicianId = signal<string>('');
 
   ngOnChanges(changes: SimpleChanges): void {
     if ((changes['isOpen'] && this.isOpen) || (changes['room'] && this.room)) {
       this.selectedChoice.set("Fuite d'eau");
       this.details.set('');
+      this.selectedTechnicianId.set('');
     }
   }
 
@@ -138,6 +163,10 @@ export class ReportInterventionModalComponent implements OnChanges {
     if (!choice || this.isSubmitting) return;
     const note = this.details().trim();
     const description = note ? `${choice} — ${note}` : choice;
+    const targetUserId = this.canSelectTechnician && this.selectedTechnicianId().trim()
+      ? this.selectedTechnicianId().trim()
+      : null;
     this.submitted.emit(description);
+    this.submittedWithTarget.emit({ description, targetUserId });
   }
 }

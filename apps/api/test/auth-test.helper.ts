@@ -3,6 +3,9 @@ import { PrismaClient } from '@prisma/client';
 import { signJwt, ACCESS_TOKEN_TTL_SECONDS } from '../src/auth/jwt.util';
 import { hashPassword } from '../src/auth/password-hash.util';
 
+const STAFF_WORK_DAYS_FOR_TESTS = [1, 2, 3, 4, 5, 6, 7];
+const STAFF_TRADE_ROLES = ['CUISINIER', 'CUISINE', 'HOUSEKEEPING', 'MAINTENANCE'];
+
 /**
  * Crée un jeton d'accès signé pour les tests unitaires sans DB (mocks Prisma).
  */
@@ -47,6 +50,7 @@ export async function issueDbTestToken(
         role: role as any,
         isActive: true,
         passwordHash: pwdHash,
+        workDays: STAFF_TRADE_ROLES.includes(role) ? STAFF_WORK_DAYS_FOR_TESTS : [],
       },
     });
   } else {
@@ -60,8 +64,10 @@ export async function issueDbTestToken(
         screenAccess: null as any,
         specialPermissions: null as any,
         starterProfile: null,
+        workDays: STAFF_TRADE_ROLES.includes(role) ? STAFF_WORK_DAYS_FOR_TESTS : [],
       },
     });
+    await prisma.dailyStaffException.deleteMany({ where: { userId: user.id } });
   }
 
   const familyId = crypto.randomUUID();
