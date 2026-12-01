@@ -15,12 +15,14 @@ import { AccueilModule } from './accueil/accueil.module';
 import { RapportsModule } from './rapports/rapports.module';
 import { AdministrationModule } from './administration/administration.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { DailyStaffModule } from './daily-staff/daily-staff.module';
 import { TariffsModule } from './tariffs/tariffs.module';
 import { SeminarModule } from './seminar/seminar.module';
 import { AuditModule } from './common/audit/audit.module';
 import { RolesGuard } from './common/guards/roles.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { ModuleStatusGuard } from './common/guards/module-status.guard';
+import { StaffAvailabilityGuard } from './common/guards/staff-availability.guard';
 import { SecurityTestController } from './security-test/security-test.controller';
 import { CryptoService } from './common/security/crypto.service';
 import { ServerModuleConfigService } from './common/services/server-module-config.service';
@@ -46,6 +48,7 @@ const securityTestControllers = process.env.NODE_ENV === 'test' ? [SecurityTestC
     RapportsModule,
     AdministrationModule,
     NotificationsModule,
+  DailyStaffModule,
     TariffsModule,
     SeminarModule,
   ],
@@ -64,6 +67,10 @@ const securityTestControllers = process.env.NODE_ENV === 'test' ? [SecurityTestC
     {
       provide: APP_GUARD,
       useClass: RolesGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: StaffAvailabilityGuard,
     },
   ],
 })

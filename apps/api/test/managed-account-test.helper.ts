@@ -27,6 +27,9 @@ export async function createManagedAccountForTest(
   options: ManagedAccountForTestOptions,
 ): Promise<ManagedAccountForTest> {
   const defaults = resolveDefaultAccessForRole(options.role);
+  const isStaffTrade = ['CUISINE', 'CUISINIER', 'HOUSEKEEPING', 'MAINTENANCE'].includes(
+    options.role,
+  );
   const created = await request(app.getHttpServer())
     .post('/api/administration/comptes')
     .set('Authorization', `Bearer ${directorToken}`)
@@ -36,6 +39,7 @@ export async function createManagedAccountForTest(
       starterProfile: defaults.starterProfile,
       screenAccess: defaults.screenAccess,
       specialPermissions: defaults.specialPermissions,
+      ...(isStaffTrade ? { workDays: [1, 2, 3, 4, 5, 6, 7] } : {}),
     })
     .expect(201);
 

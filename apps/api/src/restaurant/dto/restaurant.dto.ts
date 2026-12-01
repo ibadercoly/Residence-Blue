@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -208,6 +209,11 @@ export class CreateRestaurantOrderDto {
   @IsOptional()
   @IsIn(['SEND_TO_KITCHEN', 'ROOM_CHARGE', 'PAY'])
   action?: 'SEND_TO_KITCHEN' | 'ROOM_CHARGE' | 'PAY';
+
+  /** Cuisinier concerné par la commande (ciblage par personne). */
+  @IsOptional()
+  @IsUUID('4', { message: "L'identifiant du cuisinier est invalide." })
+  targetUserId?: string;
 
   @IsOptional()
   @IsIn(['PENDING', 'SENT_TO_KITCHEN'])

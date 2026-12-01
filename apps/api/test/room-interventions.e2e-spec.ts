@@ -65,6 +65,12 @@ describe("Workflow d'Intervention Technique en Chambre — Intégration & Sécur
     await prisma.roomInterventionRequest.deleteMany({
       where: { roomId: { in: [roomA.id, roomB.id] } },
     });
+    await prisma.notificationMessage.deleteMany({
+      where: {
+        category: 'MAINTENANCE',
+        roomNumber: { in: [roomA.number, roomB.number] },
+      },
+    });
     await prisma.room.updateMany({
       where: { id: { in: [roomA.id, roomB.id] } },
       data: { status: RoomStatus.FREE, maintenanceReason: null },
@@ -78,6 +84,12 @@ describe("Workflow d'Intervention Technique en Chambre — Intégration & Sécur
       });
     }
     if (roomA && roomB) {
+      await prisma.notificationMessage.deleteMany({
+        where: {
+          category: 'MAINTENANCE',
+          roomNumber: { in: [roomA.number, roomB.number] },
+        },
+      });
       await prisma.room.updateMany({
         where: { id: { in: [roomA.id, roomB.id] } },
         data: { status: RoomStatus.FREE, maintenanceReason: null },

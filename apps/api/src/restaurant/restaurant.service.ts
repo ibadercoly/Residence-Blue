@@ -4,14 +4,24 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { InvoiceDocumentType, InvoiceStatus, PaymentMethod, Prisma, ReservationStatus } from '@prisma/client';
-import { Observable, Subject, concat, from, map } from 'rxjs';
+import { Observable, Subject, Subscription, concat, from, map } from 'rxjs';
+import { filter } from 'rxjs/operators';
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { recalculateInvoiceTotalsInTx } from '../billing/billing-totals.helper';
 import { NotificationOrderContext, NotificationsService } from '../notifications/notifications.service';
+import { DailyStaffService } from '../daily-staff/daily-staff.service';
+import { StaffEventsService } from '../daily-staff/staff-events.service';
+import {
+  computeStateFromUser,
+  getDakarServiceDateKey,
+  resolveStaffTrade,
+} from '../daily-staff/staff-day.util';
 import {
   CancelRestaurantOrderDto,
   CreateRestaurantOrderDto,
@@ -36,7 +46,6 @@ export interface RestaurantActorContext {
   kitchenOnly?: boolean;
   ip?: string;
 }
-
 export interface RestaurantOrderStreamEvent {
   eventId: number;
   type: 'ORDER_CREATED' | 'ORDER_UPDATED' | 'ORDER_CANCELLED' | 'HEARTBEAT';
@@ -57,15 +66,44 @@ const CARD_PAN_REGEX = /\b(?:\d[ -]*?){13,19}\b/;
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
 @Injectable()
-export class RestaurantService {
+export class RestaurantService implements OnModuleInit, OnModuleDestroy {
   private readonly orderEvents$ = new Subject<BufferedRestaurantOrderEvent>();
   private readonly recentEventsBuffer: BufferedRestaurantOrderEvent[] = [];
   private nextEventId = 1;
+  private releasedSub: Subscription | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly staffEvents?: StaffEventsService,
+    @Optional() private readonly dailyStaffService?: DailyStaffService,
   ) {}
+
+  onModuleInit(): void {
+    if (this.staffEvents?.ordersReleased$) {
+      this.releasedSub = this.staffEvents.ordersReleased$.subscribe((orderIds) => {
+        void this.broadcastReleasedOrders(orderIds);
+      });
+    }
+  }
+
+  onModuleDestroy(): void {
+    this.releasedSub?.unsubscribe();
+    this.releasedSub = null;
+  }
+
+  private async broadcastReleasedOrders(orderIds: string[]): Promise<void> {
+    if (!orderIds || orderIds.length === 0) return;
+    const rows = await this.prisma.restaurantOrder
+      .findMany({
+        where: { id: { in: orderIds } },
+        include: this.standardOrderInclude,
+      })
+      .catch(() => []);
+    for (const row of rows) {
+      this.emitOrderEvent('ORDER_UPDATED', row.id, row);
+    }
+  }
 
   private isKitchenRole(role?: string | null): boolean {
     return role === 'CUISINIER' || role === 'CUISINE';
@@ -79,11 +117,19 @@ export class RestaurantService {
     role?: string,
     lastEventId?: number,
     explicitHideAmounts?: boolean,
+    actorUserId?: string,
   ): Observable<RestaurantOrderStreamEvent> {
     const isKitchen = Boolean(explicitHideAmounts) || this.isKitchenRole(role);
+    const isRelevantForActor = (evt: BufferedRestaurantOrderEvent): boolean => {
+      if (!isKitchen || !actorUserId || !evt.rawOrder) return true;
+      const target = evt.rawOrder.targetUserId;
+      return !target || target === actorUserId;
+    };
     const replayEvents =
       typeof lastEventId === 'number' && !Number.isNaN(lastEventId)
-        ? this.recentEventsBuffer.filter((evt) => evt.eventId > lastEventId)
+        ? this.recentEventsBuffer.filter(
+            (evt) => evt.eventId > lastEventId && isRelevantForActor(evt),
+          )
         : [];
 
     const toClientEvent = (evt: BufferedRestaurantOrderEvent): RestaurantOrderStreamEvent => ({
@@ -94,7 +140,10 @@ export class RestaurantService {
       timestamp: evt.timestamp,
     });
 
-    const live$ = this.orderEvents$.asObservable().pipe(map(toClientEvent));
+    const live$ = this.orderEvents$.asObservable().pipe(
+      filter(isRelevantForActor),
+      map(toClientEvent),
+    );
     if (replayEvents.length > 0) {
       return concat(from(replayEvents.map(toClientEvent)), live$);
     }
@@ -161,6 +210,7 @@ export class RestaurantService {
       lines: true,
       room: true,
       reservation: { include: { guest: { select: { fullName: true } } } },
+      targetUser: { select: { id: true, fullName: true, email: true } },
       events: { orderBy: { createdAt: 'desc' as const } },
     };
   }
@@ -174,8 +224,31 @@ export class RestaurantService {
     return dakarStart;
   }
 
-  private assertNoCardPan(value?: string | null): void {
-    if (!value) return;
+  private async assertTargetCookInService(targetUserId: string): Promise<string> {
+    const serviceDate = getDakarServiceDateKey();
+    const user = await this.prisma.user.findFirst({
+      where: { id: targetUserId, deletedAt: null, isActive: true },
+      select: {
+        id: true,
+        role: true,
+        fullName: true,
+        email: true,
+        workDays: true,
+        starterProfile: true,
+        staffDayExceptions: { where: { serviceDate } },
+      },
+    });
+    if (!user) {
+      throw new BadRequestException('Le cuisinier choisi est introuvable.');
+    }
+    const state = computeStateFromUser(user);
+    if (resolveStaffTrade(user) !== 'CUISINE' || !state.inService) {
+      throw new BadRequestException("Le cuisinier choisi n'est pas en service aujourd'hui.");
+    }
+    return user.id;
+  }
+
+  private assertNoCardPan(value?: string | null): void {    if (!value) return;
     const digits = value.replace(/[^\d]/g, '');
     if (digits.length >= 13 && digits.length <= 19 && CARD_PAN_REGEX.test(value)) {
       throw new BadRequestException(
@@ -319,6 +392,8 @@ export class RestaurantService {
       priseEnChargeAt: priseEnChargeAtDate ? priseEnChargeAtDate.toISOString() : null,
       priseEnChargeById: o.priseEnChargeById || null,
       priseEnChargeByName: o.priseEnChargeByName || null,
+      targetUserId: o.targetUserId || null,
+      targetUserName: o.targetUser?.fullName || o.targetUser?.email || null,
       tempsPreparationMinutes: o.tempsPreparationMinutes ?? null,
       heureFinPrevue: heureFinPrevueDate ? heureFinPrevueDate.toISOString() : null,
       readyAt: preteAtDate ? preteAtDate.toISOString() : null,
@@ -741,7 +816,7 @@ export class RestaurantService {
     return { deleted: true, id };
   }
 
-  async findAllOrders(actorRole?: string, explicitHideAmounts?: boolean) {
+  async findAllOrders(actorRole?: string, explicitHideAmounts?: boolean, actorUserId?: string) {
     const hideAmounts = Boolean(explicitHideAmounts) || this.isKitchenRole(actorRole);
     const now = new Date();
     const serviceStart = this.getServiceStart04hDakar(now);
@@ -758,6 +833,12 @@ export class RestaurantService {
           ],
         }
       : {};
+
+    // Ciblage par personne : un cuisinier ne voit que les commandes partagées
+    // ou celles qui lui sont destinées.
+    if (hideAmounts && actorUserId) {
+      where.AND = [{ OR: [{ targetUserId: null }, { targetUserId: actorUserId }] }];
+    }
 
     const orders = await this.prisma.restaurantOrder.findMany({
       where,
@@ -780,6 +861,35 @@ export class RestaurantService {
       : orders;
 
     return filtered.map((o) => this.formatOrder(o, hideAmounts));
+  }
+
+  async findOneOrder(
+    id: string,
+    actorRole?: string,
+    explicitHideAmounts?: boolean,
+    actorUserId?: string,
+  ) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      throw new NotFoundException(`Commande "${id}" introuvable.`);
+    }
+    const order = await this.prisma.restaurantOrder.findUnique({
+      where: { id },
+      include: this.standardOrderInclude,
+    });
+    if (!order) {
+      throw new NotFoundException(`Commande "${id}" introuvable.`);
+    }
+    const hideAmounts = Boolean(explicitHideAmounts) || this.isKitchenRole(actorRole);
+    if (
+      this.isKitchenRole(actorRole) &&
+      order.targetUserId &&
+      order.targetUserId !== actorUserId
+    ) {
+      throw new ForbiddenException(
+        'Cette commande est destinée à un autre membre de la cuisine.',
+      );
+    }
+    return this.formatOrder(order, hideAmounts);
   }
 
   async findStaleOrders() {
@@ -1103,6 +1213,13 @@ export class RestaurantService {
       throw new BadRequestException('Mode de paiement invalide ou manquant pour l’encaissement.');
     }
 
+    // Ciblage par personne : seul un cuisinier réellement en service aujourd'hui
+    // peut être choisi.
+    const targetUserId =
+      action === 'SEND_TO_KITCHEN' && dto.targetUserId
+        ? await this.assertTargetCookInService(dto.targetUserId)
+        : null;
+
     try {
       const now = new Date();
       const { formatted, full } = await this.prisma.$transaction(
@@ -1120,6 +1237,7 @@ export class RestaurantService {
               serverName: dto.serverName?.trim() || ctx?.actorName || 'Service',
               status: 'PENDING',
               statut: 'ENVOYEE',
+              targetUserId,
               envoyeeAt: now,
               envoyeeById: ctx?.userId || null,
               subtotalHtFcfa,
@@ -1294,6 +1412,21 @@ export class RestaurantService {
       );
 
       this.emitOrderEvent('ORDER_CREATED', formatted.id, full);
+      if (action === 'SEND_TO_KITCHEN' && this.dailyStaffService) {
+        const cooks = await this.dailyStaffService.getCooksInService().catch(() => []);
+        if (cooks.length === 0) {
+          await this.dailyStaffService
+            .notifyNoCookInService(
+              {
+                id: ctx?.userId || '',
+                fullName: ctx?.actorName || dto.serverName || null,
+                role: ctx?.actorRole || null,
+              },
+              formatted.ticketNumber,
+            )
+            .catch(() => undefined);
+        }
+      }
       return hideAmounts ? this.formatOrder(full, true) : formatted;
     } catch (err: any) {
       if (idempotencyKey && err?.code === 'P2002') {
@@ -1436,6 +1569,16 @@ export class RestaurantService {
       include: this.standardOrderInclude,
     });
     if (!existing) throw new NotFoundException(`Commande "${id}" introuvable.`);
+
+    if (
+      this.isKitchenRole(actor?.actorRole) &&
+      existing.targetUserId &&
+      existing.targetUserId !== actor?.userId
+    ) {
+      throw new ForbiddenException(
+        "Cette commande est destinée à un autre membre de la cuisine.",
+      );
+    }
 
     const currentStatus = this.normalizeOrderStatus(existing.status);
     const rawRequested = dto.status || dto.statut;

@@ -891,6 +891,9 @@ describe('Administration des comptes et modèle d’accès (e2e)', () => {
         starterProfile: 'MENAGE',
         screenAccess: baseScreens,
         specialPermissions: basePerms,
+        // Compte de service planifié aujourd'hui : la journée est requise pour
+        // accéder aux écrans de son métier (équipe du jour).
+        workDays: [1, 2, 3, 4, 5, 6, 7],
       })
       .expect(201);
     const menageId = createdMenage.body.account.id as string;
@@ -962,6 +965,7 @@ describe('Administration des comptes et modèle d’accès (e2e)', () => {
         isActive: true,
         isPrimaryAdmin: false,
         mustChangePassword: false,
+        workDays: [1, 2, 3, 4, 5, 6, 7],
         passwordHash: await hashPassword('StaleMenage!2026'),
         screenAccess: {
           accueil: 'LECTURE',

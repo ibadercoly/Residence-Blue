@@ -174,7 +174,7 @@ export class RestaurantController {
     const lastEventId = rawLastId ? Number(rawLastId) : undefined;
 
     const updates$ = this.restaurantService
-      .getRoleFilteredOrderEventStream(role, lastEventId, hideAmounts || isKitchenOnly)
+      .getRoleFilteredOrderEventStream(role, lastEventId, hideAmounts || isKitchenOnly, user?.id)
       .pipe(
         map(
           (evt) =>
@@ -227,6 +227,23 @@ export class RestaurantController {
     return this.restaurantService.findOrdersPage(query, role, hideAmounts || isKitchenOnly);
   }
 
+  @Get('orders/:id')
+  @Acces({
+    anyScreens: [
+      { screen: 'cuisine', level: 'LECTURE' },
+      { screen: 'restaurant', level: 'LECTURE' },
+    ],
+  })
+  async findOneOrder(@Param('id') id: string, @Req() req: Request) {
+    const { user, role, isKitchenOnly, hideAmounts } = this.getAccessFlags(req);
+    return this.restaurantService.findOneOrder(
+      id,
+      role,
+      hideAmounts || isKitchenOnly,
+      user?.id,
+    );
+  }
+
   @Get('kitchen/orders')
   @Acces('cuisine', 'LECTURE')
   async findKitchenOrders(@Req() req: Request) {
@@ -234,7 +251,7 @@ export class RestaurantController {
     if (!isKitchenAccount(user)) {
       throw new ForbiddenException('Cet écran est réservé au cuisinier');
     }
-    return this.restaurantService.findAllOrders(role, true);
+    return this.restaurantService.findAllOrders(role, true, user?.id);
   }
 
   @Get('orders')
@@ -244,7 +261,7 @@ export class RestaurantController {
     if (!isKitchenAccount(user)) {
       throw new ForbiddenException('Cet écran est réservé au cuisinier');
     }
-    return this.restaurantService.findAllOrders(role, true);
+    return this.restaurantService.findAllOrders(role, true, user?.id);
   }
 
   @Post('orders')
@@ -333,7 +350,7 @@ export class CuisineController {
     const lastEventId = rawLastId ? Number(rawLastId) : undefined;
 
     const updates$ = this.restaurantService
-      .getRoleFilteredOrderEventStream(role, lastEventId, true)
+      .getRoleFilteredOrderEventStream(role, lastEventId, true, user?.id)
       .pipe(
         map(
           (evt) =>
@@ -364,7 +381,7 @@ export class CuisineController {
     if (!isKitchenAccount(user)) {
       throw new ForbiddenException('Cet écran est réservé au cuisinier');
     }
-    return this.restaurantService.findAllOrders(user?.role, true);
+    return this.restaurantService.findAllOrders(user?.role, true, user?.id);
   }
 
   @Get('*')
@@ -374,6 +391,6 @@ export class CuisineController {
     if (!isKitchenAccount(user)) {
       throw new ForbiddenException('Cet écran est réservé au cuisinier');
     }
-    return this.restaurantService.findAllOrders(user?.role, true);
+    return this.restaurantService.findAllOrders(user?.role, true, user?.id);
   }
 }

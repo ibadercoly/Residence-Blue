@@ -18,9 +18,13 @@ import {
   isKitchenAccount,
   normalizeLegacyRole,
 } from '@residence-blue/shared';
-import { Observable, Subject, concat, from, map } from 'rxjs';
-import { filter } from 'rxjs/operators';
+import { Observable, Subject, concat, defer, from, map } from 'rxjs';
+import { filter, switchMap } from 'rxjs/operators';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  loadStaffDayState,
+  resolveStaffTrade,
+} from '../daily-staff/staff-day.util';
 
 export interface NotificationOrderItemInput {
   name: string;
@@ -204,7 +208,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             ? 'HOUSEKEEPING'
             : raw.category === 'SEMINAR'
               ? 'SEMINAR'
-              : 'RESTAURANT',
+              : raw.category === 'STAFF'
+                ? 'STAFF'
+                : 'RESTAURANT',
       type: raw.type,
       severity: (raw.severity as NotificationSeverity) || 'INFO',
       title: raw.title,
@@ -235,6 +241,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   async createInterventionNotification(params: {
     targetRoles: string[];
+    targetUserIds?: string[];
     type: InterventionNotificationType;
     severity: NotificationSeverity;
     roomNumber: string;
@@ -245,6 +252,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }) {
     const normalizedTargets = Array.from(
       new Set((params.targetRoles || []).map((r) => String(r).toUpperCase())),
+    );
+    const targetUserIds = Array.from(
+      new Set((params.targetUserIds || []).filter((id): id is string => Boolean(id))),
     );
     const created = await this.prisma.notificationMessage.create({
       data: {
@@ -259,6 +269,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         link: params.link || '/chambres',
         importantAlert: Boolean(params.importantAlert),
         targetRoles: normalizedTargets,
+        targetUserIds,
       },
     });
     this.emitBufferedEvent({
@@ -295,8 +306,42 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return created;
   }
 
-  async listInterventionNotificationsForRole(role: string): Promise<AppNotificationDto[]> {
-    const normalizedRole = String(role || '').toUpperCase();
+  async createStaffDayNotification(params: {
+    type: string;
+    severity: NotificationSeverity;
+    title: string;
+    detail: string;
+    link?: string;
+    importantAlert?: boolean;
+  }) {
+    const created = await this.prisma.notificationMessage.create({
+      data: {
+        category: 'STAFF',
+        type: params.type,
+        severity: params.severity,
+        destinationType: 'STAFF',
+        roomNumber: null,
+        destinationLabel: params.detail,
+        guestName: null,
+        title: params.title,
+        link: params.link || '/tableau-de-bord',
+        importantAlert: Boolean(params.importantAlert),
+        targetRoles: ['RECEPTION', 'DIRECTION'],
+        targetUserIds: [],
+      },
+    });
+    this.emitBufferedEvent({
+      type: 'NOTIFICATION_CREATED',
+      rawMessage: created,
+    });
+    return created;
+  }
+
+  async listInterventionNotificationsForRole(
+    user: { id?: string; role?: string } | string,
+  ): Promise<AppNotificationDto[]> {
+    const currentUser = typeof user === 'string' ? { role: user } : user || {};
+    const normalizedRole = String(currentUser.role || '').toUpperCase();
     const since = new Date(Date.now() - ONE_DAY_MS);
     const rows = await this.prisma.notificationMessage.findMany({
       where: {
@@ -307,7 +352,13 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       orderBy: { createdAt: 'desc' },
       take: MAX_PANEL_MESSAGES,
     });
-    return rows.map((row) =>
+    // Ciblage par personne : une notification adressée à un technicien précis
+    // n'apparaît pas chez les autres.
+    const visible = rows.filter((row) => {
+      const targeted: string[] = Array.isArray(row.targetUserIds) ? row.targetUserIds : [];
+      return targeted.length === 0 || (currentUser.id ? targeted.includes(currentUser.id) : true);
+    });
+    return visible.map((row) =>
       this.formatNotificationForUser(row, { role: normalizedRole }, null),
     );
   }
@@ -318,6 +369,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     severity: NotificationSeverity;
     title: string;
     importantAlert: boolean;
+    targetUserIds?: string[];
   }) {
     const target = this.resolveDestinationTarget(params.order);
     try {
@@ -334,6 +386,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           title: params.title,
           link: `/restaurant?highlightOrder=${params.order.id}`,
           importantAlert: params.importantAlert,
+          targetUserIds: params.targetUserIds || [],
         },
       });
       this.emitBufferedEvent({
@@ -500,6 +553,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return createdCount;
   }
 
+  private async resolveStaffState(user: any) {
+    const trade = resolveStaffTrade(user);
+    if (!trade || !user?.id) return null;
+    return loadStaffDayState(this.prisma, user.id);
+  }
+
   async listForUser(user: any): Promise<NotificationsListResponse> {
     this.assertCanAccessNotifications(user);
 
@@ -511,14 +570,26 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     const since = new Date(nowMs - ONE_DAY_MS);
     const userRole = String(normalizeLegacyRole(user?.role || '')).toUpperCase();
-    const whereVisible: any =
-      userRole === 'DIRECTION' || userRole === 'RECEPTION'
+    const staffState = await this.resolveStaffState(user);
+    if (staffState && !staffState.inService) {
+      return { items: [], unreadCount: 0, totalLast24h: 0 };
+    }
+    const whereVisible: any = staffState
+      ? {
+          createdAt: { gte: since },
+          OR: [
+            { targetUserIds: { has: user.id } },
+            { targetUserIds: { isEmpty: true }, targetRoles: { has: userRole } },
+          ],
+        }
+      : userRole === 'DIRECTION' || userRole === 'RECEPTION'
         ? {
             createdAt: { gte: since },
             OR: [
               { category: 'RESTAURANT' },
               { category: 'MAINTENANCE', targetRoles: { has: userRole } },
               { category: 'SEMINAR', targetRoles: { has: userRole } },
+              { category: 'STAFF', targetRoles: { has: userRole } },
             ],
           }
         : {
@@ -632,14 +703,33 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   getUserStream(user: any, lastEventId?: number): Observable<NotificationStreamEvent> {
     this.assertCanAccessNotifications(user);
 
-    const isRelevantForUser = (evt: BufferedNotificationEvent): boolean => {
+    const normalizedRole = String(normalizeLegacyRole(user?.role || '')).toUpperCase();
+    const isDirectionOrReception = normalizedRole === 'DIRECTION' || normalizedRole === 'RECEPTION';
+
+    const isRelevantForUser = (state: Awaited<ReturnType<typeof loadStaffDayState>>) => (
+      evt: BufferedNotificationEvent,
+    ): boolean => {
+      if (state && !state.inService) return false;
       if (evt.type === 'NOTIFICATION_CREATED') {
-        if (evt.rawMessage?.category === 'MAINTENANCE') {
-          const targets: string[] = Array.isArray(evt.rawMessage.targetRoles)
-            ? evt.rawMessage.targetRoles
+        const message = evt.rawMessage;
+        if (!message) return false;
+        const targetUserIds: string[] = Array.isArray(message.targetUserIds)
+          ? message.targetUserIds
+          : [];
+        if (state) {
+          if (targetUserIds.includes(user.id)) return true;
+          const targets: string[] = Array.isArray(message.targetRoles) ? message.targetRoles : [];
+          return targetUserIds.length === 0 && targets.includes(normalizedRole);
+        }
+        if (message.category === 'MAINTENANCE' || message.category === 'SEMINAR' || message.category === 'STAFF') {
+          const targets: string[] = Array.isArray(message.targetRoles)
+            ? message.targetRoles
             : [];
-          const normalizedRole = String(normalizeLegacyRole(user?.role || '')).toUpperCase();
+          if (targetUserIds.length > 0 && !targetUserIds.includes(user.id)) return false;
           return targets.includes(normalizedRole);
+        }
+        if (message.category === 'RESTAURANT' && !isDirectionOrReception) {
+          return targetUserIds.length === 0 || targetUserIds.includes(user.id);
         }
         return true;
       }
@@ -664,20 +754,23 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       };
     };
 
-    const replayEvents =
-      typeof lastEventId === 'number' && !Number.isNaN(lastEventId)
-        ? this.recentEventsBuffer.filter(
-            (evt) => evt.eventId > lastEventId && isRelevantForUser(evt),
-          )
-        : [];
+    return defer(() => from(this.resolveStaffState(user))).pipe(
+      switchMap((state) => {
+        const relevant = isRelevantForUser(state);
+        const replayEvents =
+          typeof lastEventId === 'number' && !Number.isNaN(lastEventId)
+            ? this.recentEventsBuffer.filter(
+                (evt) => evt.eventId > lastEventId && relevant(evt),
+              )
+            : [];
 
-    const live$ = this.events$
-      .asObservable()
-      .pipe(filter(isRelevantForUser), map(toClientEvent));
+        const live$ = this.events$.asObservable().pipe(filter(relevant), map(toClientEvent));
 
-    if (replayEvents.length > 0) {
-      return concat(from(replayEvents.map(toClientEvent)), live$);
-    }
-    return live$;
+        if (replayEvents.length > 0) {
+          return concat(from(replayEvents.map(toClientEvent)), live$);
+        }
+        return live$;
+      }),
+    );
   }
 }

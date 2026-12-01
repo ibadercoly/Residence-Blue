@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -15,6 +16,12 @@ import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateRoomInterventionDto } from './dto/create-room-intervention.dto';
 import { RejectRoomInterventionDto } from './dto/reject-room-intervention.dto';
+import { ApproveRoomInterventionDto } from './dto/approve-room-intervention.dto';
+import {
+  computeStateFromUser,
+  getDakarServiceDateKey,
+  resolveStaffTrade,
+} from '../daily-staff/staff-day.util';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,6 +61,9 @@ export class RoomInterventionsService {
         record.completedAt instanceof Date
           ? record.completedAt.toISOString()
           : record.completedAt ?? null,
+      targetUserId: record.targetUserId ?? null,
+      targetUserName:
+        record.targetUser?.fullName || record.targetUser?.email || null,
       createdAt:
         record.createdAt instanceof Date
           ? record.createdAt.toISOString()
@@ -100,6 +110,14 @@ export class RoomInterventionsService {
           role: true,
         },
       },
+      targetUser: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          role: true,
+        },
+      },
     };
   }
 
@@ -138,6 +156,17 @@ export class RoomInterventionsService {
     const reporterRoleLabel =
       reporterRole === Role.HOUSEKEEPING ? 'le Ménage' : 'la Réception';
 
+    let initialTargetTechId: string | null = null;
+    if (dto?.targetUserId) {
+      if (reporterRole !== Role.RECEPTION && reporterRole !== Role.DIRECTION) {
+        throw new ForbiddenException(
+          'Seule la réception ou la direction peut cibler une personne précise.',
+        );
+      }
+      const tech = await this.resolveTargetTechnician(dto.targetUserId);
+      initialTargetTechId = tech?.id ?? null;
+    }
+
     // Empêcher toute modification/doublon sur une demande déjà en attente de la Direction
     // (ex. l'Assistant de Réception peut consulter un signalement du Ménage mais ne peut pas interagir avec)
     if (this.prisma.roomInterventionRequest?.findFirst) {
@@ -170,6 +199,7 @@ export class RoomInterventionsService {
           reportedById: reporterId,
           issueDescription: description,
           status: PrismaInterventionStatus.PENDING_DIRECTOR,
+          targetUserId: initialTargetTechId,
         },
         include: this.includeRelations,
       });
@@ -232,6 +262,11 @@ export class RoomInterventionsService {
                   PrismaInterventionStatus.COMPLETED,
                 ],
               };
+      // Ciblage par personne : le technicien ne voit que les pannes partagées
+      // ou celles qui lui sont confiées.
+      if (user?.id) {
+        where.AND = [{ OR: [{ targetUserId: null }, { targetUserId: user.id }] }];
+      }
     } else if (
       statusFilter &&
       Object.values(PrismaInterventionStatus).includes(
@@ -251,8 +286,33 @@ export class RoomInterventionsService {
   }
 
   async listNotificationsForUser(user: any) {
+    return this.notificationsService.listInterventionNotificationsForRole(user);
+  }
+
+  /** Consultation directe d'une demande d'intervention par identifiant avec 403 si hors cible. */
+  async getRequestById(id: string, user: any): Promise<RoomInterventionRequestDto> {
+    if (!UUID_REGEX.test(id)) {
+      throw new NotFoundException(`Demande d'intervention "${id}" introuvable.`);
+    }
+    const existing = await this.prisma.roomInterventionRequest.findUnique({
+      where: { id },
+      include: this.includeRelations,
+    });
+    if (!existing) {
+      throw new NotFoundException(`Demande d'intervention "${id}" introuvable.`);
+    }
     const role = String(user?.role || '').toUpperCase();
-    return this.notificationsService.listInterventionNotificationsForRole(role);
+    if (role === Role.MAINTENANCE) {
+      const visibleStatus =
+        existing.status === PrismaInterventionStatus.APPROVED ||
+        existing.status === PrismaInterventionStatus.COMPLETED;
+      if (!visibleStatus || (existing.targetUserId && existing.targetUserId !== user?.id)) {
+        throw new ForbiddenException(
+          "Cette intervention n'est pas destinée à ce membre de l'équipe Technique.",
+        );
+      }
+    }
+    return this.formatIntervention(existing);
   }
 
   /**
@@ -264,6 +324,7 @@ export class RoomInterventionsService {
     id: string,
     user: any,
     ip?: string,
+    dto?: ApproveRoomInterventionDto,
   ): Promise<RoomInterventionRequestDto> {
     if (!UUID_REGEX.test(id)) {
       throw new NotFoundException(`Demande d'intervention "${id}" introuvable.`);
@@ -286,6 +347,13 @@ export class RoomInterventionsService {
     const directorId =
       user?.id && UUID_REGEX.test(user.id) ? (user.id as string) : null;
     const now = new Date();
+    const requestedTechId = dto?.targetUserId ?? existing.targetUserId ?? null;
+    const technician = requestedTechId
+      ? await this.resolveTargetTechnician(requestedTechId).catch((err) => {
+          if (dto?.targetUserId) throw err;
+          return null;
+        })
+      : null;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const req = await tx.roomInterventionRequest.update({
@@ -294,6 +362,7 @@ export class RoomInterventionsService {
           status: PrismaInterventionStatus.APPROVED,
           approvedById: directorId,
           approvedAt: now,
+          targetUserId: technician?.id ?? null,
         },
         include: this.includeRelations,
       });
@@ -318,6 +387,8 @@ export class RoomInterventionsService {
           roomNumber: existing.room.number,
           approvedById: directorId,
           approvedAt: now.toISOString(),
+          targetUserId: technician?.id ?? null,
+          targetUserName: technician?.fullName || technician?.email || null,
         },
         ip: ip || null,
       });
@@ -325,9 +396,10 @@ export class RoomInterventionsService {
       return req;
     });
 
-    // Notifier le rôle MAINTENANCE avec toutes les infos de la chambre et le problème
+    // Notifier l'équipe Technique, et en priorité la personne ciblée.
     await this.notificationsService.createInterventionNotification({
       targetRoles: [Role.MAINTENANCE],
+      targetUserIds: technician ? [technician.id] : [],
       type: 'INTERVENTION_APPROUVEE',
       severity: 'CRITICAL',
       roomNumber: existing.room.number,
@@ -441,6 +513,12 @@ export class RoomInterventionsService {
       throw new NotFoundException(`Demande d'intervention "${id}" introuvable.`);
     }
 
+    if (existing.targetUserId && existing.targetUserId !== user?.id) {
+      throw new ForbiddenException(
+        "Cette intervention est destinée à un autre membre de l'équipe Technique.",
+      );
+    }
+
     if (existing.status !== PrismaInterventionStatus.APPROVED) {
       throw new ConflictException(
         `Seule une intervention approuvée par la Direction peut être marquée comme réparée (statut actuel : ${existing.status}).`,
@@ -502,5 +580,34 @@ export class RoomInterventionsService {
     });
 
     return this.formatIntervention(updated);
+  }
+
+  /** Vérifie que la personne ciblée est bien un technicien en service aujourd'hui. */
+  private async resolveTargetTechnician(targetUserId?: string | null) {
+    if (!targetUserId) return null;
+    if (!UUID_REGEX.test(targetUserId)) {
+      throw new BadRequestException("L'identifiant du technicien est invalide.");
+    }
+    const serviceDate = getDakarServiceDateKey();
+    const user = await this.prisma.user.findFirst({
+      where: { id: targetUserId, deletedAt: null, isActive: true },
+      select: {
+        id: true,
+        role: true,
+        fullName: true,
+        email: true,
+        workDays: true,
+        starterProfile: true,
+        staffDayExceptions: { where: { serviceDate } },
+      },
+    });
+    if (!user) {
+      throw new BadRequestException('Le technicien choisi est introuvable.');
+    }
+    const state = computeStateFromUser(user);
+    if (resolveStaffTrade(user) !== 'TECHNIQUE' || !state.inService) {
+      throw new BadRequestException("Le technicien choisi n'est pas en service aujourd'hui.");
+    }
+    return user;
   }
 }

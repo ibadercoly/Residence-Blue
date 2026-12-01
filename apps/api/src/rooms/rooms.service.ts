@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
 import {
+  isHousekeepingAccount,
   isRoomStatusTransitionAllowed,
   normalizeTariffCategoryCode,
   RoomStatus as SharedRoomStatus,
@@ -75,8 +76,16 @@ export class RoomsService {
    * Retourne la liste complète des chambres avec leur catégorie et tarif,
    * triées par étage puis par numéro de chambre.
    */
-  async findAll(userRole?: string) {
-    const isMaintenance = String(userRole || '').toUpperCase() === 'MAINTENANCE';
+  async findAll(
+    userOrRole?: string | { id?: string; role?: string; starterProfile?: string },
+  ) {
+    const userObj = typeof userOrRole === 'object' && userOrRole !== null ? userOrRole : null;
+    const roleStr = userObj ? String(userObj.role || '') : String(userOrRole || '');
+    const userId = userObj?.id;
+    const isMaintenance = roleStr.toUpperCase() === 'MAINTENANCE';
+    const isHousekeeping = userObj
+      ? isHousekeepingAccount(userObj)
+      : roleStr.toUpperCase() === 'HOUSEKEEPING';
     const visibleStatuses = isMaintenance
       ? ['APPROVED']
       : ['PENDING_DIRECTOR', 'APPROVED'];
@@ -98,17 +107,33 @@ export class RoomsService {
           include: {
             reportedBy: { select: { id: true, fullName: true, email: true, role: true } },
             approvedBy: { select: { id: true, fullName: true, email: true, role: true } },
+            targetUser: { select: { id: true, fullName: true, email: true, role: true } },
           },
         },
       },
       orderBy: [{ floor: 'asc' }, { number: 'asc' }],
     });
 
-    return rooms.map((room: any) => {
+    const visibleRooms = rooms.filter((room: any) => {
+      if (
+        isHousekeeping &&
+        userId &&
+        String(room.status) === 'CLEANING' &&
+        room.assignedHousekeeperId &&
+        room.assignedHousekeeperId !== userId
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    return visibleRooms.map((room: any) => {
       const { interventionRequests, tariffCategory, ...roomData } = room;
-      const filteredRequests = (interventionRequests || []).filter((req: any) =>
-        isMaintenance ? req.status === 'APPROVED' : true,
-      );
+      const filteredRequests = (interventionRequests || []).filter((req: any) => {
+        if (!isMaintenance) return true;
+        if (req.status !== 'APPROVED') return false;
+        return !userId || !req.targetUserId || req.targetUserId === userId;
+      });
       const definedTariffs = (tariffCategory?.tariffs || [])
         .map((t: any) => t.pricePerNightFcfa)
         .filter((p: any): p is number => typeof p === 'number' && p > 0);
@@ -141,6 +166,8 @@ export class RoomsService {
           approvedByName: req.approvedBy?.fullName || req.approvedBy?.email || null,
           approvedAt: req.approvedAt instanceof Date ? req.approvedAt.toISOString() : req.approvedAt ?? null,
           rejectionReason: req.rejectionReason ?? null,
+          targetUserId: req.targetUserId ?? null,
+          targetUserName: req.targetUser?.fullName || req.targetUser?.email || null,
           createdAt: req.createdAt instanceof Date ? req.createdAt.toISOString() : req.createdAt,
           updatedAt: req.updatedAt instanceof Date ? req.updatedAt.toISOString() : req.updatedAt,
         })),
@@ -266,7 +293,10 @@ export class RoomsService {
   /**
    * Recherche une chambre par son identifiant unique.
    */
-  async findOne(id: string) {
+  async findOne(
+    id: string,
+    user?: { id?: string; role?: string; starterProfile?: string },
+  ) {
     if (!UUID_REGEX.test(id)) {
       throw new NotFoundException(`Chambre avec l’identifiant "${id}" introuvable.`);
     }
@@ -288,6 +318,39 @@ export class RoomsService {
 
     if (!room) {
       throw new NotFoundException(`Chambre avec l’identifiant "${id}" introuvable.`);
+    }
+
+    if (user?.id) {
+      const assignedHousekeeperId = (room as any).assignedHousekeeperId as string | null | undefined;
+      if (
+        isHousekeepingAccount(user) &&
+        String(room.status) === 'CLEANING' &&
+        assignedHousekeeperId &&
+        assignedHousekeeperId !== user.id
+      ) {
+        throw new ForbiddenException(
+          'Cette chambre est confiée à un autre membre du Ménage aujourd’hui.',
+        );
+      }
+
+      if (
+        String(user.role || '').toUpperCase() === 'MAINTENANCE' &&
+        String(room.status) === 'MAINTENANCE' &&
+        this.prisma.roomInterventionRequest?.findMany
+      ) {
+        const approved = await this.prisma.roomInterventionRequest.findMany({
+          where: { roomId: id, status: 'APPROVED' },
+          select: { targetUserId: true },
+        });
+        if (
+          approved.length > 0 &&
+          !approved.some((req) => !req.targetUserId || req.targetUserId === user.id)
+        ) {
+          throw new ForbiddenException(
+            "Cette panne est confiée à un autre membre de l'équipe Technique.",
+          );
+        }
+      }
     }
 
     return room;
@@ -770,6 +833,20 @@ export class RoomsService {
         throw new ForbiddenException(msg);
       }
       throw new BadRequestException(msg);
+    }
+
+    // Ciblage par personne : une chambre confiée à une autre personne du Ménage
+    // ne peut pas être changée par un autre compte.
+    const assignedHousekeeperId = (room as any).assignedHousekeeperId as string | null | undefined;
+    if (
+      String(userRole || '').toUpperCase() === 'HOUSEKEEPING' &&
+      assignedHousekeeperId &&
+      userId &&
+      assignedHousekeeperId !== userId
+    ) {
+      throw new ForbiddenException(
+        'Cette chambre est confiée à un autre membre du Ménage aujourd’hui.',
+      );
     }
 
     // Verrou métier strict : aucune chambre ne peut passer en MAINTENANCE
