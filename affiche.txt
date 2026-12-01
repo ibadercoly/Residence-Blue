@@ -1,0 +1,47 @@
+# Prompt de reprise : finalisation de `feature/rapports-explications`
+
+Mode autonome, aucune question (sauf demande explicite de validation avant fusion sur `master`).
+Branche active : `feature/rapports-explications`.
+N'affiche JAMAIS le contenu des `.env` ni des secrets.
+Tous les tests s'exécutent uniquement sur la base de test isolée (`residence_blue_e2e`), jamais sur la base de développement.
+
+## CONTEXTE ACTUEL (déjà fait — ne pas refaire)
+Les développements de `rapports-explications.md` sont terminés, commités et poussés sur `origin/feature/rapports-explications` :
+1. `f61ae2b` — `feat(rapports): textes simples partages et phrases calculees` (`packages/shared/src/rapports-explications.ts`, 35/35 tests unitaires partagés verts).
+2. `824679b` — `feat(rapports): explications simples, interrupteur et accessibilite sur l'ecran web` (écran `/rapports`, interrupteur `Explications : Oui / Non`, `aria-describedby`, captures avant/après, 5/5 tests unitaires web verts).
+3. `8e298c7` — `feat(rapports): explications simples dans le PDF, feuille Lisez-moi Excel et documentation` (PDF >= 10 pt, feuille Excel `Lisez-moi`, mise à jour `docs/rapports/DEFINITIONS.md` et `docs/rapports/A-VALIDER.md`, 3/3 tests export API verts).
+4. `bdacb25` — `docs(rapports): ajouter les cahiers des charges du guide et des explications simples`.
+
+Modifications locales non encore commitées dans le répertoire de travail (correctifs d'exécution E2E sur Windows / Node 24) :
+- `apps/web/e2e/e2e-db.helper.ts` : remplace `localhost` par `127.0.0.1` pour éviter la résolution IPv6 `::1` alors que PostgreSQL Docker écoute en IPv4.
+- `scripts/e2e-api-server.mjs` : force `127.0.0.1`, active `AUTH_DISABLE_LOGIN_LOCKOUT: 'true'` en E2E et redirige stdout/stderr de l'API enfant.
+- `apps/web/e2e/playwright.config.ts` : ajuste le timeout `webServer` (240000 ms API / 30000 ms web) et active `stdout`/`stderr: 'pipe'`.
+- Note : le fichier non suivi `equipe-du-jour.md` (et ce fichier `affiche.txt`) ne font pas partie de cette tâche ; ne pas les modifier ni les commiter.
+
+## RESTE DES TÂCHES À TERMINER
+
+### 1. Vérifier et commiter le correctif E2E sur `feature/rapports-explications`
+- Vérifie avec `git diff` que `apps/web/e2e/auth-e2e.helper.ts` est propre (aucun log de debug temporaire) et que seuls les 3 fichiers E2E ci-dessus sont modifiés.
+- Lance les tests E2E Playwright de Rapports après le nettoyage final :
+  `npm run test:e2e --workspace=@residence-blue/web -- e2e/rapports.spec.ts`
+- Crée un commit Conventional Commits dédié uniquement à ces 3 fichiers sur `feature/rapports-explications` (ex. `fix(e2e): forcer 127.0.0.1, desactiver le lockout de test et ajuster le timeout webServer`).
+
+### 2. Lancer toute la batterie de validation complète (Définition de « terminé » d'AGENTS.md)
+Vérifie que Docker (`residence_blue_db` au minimum) est démarré, puis exécute et confirme au vert :
+- `npm run lint`
+- `npm run build`
+- `npm run test` (tests unitaires `shared`, `api`, `web`)
+- `npm run test:integration` (API + PostgreSQL `residence_blue_e2e`)
+- `npm run test:security` (tests sécurité API + scripts bundle/photos)
+- `npm run test:e2e --workspace=@residence-blue/web -- e2e/rapports.spec.ts` (4/4 verts, 0 débordement à 360/768/1024/1440 px)
+
+### 3. Pousser la branche et vérifier Docker
+- Pousse la branche distante : `git push origin feature/rapports-explications`.
+- Si le build applicatif a changé, vérifie que `docker compose ps` est sain (ou reconstruis si nécessaire).
+
+### 4. Résumé final et attente de validation avant fusion
+- Ne fusionne RIEN dans `master` avant ma validation explicite.
+- Termine ta réponse par :
+  1. Le résumé en trois lignes demandé dans `rapports-explications.md` (une ligne par commit métier) + mention du correctif E2E.
+  2. La liste des textes corrigés parce qu'ils contredisaient le code (ex. date de facture `issuedAt`, distinction avant taxes / taxes comprises, libellés sans jargon) et les points ouverts dans `docs/rapports/A-VALIDER.md` pour décision de la direction et de la comptable.
+  3. L'état exact des checks exécutés (`lint`, `build`, `test`, `test:integration`, `test:security`, `test:e2e`) et les commandes Git prêtes pour la fusion dans `master` dès validation.
