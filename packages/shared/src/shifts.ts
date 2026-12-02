@@ -82,6 +82,9 @@ export interface WorkShiftDto {
   employeeId: string;
   date: string; // YYYY-MM-DD (date de début à Dakar)
   templateId?: string | null;
+  teamName?: string | null;
+  isReplacement?: boolean;
+  replacedShiftId?: string | null;
   heureDebut: string; // HH:MM
   heureFin: string; // HH:MM
   statut: WorkShiftStatus;

@@ -22,6 +22,7 @@ import { Observable, Subject, concat, defer, from, map } from 'rxjs';
 import { filter, switchMap } from 'rxjs/operators';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  getStaffClockNow,
   loadStaffDayState,
   resolveStaffTrade,
 } from '../daily-staff/staff-day.util';
@@ -313,6 +314,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     detail: string;
     link?: string;
     importantAlert?: boolean;
+    dedupKey?: string;
   }) {
     const created = await this.prisma.notificationMessage.create({
       data: {
@@ -322,7 +324,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         destinationType: 'STAFF',
         roomNumber: null,
         destinationLabel: params.detail,
-        guestName: null,
+        guestName: params.dedupKey || null,
         title: params.title,
         link: params.link || '/tableau-de-bord',
         importantAlert: Boolean(params.importantAlert),
@@ -636,7 +638,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private async resolveStaffState(user: any) {
     const trade = resolveStaffTrade(user);
     if (!trade || !user?.id) return null;
-    return loadStaffDayState(this.prisma, user.id);
+    return loadStaffDayState(this.prisma, user.id, getStaffClockNow());
   }
 
   async listForUser(user: any): Promise<NotificationsListResponse> {

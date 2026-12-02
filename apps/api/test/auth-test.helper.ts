@@ -1,9 +1,9 @@
 import * as crypto from 'crypto';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, WorkShiftStatus } from '@prisma/client';
+import { getDakarDateKey } from '@residence-blue/shared';
 import { signJwt, ACCESS_TOKEN_TTL_SECONDS } from '../src/auth/jwt.util';
 import { hashPassword } from '../src/auth/password-hash.util';
 
-const STAFF_WORK_DAYS_FOR_TESTS = [1, 2, 3, 4, 5, 6, 7];
 const STAFF_TRADE_ROLES = ['CUISINIER', 'CUISINE', 'HOUSEKEEPING', 'MAINTENANCE'];
 
 /**
@@ -50,7 +50,6 @@ export async function issueDbTestToken(
         role: role as any,
         isActive: true,
         passwordHash: pwdHash,
-        workDays: STAFF_TRADE_ROLES.includes(role) ? STAFF_WORK_DAYS_FOR_TESTS : [],
       },
     });
   } else {
@@ -64,10 +63,27 @@ export async function issueDbTestToken(
         screenAccess: null as any,
         specialPermissions: null as any,
         starterProfile: null,
-        workDays: STAFF_TRADE_ROLES.includes(role) ? STAFF_WORK_DAYS_FOR_TESTS : [],
       },
     });
-    await prisma.dailyStaffException.deleteMany({ where: { userId: user.id } });
+  }
+
+  if (STAFF_TRADE_ROLES.includes(role)) {
+    const todayKey = getDakarDateKey();
+    const todayDate = new Date(`${todayKey}T00:00:00.000Z`);
+    await prisma.workShift.deleteMany({
+      where: { employeeId: user.id, date: todayDate },
+    });
+    await prisma.workShift.create({
+      data: {
+        employeeId: user.id,
+        date: todayDate,
+        heureDebut: '00:00',
+        heureFin: '00:00',
+        statut: WorkShiftStatus.PLANIFIE,
+        teamName: 'Journée',
+        notes: 'Service de test intégration',
+      },
+    });
   }
 
   const familyId = crypto.randomUUID();

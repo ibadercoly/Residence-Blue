@@ -18,9 +18,8 @@ import { NotificationOrderContext, NotificationsService } from '../notifications
 import { DailyStaffService } from '../daily-staff/daily-staff.service';
 import { StaffEventsService } from '../daily-staff/staff-events.service';
 import {
-  computeStateFromUser,
-  getDakarServiceDateKey,
-  resolveStaffTrade,
+  getStaffClockNow,
+  loadStaffDayState,
 } from '../daily-staff/staff-day.util';
 import {
   CancelRestaurantOrderDto,
@@ -225,27 +224,14 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async assertTargetCookInService(targetUserId: string): Promise<string> {
-    const serviceDate = getDakarServiceDateKey();
-    const user = await this.prisma.user.findFirst({
-      where: { id: targetUserId, deletedAt: null, isActive: true },
-      select: {
-        id: true,
-        role: true,
-        fullName: true,
-        email: true,
-        workDays: true,
-        starterProfile: true,
-        staffDayExceptions: { where: { serviceDate } },
-      },
-    });
-    if (!user) {
+    const state = await loadStaffDayState(this.prisma, targetUserId, getStaffClockNow());
+    if (!state) {
       throw new BadRequestException('Le cuisinier choisi est introuvable.');
     }
-    const state = computeStateFromUser(user);
-    if (resolveStaffTrade(user) !== 'CUISINE' || !state.inService) {
-      throw new BadRequestException("Le cuisinier choisi n'est pas en service aujourd'hui.");
+    if (state.trade !== 'CUISINE' || !state.inServiceForNew) {
+      throw new BadRequestException("Le cuisinier choisi n'est pas en service actuellement.");
     }
-    return user.id;
+    return targetUserId;
   }
 
   private assertNoCardPan(value?: string | null): void {    if (!value) return;
@@ -835,9 +821,21 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       : {};
 
     // Ciblage par personne : un cuisinier ne voit que les commandes partagées
-    // ou celles qui lui sont destinées.
+    // ou celles qui lui sont destinées. Après l'heure de fin de service
+    // (finishingAssignedTasks), il ne voit que ses commandes déjà commencées.
     if (hideAmounts && actorUserId) {
-      where.AND = [{ OR: [{ targetUserId: null }, { targetUserId: actorUserId }] }];
+      const staffState = await loadStaffDayState(
+        this.prisma,
+        actorUserId,
+        getStaffClockNow(),
+      ).catch(() => null);
+      if (staffState && !staffState.inServiceForNew && staffState.finishingAssignedTasks) {
+        where.AND = [
+          { OR: [{ targetUserId: actorUserId }, { priseEnChargeById: actorUserId }] },
+        ];
+      } else {
+        where.AND = [{ OR: [{ targetUserId: null }, { targetUserId: actorUserId }] }];
+      }
     }
 
     const orders = await this.prisma.restaurantOrder.findMany({

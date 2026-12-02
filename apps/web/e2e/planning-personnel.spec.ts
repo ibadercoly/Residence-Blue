@@ -41,10 +41,10 @@ test.describe('Planning du personnel (E2E complet, isolation employé et respons
   test.beforeAll(async ({ request }) => {
     fs.mkdirSync(CAPTURES_DIR, { recursive: true });
     dirUser = createE2eUser('DIRECTION');
-    const uCookA = createE2eUser('CUISINIER');
-    const uCookB = createE2eUser('CUISINIER');
-    const uHkA = createE2eUser('HOUSEKEEPING');
-    const uTechA = createE2eUser('MAINTENANCE');
+    const uCookA = createE2eUser('CUISINIER', { skipDefaultShift: true });
+    const uCookB = createE2eUser('CUISINIER', { skipDefaultShift: true });
+    const uHkA = createE2eUser('HOUSEKEEPING', { skipDefaultShift: true });
+    const uTechA = createE2eUser('MAINTENANCE', { skipDefaultShift: true });
     createdEmails.push(dirUser.email, uCookA.email, uCookB.email, uHkA.email, uTechA.email);
 
     const dirHeaders = await getApiAuthHeaders(request, dirUser.email, dirUser.password);

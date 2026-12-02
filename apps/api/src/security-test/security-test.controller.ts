@@ -1,9 +1,18 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
-import { IsInt, IsNotEmpty, IsString, Min } from 'class-validator';
+import { Body, Controller, Get, Optional, Post } from '@nestjs/common';
+import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import { Public, Roles } from '../common/decorators/roles.decorator';
-import { UserRole } from '@residence-blue/shared';
+import { Role, UserRole } from '@residence-blue/shared';
 import { CryptoService } from '../common/security/crypto.service';
 import { RequireModule } from '../common/decorators/module.decorator';
+import { AlwaysAvailable } from '../common/decorators/always-available.decorator';
+import { StaffEventsService } from '../daily-staff/staff-events.service';
+import { getStaffClockNow, setTestStaffClockNow } from '../daily-staff/staff-day.util';
+
+export class StaffClockTestDto {
+  @IsOptional()
+  @IsString()
+  fixedIso?: string | null;
+}
 
 export class CreatePaymentTestDto {
   @IsNotEmpty()
@@ -21,7 +30,23 @@ export class CreatePaymentTestDto {
 
 @Controller('security-test')
 export class SecurityTestController {
-  constructor(private readonly cryptoService: CryptoService) {}
+  constructor(
+    private readonly cryptoService: CryptoService,
+    @Optional() private readonly staffEvents?: StaffEventsService,
+  ) {}
+
+  // Horloge simulée strictement en environnement NODE_ENV=test pour les scénarios E2E
+  @AlwaysAvailable()
+  @Roles(Role.DIRECTION, UserRole.ADMIN)
+  @Post('staff-clock')
+  setStaffClock(@Body() dto: StaffClockTestDto) {
+    const fixedIso = setTestStaffClockNow(dto.fixedIso ?? null);
+    this.staffEvents?.emitOverviewChanged('test_clock');
+    return {
+      fixedIso,
+      nowIso: getStaffClockNow().toISOString(),
+    };
+  }
 
   // Route SANS décorateur : doit être bloquée par défaut (403 Forbidden)
   @Get('undecorated-route')

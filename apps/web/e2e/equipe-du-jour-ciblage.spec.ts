@@ -1,7 +1,7 @@
 import { expect, Page, test } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { NOT_PLANNED_TODAY_MESSAGE, getDakarServiceDateKey, getIsoWeekdayFromServiceDateKey } from '@residence-blue/shared';
+import { NOT_PLANNED_TODAY_MESSAGE, getDakarServiceDateKey } from '@residence-blue/shared';
 import { deleteE2eUsers, getApiAuthHeaders, loginViaUi } from './auth-e2e.helper';
 import { execE2eNodeScript } from './e2e-db.helper';
 
@@ -11,10 +11,11 @@ const capturesDir = path.resolve(__dirname, '../../../docs/design/captures/equip
 function createStaffUser(params: {
   role: 'DIRECTION' | 'RECEPTION' | 'RESTAURANT' | 'CUISINE' | 'CUISINIER' | 'HOUSEKEEPING' | 'MAINTENANCE';
   fullName: string;
-  workDays: number[];
+  scheduledToday: boolean;
 }): { id: string; email: string; password: string } {
   const email = `e2e.staff.${params.role.toLowerCase()}.${Date.now()}.${Math.floor(Math.random() * 10000)}@residenceblue.sn`;
   const password = 'E2eStrongPass2026!';
+  const todayKey = getDakarServiceDateKey(new Date());
   const id = execE2eNodeScript(`
     const argon2 = require('argon2');
     const { PrismaClient } = require('@prisma/client');
@@ -35,10 +36,21 @@ function createStaffUser(params: {
           isActive: true,
           passwordHash: hash,
           totpEnabled: false,
-          workDays: ${JSON.stringify(params.workDays)},
         },
         select: { id: true },
       });
+      if (${JSON.stringify(params.scheduledToday)}) {
+        await p.workShift.create({
+          data: {
+            employeeId: u.id,
+            date: new Date(${JSON.stringify(todayKey)} + 'T00:00:00.000Z'),
+            heureDebut: '00:00',
+            heureFin: '00:00',
+            statut: 'PLANIFIE',
+            teamName: 'Journée',
+          },
+        });
+      }
       console.log(u.id);
       await p.$disconnect();
     })();
@@ -47,46 +59,47 @@ function createStaffUser(params: {
   return { id, email, password };
 }
 
-function getWorkDaysSnapshotAndClearAllServiceTrades(): string {
+function getTodayShiftsSnapshotAndClear(dateKey: string): string {
   return execE2eNodeScript(`
     const { PrismaClient } = require('@prisma/client');
     const p = new PrismaClient();
     (async () => {
-      const users = await p.user.findMany({
-        where: {
-          role: { in: ['CUISINIER', 'CUISINE', 'MAINTENANCE', 'HOUSEKEEPING'] },
-          isActive: true,
-          deletedAt: null,
-        },
-        select: { id: true, workDays: true },
+      const targetDate = new Date(${JSON.stringify(dateKey)} + 'T00:00:00.000Z');
+      const existing = await p.workShift.findMany({
+        where: { date: targetDate },
       });
-      const prev = users.map((u) => ({ id: u.id, workDays: u.workDays }));
-      await p.user.updateMany({
-        where: { id: { in: users.map((u) => u.id) } },
-        data: { workDays: [] },
-      });
-      if (users.length > 0) {
-        await p.dailyStaffException.deleteMany({
-          where: { userId: { in: users.map((u) => u.id) } },
-        });
+      if (existing.length > 0) {
+        await p.workShift.deleteMany({ where: { date: targetDate } });
       }
-      console.log(JSON.stringify(prev));
+      console.log(JSON.stringify(existing));
       await p.$disconnect();
     })();
   `);
 }
 
-function restoreWorkDaysSnapshot(snapshotJson: string): void {
+function restoreTodayShiftsSnapshot(snapshotJson: string): void {
   if (!snapshotJson) return;
   execE2eNodeScript(`
     const { PrismaClient } = require('@prisma/client');
     const p = new PrismaClient();
     (async () => {
-      const prev = ${snapshotJson};
-      for (const item of prev) {
-        await p.user.update({
-          where: { id: item.id },
-          data: { workDays: item.workDays },
+      const list = ${snapshotJson};
+      if (list.length > 0) {
+        await p.workShift.createMany({
+          data: list.map((s) => ({
+            id: s.id,
+            employeeId: s.employeeId,
+            date: new Date(s.date),
+            templateId: s.templateId,
+            heureDebut: s.heureDebut,
+            heureFin: s.heureFin,
+            statut: s.statut,
+            teamName: s.teamName,
+            isReplacement: s.isReplacement,
+            replacedShiftId: s.replacedShiftId,
+            notes: s.notes,
+          })),
+          skipDuplicates: true,
         }).catch(() => {});
       }
       await p.$disconnect();
@@ -152,7 +165,7 @@ function cleanupCiblageArtifacts(userEmails: string[], roomIdsToRestore: Array<{
       const names = users.map((u) => u.fullName);
 
       if (ids.length > 0) {
-        await p.dailyStaffException.deleteMany({ where: { userId: { in: ids } } });
+        await p.workShift.deleteMany({ where: { employeeId: { in: ids } } });
       }
 
       const orders = await p.restaurantOrder.findMany({
@@ -229,21 +242,20 @@ async function assertNoHorizontalOverflow(page: Page, widths = [360, 768, 1024, 
 
 test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de journée', () => {
   const serviceDate = getDakarServiceDateKey(new Date());
-  const dakarDay = getIsoWeekdayFromServiceDateKey(serviceDate);
   let savedSnapshot = '[]';
   let savedOrdersSnapshot = '[]';
   const roomsToRestore: Array<{ id: string; status: string; assignedHousekeeperId: string | null }> = [];
 
   test.beforeAll(() => {
     fs.mkdirSync(capturesDir, { recursive: true });
-    savedSnapshot = getWorkDaysSnapshotAndClearAllServiceTrades();
+    savedSnapshot = getTodayShiftsSnapshotAndClear(serviceDate);
     savedOrdersSnapshot = snapshotAndParkPreExistingKitchenOrders();
   });
 
   test.afterAll(() => {
     cleanupCiblageArtifacts(createdEmails, roomsToRestore);
     deleteE2eUsers(createdEmails);
-    restoreWorkDaysSnapshot(savedSnapshot);
+    restoreTodayShiftsSnapshot(savedSnapshot);
     restorePreExistingKitchenOrders(savedOrdersSnapshot);
   });
 
@@ -255,17 +267,17 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
     const assistant = createStaffUser({
       role: 'RESTAURANT',
       fullName: 'Astou Serveuse E2E',
-      workDays: [],
+      scheduledToday: false,
     });
     const cookA = createStaffUser({
       role: 'CUISINE',
       fullName: 'Moussa Cuisine E2E',
-      workDays: [dakarDay],
+      scheduledToday: true,
     });
     const cookB = createStaffUser({
       role: 'CUISINE',
       fullName: 'Awa Repos E2E',
-      workDays: [],
+      scheduledToday: false,
     });
 
     const ctxAssist = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -345,20 +357,23 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
     request,
   }) => {
     test.setTimeout(150000);
+    // Nettoyage des artefacts créés par le test 1 avant de créer ceux du test 2
+    cleanupCiblageArtifacts(createdEmails, []);
+
     const assistant = createStaffUser({
       role: 'RESTAURANT',
       fullName: 'Ousmane POS E2E',
-      workDays: [],
+      scheduledToday: false,
     });
     const cookA = createStaffUser({
       role: 'CUISINE',
       fullName: 'Moussa Deux E2E',
-      workDays: [dakarDay],
+      scheduledToday: true,
     });
     const cookB = createStaffUser({
       role: 'CUISINE',
       fullName: 'Binta Deux E2E',
-      workDays: [dakarDay],
+      scheduledToday: true,
     });
 
     const ctxAssist = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -369,9 +384,6 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
       const pageAssist = await ctxAssist.newPage();
       const pageA = await ctxA.newPage();
       const pageB = await ctxB.newPage();
-
-      // Nettoyage des commandes créées par le test 1 pour isoler le test 2
-      cleanupCiblageArtifacts(createdEmails, []);
 
       await loginAnyRoleViaUi(pageA, cookA.email, cookA.password);
       await loginAnyRoleViaUi(pageB, cookB.email, cookB.password);
@@ -452,17 +464,16 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
     browser,
   }) => {
     test.setTimeout(150000);
-    // Remettre tous les cuisiniers existants hors service
+    // Remettre tous les cuisiniers existants hors service pour aujourd'hui
     execE2eNodeScript(`
       const { PrismaClient } = require('@prisma/client');
       const p = new PrismaClient();
       (async () => {
-        await p.user.updateMany({
-          where: { role: { in: ['CUISINIER', 'CUISINE'] } },
-          data: { workDays: [] },
-        });
-        await p.dailyStaffException.deleteMany({
-          where: { serviceDate: ${JSON.stringify(serviceDate)} },
+        await p.workShift.deleteMany({
+          where: {
+            date: new Date(${JSON.stringify(serviceDate)} + 'T00:00:00.000Z'),
+            employee: { role: { in: ['CUISINIER', 'CUISINE'] } },
+          },
         });
         await p.$disconnect();
       })();
@@ -471,17 +482,17 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
     const assistant = createStaffUser({
       role: 'RESTAURANT',
       fullName: 'Fatima Salle E2E',
-      workDays: [],
+      scheduledToday: false,
     });
     const rec = createStaffUser({
       role: 'RECEPTION',
       fullName: 'Diatou Réception E2E',
-      workDays: [],
+      scheduledToday: false,
     });
     const cookRep = createStaffUser({
       role: 'CUISINE',
       fullName: 'Samba Remplaçant E2E',
-      workDays: [],
+      scheduledToday: false,
     });
 
     const ctxAssist = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -517,9 +528,10 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
         "Personne n'est en service en cuisine",
         { timeout: 15000 },
       );
-      await pageRec.getByTestId('select-replacement-CUISINE').selectOption(cookRep.id);
-      await pageRec.getByTestId('btn-add-replacement-CUISINE').click();
-      await expect(pageRec.getByTestId(`equipe-membre-${cookRep.id}`)).toContainText("Remplaçant aujourd'hui", {
+      await pageRec.getByTestId('btn-alert-add-replacement-CUISINE').click();
+      await pageRec.getByTestId('select-modal-replacement').selectOption(cookRep.id);
+      await pageRec.getByTestId('btn-submit-replacement').click();
+      await expect(pageRec.getByTestId('equipe-groupe-CUISINE')).toContainText('Remplaçant', {
         timeout: 10000,
       });
 
@@ -531,8 +543,8 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
       });
       await expect(pageCook.getByTestId('cuisine-sse-status')).toContainText('En direct', { timeout: 10000 });
 
-      // Réception clique "Absent aujourd’hui" -> Samba est coupé en direct (< 6s via SSE revoked -> getMyStatus -> off-duty)
-      await pageRec.getByTestId(`btn-staff-absent-${cookRep.id}`).click();
+      // Réception clique "Absent aujourd’hui" sur le service de Samba -> Samba est coupé en direct
+      await pageRec.locator('[data-testid^="btn-shift-absent-"]').first().click();
       await expect(pageCook.getByTestId('staff-off-duty-screen')).toBeVisible({ timeout: 15000 });
       await expect(pageCook.getByTestId('staff-off-duty-screen')).toContainText(NOT_PLANNED_TODAY_MESSAGE);
     } finally {
@@ -584,12 +596,12 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
       })();
     `);
 
-    const dir = createStaffUser({ role: 'DIRECTION', fullName: 'Fatou Directrice E2E', workDays: [] });
-    const rec = createStaffUser({ role: 'RECEPTION', fullName: 'Aminata Réception E2E', workDays: [] });
-    const techA = createStaffUser({ role: 'MAINTENANCE', fullName: 'Ibou Tech A E2E', workDays: [dakarDay] });
-    const techB = createStaffUser({ role: 'MAINTENANCE', fullName: 'Modou Tech B E2E', workDays: [dakarDay] });
-    const hkA = createStaffUser({ role: 'HOUSEKEEPING', fullName: 'Rama Ménage A E2E', workDays: [dakarDay] });
-    const hkB = createStaffUser({ role: 'HOUSEKEEPING', fullName: 'Salimata Ménage B E2E', workDays: [dakarDay] });
+    const dir = createStaffUser({ role: 'DIRECTION', fullName: 'Fatou Directrice E2E', scheduledToday: false });
+    const rec = createStaffUser({ role: 'RECEPTION', fullName: 'Aminata Réception E2E', scheduledToday: false });
+    const techA = createStaffUser({ role: 'MAINTENANCE', fullName: 'Ibou Tech A E2E', scheduledToday: true });
+    const techB = createStaffUser({ role: 'MAINTENANCE', fullName: 'Modou Tech B E2E', scheduledToday: true });
+    const hkA = createStaffUser({ role: 'HOUSEKEEPING', fullName: 'Rama Ménage A E2E', scheduledToday: true });
+    const hkB = createStaffUser({ role: 'HOUSEKEEPING', fullName: 'Salimata Ménage B E2E', scheduledToday: true });
 
     const ctxDir = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const ctxTechA = await browser.newContext({ viewport: { width: 1280, height: 800 } });

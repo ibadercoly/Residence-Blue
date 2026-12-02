@@ -1,16 +1,11 @@
 import { Transform } from 'class-transformer';
 import {
-  ArrayUnique,
-  IsArray,
   IsEmail,
-  IsInt,
   IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
-  Min,
   MinLength,
 } from 'class-validator';
 
@@ -36,15 +31,6 @@ export class CreateManagedAccountDto {
 
   @IsObject({ message: 'Les droits particuliers sont invalides.' })
   specialPermissions!: Record<string, unknown>;
-
-  /** Jours de travail du compte (1 = lundi … 7 = dimanche), aucun par défaut. */
-  @IsOptional()
-  @IsArray({ message: 'Les jours de travail sont invalides.' })
-  @ArrayUnique()
-  @IsInt({ each: true, message: 'Chaque jour de travail doit être un nombre.' })
-  @Min(1, { each: true })
-  @Max(7, { each: true })
-  workDays?: number[];
 }
 
 export class UpdateManagedAccountDto {
@@ -74,15 +60,6 @@ export class UpdateManagedAccountDto {
   @IsOptional()
   @IsObject({ message: 'Les droits particuliers sont invalides.' })
   specialPermissions?: Record<string, unknown>;
-
-  /** Jours de travail du compte (1 = lundi … 7 = dimanche). */
-  @IsOptional()
-  @IsArray({ message: 'Les jours de travail sont invalides.' })
-  @ArrayUnique()
-  @IsInt({ each: true, message: 'Chaque jour de travail doit être un nombre.' })
-  @Min(1, { each: true })
-  @Max(7, { each: true })
-  workDays?: number[];
 }
 
 export class DeleteManagedAccountDto {

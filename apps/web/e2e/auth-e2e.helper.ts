@@ -42,9 +42,11 @@ export async function loginViaUi(
  */
 export function createE2eUser(
   role: 'DIRECTION' | 'COMPTABLE' | 'RECEPTION' | 'RESTAURANT' | 'SERVEUR' | 'CUISINE' | 'CUISINIER' | 'HOUSEKEEPING' | 'MAINTENANCE' = 'DIRECTION',
+  options?: { skipDefaultShift?: boolean },
 ): { email: string; password: string } {
   const email = `e2e.${role.toLowerCase()}.${Date.now()}.${Math.floor(Math.random() * 10000)}@residenceblue.sn`;
   const password = 'E2eStrongPass2026!';
+  const isStaff = ['CUISINE', 'CUISINIER', 'HOUSEKEEPING', 'MAINTENANCE'].includes(role);
   const script = `
     const argon2 = require('argon2');
     const { PrismaClient } = require('@prisma/client');
@@ -56,7 +58,7 @@ export function createE2eUser(
         timeCost: 2,
         parallelism: 1,
       });
-      await p.user.create({
+      const created = await p.user.create({
         data: {
           email: ${JSON.stringify(email)},
           fullName: 'E2E Testeur',
@@ -65,13 +67,22 @@ export function createE2eUser(
           isActive: true,
           passwordHash: hash,
           totpEnabled: false,
-          workDays: ${JSON.stringify(
-            ['CUISINE', 'CUISINIER', 'HOUSEKEEPING', 'MAINTENANCE'].includes(role)
-              ? [1, 2, 3, 4, 5, 6, 7]
-              : [],
-          )},
         },
+        select: { id: true },
       });
+      if (${JSON.stringify(isStaff && !options?.skipDefaultShift)}) {
+        const todayKey = new Date().toISOString().slice(0, 10);
+        await p.workShift.create({
+          data: {
+            employeeId: created.id,
+            date: new Date(todayKey + 'T00:00:00.000Z'),
+            heureDebut: '00:00',
+            heureFin: '00:00',
+            statut: 'PLANIFIE',
+            teamName: 'Journée',
+          },
+        });
+      }
       await p.$disconnect();
     })();
   `;

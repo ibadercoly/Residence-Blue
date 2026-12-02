@@ -70,7 +70,7 @@ test.describe('Commit 1 : Verrouillage du profil Ménage, navigation et masquage
           timeCost: 2,
           parallelism: 1,
         });
-        await p.user.create({
+        const created = await p.user.create({
           data: {
             email: ${JSON.stringify(recentEmail)},
             fullName: 'Fatou Ménage',
@@ -79,7 +79,6 @@ test.describe('Commit 1 : Verrouillage du profil Ménage, navigation et masquage
             starterProfile: 'MENAGE',
             isActive: true,
             mustChangePassword: false,
-            workDays: [1, 2, 3, 4, 5, 6, 7],
             passwordHash: hash,
             totpEnabled: false,
             screenAccess: {
@@ -98,6 +97,18 @@ test.describe('Commit 1 : Verrouillage du profil Ménage, navigation et masquage
               changer_etat_chambre: true,
               annuler_commande_ou_reservation: false,
             },
+          },
+          select: { id: true },
+        });
+        const todayKey = new Date().toISOString().slice(0, 10);
+        await p.workShift.create({
+          data: {
+            employeeId: created.id,
+            date: new Date(todayKey + 'T00:00:00.000Z'),
+            heureDebut: '00:00',
+            heureFin: '00:00',
+            statut: 'PLANIFIE',
+            teamName: 'Journée',
           },
         });
         await p.$disconnect();

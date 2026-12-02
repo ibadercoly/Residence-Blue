@@ -89,6 +89,18 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
           <h1 class="text-2xl sm:text-3xl font-bold text-on-surface leading-snug">
             {{ offDutyMessage() }}
           </h1>
+          @if (canDeclareUnavailable()) {
+            <button
+              type="button"
+              (click)="declareUnavailableToday()"
+              [disabled]="dailyStaff?.saving()"
+              data-testid="btn-declare-unavailable"
+              class="min-h-[48px] px-6 rounded-xl border-2 border-rose-700 bg-rose-50 hover:bg-rose-100 text-rose-900 text-base font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">event_busy</span>
+              <span>Je ne viendrai pas</span>
+            </button>
+          }
           @if (isKitchenOnly()) {
             <button
               type="button"
@@ -890,6 +902,10 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
     const st = this.dailyStaff?.myStatus();
     return Boolean(st && st.trade && st.inService);
   });
+  readonly canDeclareUnavailable = computed(() => {
+    const st = this.dailyStaff?.myStatus();
+    return Boolean(st && st.trade && !st.inService && st.hasCancelableShiftToday);
+  });
   readonly endDayActiveCount = computed(() => {
     const serverCount = this.dailyStaff?.myStatus()?.activeTaskCount;
     if (typeof serverCount === 'number') return serverCount;
@@ -1077,6 +1093,16 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
       );
     } finally {
       this.endingDay.set(false);
+    }
+  }
+
+  async declareUnavailableToday(): Promise<void> {
+    if (!this.dailyStaff) return;
+    try {
+      await this.dailyStaff.declareUnavailable();
+      this.stopRealtimeKitchen();
+    } catch {
+      // Erreur exposée par DailyStaffService
     }
   }
 

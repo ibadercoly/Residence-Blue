@@ -1,5 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import { resolveDefaultAccessForRole } from '@residence-blue/shared';
+import { getDakarDateKey, resolveDefaultAccessForRole } from '@residence-blue/shared';
 import request from 'supertest';
 
 export interface ManagedAccountForTestOptions {
@@ -39,11 +39,23 @@ export async function createManagedAccountForTest(
       starterProfile: defaults.starterProfile,
       screenAccess: defaults.screenAccess,
       specialPermissions: defaults.specialPermissions,
-      ...(isStaffTrade ? { workDays: [1, 2, 3, 4, 5, 6, 7] } : {}),
     })
     .expect(201);
 
   const id = created.body.account.id as string;
+  if (isStaffTrade) {
+    await request(app.getHttpServer())
+      .post('/api/shifts')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({
+        employeeId: id,
+        date: getDakarDateKey(),
+        heureDebut: '00:00',
+        heureFin: '00:00',
+        notes: 'Service de test intégration',
+      })
+      .expect(201);
+  }
   const provisionalPassword = created.body.provisionalPassword as string;
   const login = await request(app.getHttpServer())
     .post('/api/auth/login')

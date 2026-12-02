@@ -18,8 +18,8 @@ import { CreateRoomInterventionDto } from './dto/create-room-intervention.dto';
 import { RejectRoomInterventionDto } from './dto/reject-room-intervention.dto';
 import { ApproveRoomInterventionDto } from './dto/approve-room-intervention.dto';
 import {
-  computeStateFromUser,
-  getDakarServiceDateKey,
+  getStaffClockNow,
+  loadStaffDayState,
   resolveStaffTrade,
 } from '../daily-staff/staff-day.util';
 
@@ -582,13 +582,12 @@ export class RoomInterventionsService {
     return this.formatIntervention(updated);
   }
 
-  /** Vérifie que la personne ciblée est bien un technicien en service aujourd'hui. */
+  /** Vérifie que la personne ciblée est bien un technicien en service actuellement. */
   private async resolveTargetTechnician(targetUserId?: string | null) {
     if (!targetUserId) return null;
     if (!UUID_REGEX.test(targetUserId)) {
       throw new BadRequestException("L'identifiant du technicien est invalide.");
     }
-    const serviceDate = getDakarServiceDateKey();
     const user = await this.prisma.user.findFirst({
       where: { id: targetUserId, deletedAt: null, isActive: true },
       select: {
@@ -596,17 +595,15 @@ export class RoomInterventionsService {
         role: true,
         fullName: true,
         email: true,
-        workDays: true,
         starterProfile: true,
-        staffDayExceptions: { where: { serviceDate } },
       },
     });
     if (!user) {
       throw new BadRequestException('Le technicien choisi est introuvable.');
     }
-    const state = computeStateFromUser(user);
-    if (resolveStaffTrade(user) !== 'TECHNIQUE' || !state.inService) {
-      throw new BadRequestException("Le technicien choisi n'est pas en service aujourd'hui.");
+    const state = await loadStaffDayState(this.prisma, user.id, getStaffClockNow());
+    if (!state || resolveStaffTrade(user) !== 'TECHNIQUE' || !state.inServiceForNew) {
+      throw new BadRequestException("Le technicien choisi n'est pas en service actuellement.");
     }
     return user;
   }
