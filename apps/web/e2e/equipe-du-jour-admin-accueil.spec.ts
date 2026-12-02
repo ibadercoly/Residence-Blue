@@ -18,50 +18,56 @@ function cleanupDailyStaffArtifacts(userEmails: string[]): void {
       });
       const ids = users.map((u) => u.id);
       if (ids.length > 0) {
-        await p.dailyStaffException.deleteMany({ where: { userId: { in: ids } } });
+        await p.workShift.deleteMany({ where: { employeeId: { in: ids } } });
       }
-      await p.notificationMessage.deleteMany({ where: { category: 'STAFF' } });
+      await p.notificationMessage.deleteMany({ where: { category: { in: ['STAFF', 'SHIFT_PLANNING'] } } });
       await p.$disconnect();
     })();
   `);
 }
 
-function getTestCooksWorkDaysSnapshot(): string {
+function getTodayShiftsSnapshotAndClear(): string {
   return execE2eNodeScript(`
     const { PrismaClient } = require('@prisma/client');
     const p = new PrismaClient();
     (async () => {
-      const cooks = await p.user.findMany({
-        where: { role: { in: ['CUISINIER', 'CUISINE'] }, isActive: true, deletedAt: null },
-        select: { id: true, workDays: true },
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const todayDate = new Date(todayKey + 'T00:00:00.000Z');
+      const existing = await p.workShift.findMany({
+        where: { date: todayDate },
       });
-      const prev = cooks.map((c) => ({ id: c.id, workDays: c.workDays }));
-      await p.user.updateMany({
-        where: { id: { in: cooks.map((c) => c.id) } },
-        data: { workDays: [] },
-      });
-      if (cooks.length > 0) {
-        await p.dailyStaffException.deleteMany({
-          where: { userId: { in: cooks.map((c) => c.id) } },
-        });
+      if (existing.length > 0) {
+        await p.workShift.deleteMany({ where: { date: todayDate } });
       }
-      console.log(JSON.stringify(prev));
+      console.log(JSON.stringify(existing));
       await p.$disconnect();
     })();
   `);
 }
 
-function restoreTestCooksWorkDays(snapshotJson: string): void {
+function restoreTodayShiftsSnapshot(snapshotJson: string): void {
   if (!snapshotJson) return;
   execE2eNodeScript(`
     const { PrismaClient } = require('@prisma/client');
     const p = new PrismaClient();
     (async () => {
-      const prev = ${snapshotJson};
-      for (const item of prev) {
-        await p.user.update({
-          where: { id: item.id },
-          data: { workDays: item.workDays },
+      const list = ${snapshotJson};
+      if (list.length > 0) {
+        await p.workShift.createMany({
+          data: list.map((s) => ({
+            id: s.id,
+            employeeId: s.employeeId,
+            date: new Date(s.date),
+            templateId: s.templateId,
+            heureDebut: s.heureDebut,
+            heureFin: s.heureFin,
+            statut: s.statut,
+            teamName: s.teamName,
+            isReplacement: s.isReplacement,
+            replacedShiftId: s.replacedShiftId,
+            notes: s.notes,
+          })),
+          skipDuplicates: true,
         }).catch(() => {});
       }
       await p.$disconnect();
@@ -69,21 +75,21 @@ function restoreTestCooksWorkDays(snapshotJson: string): void {
   `);
 }
 
-test.describe('Équipe du jour — Administration (7 jours) & Carte Accueil (E2E)', () => {
-  let savedCooksSnapshot = '[]';
+test.describe('Équipe du jour — Administration & Carte Accueil (E2E)', () => {
+  let savedShiftsSnapshot = '[]';
 
   test.beforeAll(() => {
     fs.mkdirSync(capturesDir, { recursive: true });
-    savedCooksSnapshot = getTestCooksWorkDaysSnapshot();
+    savedShiftsSnapshot = getTodayShiftsSnapshotAndClear();
   });
 
   test.afterAll(() => {
     cleanupDailyStaffArtifacts(createdEmails);
     deleteE2eUsers(createdEmails);
-    restoreTestCooksWorkDays(savedCooksSnapshot);
+    restoreTodayShiftsSnapshot(savedShiftsSnapshot);
   });
 
-  test('Direction gère les 7 jours de travail (aucun coché par défaut) et Réception est refusée (403)', async ({
+  test('Administration : section Jours de travail supprimée, aide + lien vers Planning de l’équipe, et routes obsolètes rejetées', async ({
     page,
     request,
   }) => {
@@ -98,44 +104,27 @@ test.describe('Équipe du jour — Administration (7 jours) & Carte Accueil (E2E
     await page.goto('/administration/comptes/nouveau');
     await expect(page.getByTestId('profile-card-CUISINIER')).toBeVisible({ timeout: 15000 });
 
-    // Non-service (ASSISTANT_RECEPTION par défaut) -> section jours de travail absente
+    // Non-service (ASSISTANT_RECEPTION par défaut) -> section jours de travail absente, aide non affichée
     await expect(page.getByTestId('workdays-section')).toHaveCount(0);
+    await expect(page.getByTestId('planning-schedule-hint')).toHaveCount(0);
 
-    // Profil CUISINIER -> 7 cases lundi..dimanche visibles, aucune cochée par défaut
+    // Profils CUISINIER / TECHNIQUE / MENAGE -> aucune case des 7 jours, phrase d'aide + lien vers Planning
+    for (const profile of ['CUISINIER', 'TECHNIQUE', 'MENAGE'] as const) {
+      await page.getByTestId(`profile-card-${profile}`).click();
+      await expect(page.getByTestId('workdays-section')).toHaveCount(0);
+      await expect(page.getByTestId('planning-schedule-hint')).toContainText(
+        "Les jours et les heures de travail se règlent dans Planning de l'équipe.",
+      );
+      await expect(page.getByTestId('link-planning-from-admin')).toHaveAttribute(
+        'href',
+        '/planning-personnel',
+      );
+    }
+
     await page.getByTestId('profile-card-CUISINIER').click();
-    await expect(page.getByTestId('workdays-section')).toBeVisible();
-    await expect(page.getByTestId('workdays-summary')).toContainText('Aucun jour sélectionné');
-    for (let day = 1; day <= 7; day++) {
-      await expect(page.getByTestId(`workday-${day}`)).toHaveAttribute('aria-pressed', 'false');
-    }
-
-    // Cocher les 7 jours pour vérifier visuellement qu'aucun libellé ne déborde de son bouton
-    for (let day = 1; day <= 7; day++) {
-      await page.getByTestId(`workday-${day}`).click();
-    }
-    await expect(page.getByTestId('workdays-summary')).toContainText('7 jour(s) sélectionné(s).');
-    for (const width of [1440, 360]) {
-      await page.setViewportSize({ width, height: 900 });
-      for (let day = 1; day <= 7; day++) {
-        const clipped = await page.getByTestId(`workday-${day}`).evaluate(
-          (el) => el.scrollWidth > el.clientWidth,
-        );
-        expect(clipped, `workday-${day} clipped at width ${width}`).toBe(false);
-      }
-    }
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByTestId('workdays-section').screenshot({
-      path: path.join(capturesDir, 'admin-workdays-1440.png'),
-    });
-    for (let day = 1; day <= 7; day++) {
-      await page.getByTestId(`workday-${day}`).click();
-    }
-    await expect(page.getByTestId('workdays-summary')).toContainText('Aucun jour sélectionné');
-
-    // Créer un compte cuisinier sans aucun jour coché
     const cookEmail = `e2e.cook.admin.${Date.now()}@residenceblue.sn`;
     createdEmails.push(cookEmail);
-    await page.getByTestId('input-account-fullname').fill('Cuisinier Repos E2E');
+    await page.getByTestId('input-account-fullname').fill('Cuisinier Sans Calendrier Admin');
     await page.getByTestId('input-account-email').fill(cookEmail);
     await page.getByTestId('btn-save-account').click();
     await expect(page.getByTestId('provisional-password-card')).toBeVisible({ timeout: 15000 });
@@ -149,13 +138,26 @@ test.describe('Équipe du jour — Administration (7 jours) & Carte Accueil (E2E
       expect(overflow).toBe(false);
     }
 
-    // Récupérer l'ID créé et vérifier que Réception reçoit 403 si elle tente de modifier workDays
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.screenshot({
+      path: path.join(capturesDir, 'admin-aide-planning-1440.png'),
+      fullPage: true,
+    });
+
+    // API : aucune donnée workDays sur le compte créé, PATCH workDays rejeté (400/403), ancienne route 404
     const dirHeaders = await getApiAuthHeaders(request, dir.email, dir.password);
     const listRes = await request.get('/api/administration/comptes', { headers: dirHeaders });
     const accounts = await listRes.json();
     const createdCook = accounts.find((a: any) => a.email === cookEmail);
     expect(createdCook).toBeTruthy();
-    expect(createdCook.workDays).toEqual([]);
+    expect(createdCook.workDays).toBeUndefined();
+
+    // Édition du compte créé : même absence de section Jours de travail + lien fonctionnel
+    await page.goto(`/administration/comptes/${createdCook.id}`);
+    await expect(page.getByTestId('planning-schedule-hint')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('workdays-section')).toHaveCount(0);
+    await page.getByTestId('link-planning-from-admin').click();
+    await expect(page).toHaveURL(/\/planning-personnel/);
 
     const recHeaders = await getApiAuthHeaders(request, rec.email, rec.password);
     const forbiddenPatch = await request.patch(`/api/administration/comptes/${createdCook.id}`, {
@@ -163,6 +165,17 @@ test.describe('Équipe du jour — Administration (7 jours) & Carte Accueil (E2E
       data: { workDays: [1, 2, 3] },
     });
     expect(forbiddenPatch.status()).toBe(403);
+
+    const oldPatch = await request.patch(`/api/administration/comptes/${createdCook.id}`, {
+      headers: dirHeaders,
+      data: { workDays: [1, 2, 3] },
+    });
+    expect(oldPatch.status()).toBe(400);
+
+    const oldRoute = await request.get(`/api/administration/comptes/${createdCook.id}/jours-de-travail`, {
+      headers: dirHeaders,
+    });
+    expect(oldRoute.status()).toBe(404);
   });
 
   test('Carte Accueil Équipe du jour : message orange, Remplaçant aujourd’hui, Absent aujourd’hui, recalcul serveur et 0 overflow', async ({

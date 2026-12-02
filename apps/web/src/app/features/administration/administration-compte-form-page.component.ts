@@ -19,7 +19,6 @@ import {
   SpecialPermissionKey,
   SpecialPermissionsMap,
   StarterProfileKey,
-  WORKDAY_LABELS,
   createEmptyScreenAccess,
   createEmptySpecialPermissions,
 } from '@residence-blue/shared';
@@ -239,63 +238,27 @@ import { AdministrationService, ManagedAccount } from './administration.service'
                     </button>
                   }
                 </div>
-              </section>
 
-              <!-- (b2) Jours de travail : comptes de service uniquement -->
-              @if (isStaffProfile()) {
-                <section
-                  data-testid="workdays-section"
-                  class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4"
-                >
-                  <div>
-                    <h2 class="font-headline text-xl font-bold text-[#0A2540]">
-                      3. Jours de travail
-                    </h2>
-                    <p class="mt-1 text-base text-slate-600">
-                      Cochez les jours où cette personne travaille. Aucun jour coché signifie
-                      qu’elle n’est pas prévue : elle verra seulement le message « Vous n’êtes pas
-                      prévu aujourd’hui » et la réception pourra l’ajouter comme remplaçante.
-                    </p>
-                  </div>
-
-                  <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    @for (day of workdayLabels; track day.value) {
-                      <button
-                        type="button"
-                        [attr.data-testid]="'workday-' + day.value"
-                        [attr.aria-pressed]="isWorkDaySelected(day.value)"
-                        (click)="toggleWorkDay(day.value)"
-                        [class]="isWorkDaySelected(day.value)
-                          ? 'min-h-[44px] min-w-0 rounded-xl border-2 border-[#005e6a] bg-[#005e6a]/5 px-2 py-2 text-center text-xs font-bold text-[#0A2540] transition-colors focus:outline-none focus:ring-2 focus:ring-[#005e6a]'
-                          : 'min-h-[44px] min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-2 py-2 text-center text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white transition-colors focus:outline-none focus:ring-2 focus:ring-[#005e6a]'"
-                      >
-                        <span class="flex items-center justify-center gap-1 min-w-0">
-                          @if (isWorkDaySelected(day.value)) {
-                            <span class="material-symbols-outlined text-[15px] text-[#005e6a] shrink-0" aria-hidden="true">
-                              check_circle
-                            </span>
-                          }
-                          <span class="truncate">{{ day.label }}</span>
-                        </span>
-                      </button>
-                    }
-                  </div>
-
-                  <p class="text-base font-semibold text-slate-600" data-testid="workdays-summary">
-                    @if (workDays().length === 0) {
-                      Aucun jour sélectionné : la personne est en repos par défaut.
-                    } @else {
-                      {{ workDays().length }} jour(s) sélectionné(s).
-                    }
+                @if (['CUISINIER', 'MENAGE', 'TECHNIQUE'].includes(starterProfile())) {
+                  <p
+                    data-testid="planning-schedule-hint"
+                    class="rounded-xl border border-[#005e6a]/25 bg-[#005e6a]/5 px-4 py-3 text-base text-[#0A2540]"
+                  >
+                    Les jours et les heures de travail se règlent dans
+                    <a
+                      routerLink="/planning-personnel"
+                      data-testid="link-planning-from-admin"
+                      class="font-bold text-[#005e6a] underline hover:text-[#00464f]"
+                    >Planning de l'équipe</a>.
                   </p>
-                </section>
-              }
+                }
+              </section>
 
               <!-- (c) Accès par écran -->
               <section class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
                 <div>
                   <h2 class="font-headline text-xl font-bold text-[#0A2540]">
-                    4. Accès par écran
+                    3. Accès par écran
                   </h2>
                   <p class="mt-1 text-base text-slate-600">
                     Réglez précisément ce que la personne peut voir ou modifier dans chaque menu.
@@ -373,7 +336,7 @@ import { AdministrationService, ManagedAccount } from './administration.service'
               <!-- (d) Droits particuliers -->
               <section class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
                 <h2 class="font-headline text-xl font-bold text-[#0A2540]">
-                  5. Droits particuliers
+                  4. Droits particuliers
                 </h2>
                 <div class="space-y-3">
                   @for (perm of specialPermissionsDefs; track perm.key) {
@@ -637,7 +600,6 @@ export class AdministrationCompteFormPageComponent implements OnInit {
   readonly screens = SCREEN_DEFINITIONS;
   readonly specialPermissionsDefs = SPECIAL_PERMISSION_DEFINITIONS;
   readonly directorExclusiveList = DIRECTOR_EXCLUSIVE_ACTIONS;
-  readonly workdayLabels = WORKDAY_LABELS;
 
   readonly accessLevels: Array<{
     value: AccessLevel;
@@ -675,8 +637,6 @@ export class AdministrationCompteFormPageComponent implements OnInit {
   readonly specialPermissions = signal<SpecialPermissionsMap>({
     ...STARTER_PROFILES[0].specialPermissions,
   });
-  /** Jours de travail (1 = lundi … 7 = dimanche) : aucun par défaut. */
-  readonly workDays = signal<number[]>([]);
 
   readonly isCookProfile = computed(
     () => this.starterProfile() === 'CUISINIER',
@@ -691,24 +651,6 @@ export class AdministrationCompteFormPageComponent implements OnInit {
   );
 
   readonly isMenageProfile = computed(() => this.starterProfile() === 'MENAGE');
-
-  /** Comptes de service concernés par les jours de travail. */
-  readonly isStaffProfile = computed(() =>
-    ['CUISINIER', 'MENAGE', 'TECHNIQUE'].includes(this.starterProfile()),
-  );
-
-  isWorkDaySelected(day: number): boolean {
-    return this.workDays().includes(day);
-  }
-
-  toggleWorkDay(day: number): void {
-    if (!this.isStaffProfile()) return;
-    this.workDays.update((current) =>
-      current.includes(day)
-        ? current.filter((value) => value !== day)
-        : [...current, day].sort((a, b) => a - b),
-    );
-  }
 
   isScreenLockedForProfile(screen: ScreenKey): boolean {
     if (screen !== 'chambres' && this.isMenageProfile()) return true;
@@ -778,7 +720,6 @@ export class AdministrationCompteFormPageComponent implements OnInit {
         ...createEmptySpecialPermissions(),
         ...acc.specialPermissions,
       });
-      this.workDays.set(Array.isArray(acc.workDays) ? [...acc.workDays] : []);
     } catch (err) {
       this.errorMessage.set(
         err instanceof Error ? err.message : 'Impossible de charger ce compte.',
@@ -794,10 +735,6 @@ export class AdministrationCompteFormPageComponent implements OnInit {
     this.starterProfile.set(key);
     this.screenAccess.set({ ...def.screenAccess });
     this.specialPermissions.set({ ...def.specialPermissions });
-    // Les jours de travail ne concernent que les comptes de service.
-    if (!['CUISINIER', 'MENAGE', 'TECHNIQUE'].includes(key)) {
-      this.workDays.set([]);
-    }
   }
 
   setScreenLevel(screen: ScreenKey, level: AccessLevel): void {
@@ -845,7 +782,6 @@ export class AdministrationCompteFormPageComponent implements OnInit {
           starterProfile: this.starterProfile(),
           screenAccess: this.screenAccess(),
           specialPermissions: this.specialPermissions(),
-          workDays: this.isStaffProfile() ? this.workDays() : [],
         });
         this.fullName.set(updated.fullName);
         this.email.set(updated.email);
@@ -863,7 +799,6 @@ export class AdministrationCompteFormPageComponent implements OnInit {
           starterProfile: this.starterProfile(),
           screenAccess: this.screenAccess(),
           specialPermissions: this.specialPermissions(),
-          workDays: this.isStaffProfile() ? this.workDays() : [],
         });
         this.provisionalPassword.set(res.provisionalPassword);
         this.accountId.set(res.account.id);

@@ -82,17 +82,6 @@ export interface DailyStaffAlertDto {
 }
 
 /** @deprecated Transitoire avant refonte carte Accueil (commit 3). */
-export const WORKDAY_LABELS: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 1, label: 'Lundi' },
-  { value: 2, label: 'Mardi' },
-  { value: 3, label: 'Mercredi' },
-  { value: 4, label: 'Jeudi' },
-  { value: 5, label: 'Vendredi' },
-  { value: 6, label: 'Samedi' },
-  { value: 7, label: 'Dimanche' },
-];
-
-/** @deprecated Transitoire avant refonte carte Accueil (commit 3). */
 export interface DailyStaffMemberDto {
   id: string;
   fullName: string;
