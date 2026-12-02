@@ -54,6 +54,7 @@ const MONTHS_SHORT_FR = [
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink, ModalShellComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block w-full min-w-0' },
   template: `
     @if (canSeeCard()) {
       <section

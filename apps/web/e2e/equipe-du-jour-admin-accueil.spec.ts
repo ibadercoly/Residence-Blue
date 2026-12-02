@@ -310,6 +310,13 @@ test.describe('Équipe du jour — Administration & Carte Accueil (E2E)', () => 
 
       const card = pageRec.getByTestId('equipe-du-jour-card');
       await expect(card).toBeVisible({ timeout: 15000 });
+      const statsBlock = pageRec.getByTestId('accueil-stats-du-jour');
+      await expect(statsBlock).toBeVisible({ timeout: 15000 });
+      const statsBox = await statsBlock.boundingBox();
+      const cardBox = await card.boundingBox();
+      expect(statsBox).not.toBeNull();
+      expect(cardBox).not.toBeNull();
+      expect(cardBox!.y - (statsBox!.y + statsBox!.height)).toBeGreaterThanOrEqual(20);
       await expect(pageRec.getByTestId('equipe-du-jour-title')).toContainText('Équipe du jour,');
       await expect(pageRec.getByTestId('equipe-count-CUISINE')).toContainText('1 en service');
       await expect(pageRec.getByTestId(`equipe-shift-${shiftMatin.id}`)).toContainText('En service');
@@ -373,8 +380,12 @@ test.describe('Équipe du jour — Administration & Carte Accueil (E2E)', () => 
       // Cliquer sur le nom d'Halima -> ouvre Planning de l'équipe filtré sur elle
       await pageRec.getByTestId(`link-employee-planning-${cookMatin.id}`).click();
       await expect(pageRec).toHaveURL(/\/planning-personnel/);
+      const streamReady = pageRec.waitForResponse(
+        (res) => res.url().includes('/api/equipe-du-jour/stream') && res.status() === 200,
+      );
       await pageRec.goto('/tableau-de-bord');
       await expect(card).toBeVisible({ timeout: 15000 });
+      await streamReady;
 
       // 2) PASSATION (15:30 Dakar) : Matin et Soir en service ensemble
       await setDakarClock('15:30');
