@@ -1,4 +1,5 @@
 import {
+  Role,
   WorkShiftDto,
   doShiftWindowsOverlap,
   isShiftReminderWindowDakar,
@@ -22,9 +23,33 @@ describe('PlanningPersonnelPageComponent & Shifts helpers', () => {
     expect(proto.replacementLabel('EN_ATTENTE_DIRECTION')).toBe('En attente de la Direction');
   });
 
-  it('formate la plage de semaine lisiblement en français', () => {
+  it('formate la semaine sans zéro initial et ajoute l année seulement hors année courante', () => {
     const proto = PlanningPersonnelPageComponent.prototype;
-    expect(proto.formatWeekRangeLabel('2026-11-30')).toBe('Semaine du 30 nov. au 06 déc.');
+    expect(proto.formatWeekRangeLabel('2026-11-30', 2026)).toBe('30 nov. au 6 déc.');
+    expect(proto.formatWeekRangeLabel('2027-01-04', 2026)).toBe('4 janv. au 10 janv. 2027');
+    expect(proto.formatWeekRangeLabel('2026-12-28', 2026)).toBe('28 déc. 2026 au 3 janv. 2027');
+    expect(proto.formatWeekSubtitle('2026-11-30')).toBe(
+      'Semaine du 30 novembre au 6 décembre 2026',
+    );
+  });
+
+  it('construit dynamiquement les filtres métiers selon les comptes existants', () => {
+    const proto = PlanningPersonnelPageComponent.prototype;
+    proto.tradeLabel = PlanningPersonnelPageComponent.prototype.tradeLabel;
+
+    const options = proto.buildTradeFilterOptions([
+      { id: '1', fullName: 'A', role: Role.CUISINIER },
+      { id: '2', fullName: 'B', role: Role.CUISINE },
+      { id: '3', fullName: 'C', role: Role.HOUSEKEEPING },
+      { id: '4', fullName: 'D', role: Role.MAINTENANCE },
+    ]);
+
+    expect(options.map((o) => `${o.key}:${o.label}:${o.count}`)).toEqual([
+      'TOUS:Tous:4',
+      'CUISINIER:Cuisine:2',
+      'HOUSEKEEPING:Ménage:1',
+      'MAINTENANCE:Technique:1',
+    ]);
   });
 
   it('autorise le bouton Je ne peux pas venir uniquement sur un shift futur PLANIFIE sans demande en cours', () => {

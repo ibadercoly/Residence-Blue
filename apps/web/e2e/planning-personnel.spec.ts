@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
 import { addDaysToDateKey, getDakarDateKey } from '@residence-blue/shared';
 import {
   createE2eUser,
@@ -7,6 +9,11 @@ import {
   loginViaUi,
 } from './auth-e2e.helper';
 import { execE2eNodeScript } from './e2e-db.helper';
+
+const CAPTURES_DIR = path.resolve(
+  __dirname,
+  '../../../docs/design/captures/planning-equipe-entete',
+);
 
 test.describe('Planning du personnel (E2E complet, isolation employé et responsive)', () => {
   const loginEmployeeViaUi = async (
@@ -29,13 +36,16 @@ test.describe('Planning du personnel (E2E complet, isolation employé et respons
   let cookA = { email: '', password: '', id: '' };
   let cookB = { email: '', password: '', id: '' };
   let hkA = { email: '', password: '', id: '' };
+  let techA = { email: '', password: '', id: '' };
 
   test.beforeAll(async ({ request }) => {
+    fs.mkdirSync(CAPTURES_DIR, { recursive: true });
     dirUser = createE2eUser('DIRECTION');
     const uCookA = createE2eUser('CUISINIER');
     const uCookB = createE2eUser('CUISINIER');
     const uHkA = createE2eUser('HOUSEKEEPING');
-    createdEmails.push(dirUser.email, uCookA.email, uCookB.email, uHkA.email);
+    const uTechA = createE2eUser('MAINTENANCE');
+    createdEmails.push(dirUser.email, uCookA.email, uCookB.email, uHkA.email, uTechA.email);
 
     const dirHeaders = await getApiAuthHeaders(request, dirUser.email, dirUser.password);
     const empRes = await request.get('/api/shifts/employees', { headers: dirHeaders });
@@ -53,7 +63,10 @@ test.describe('Planning du personnel (E2E complet, isolation employé et respons
     cookA = { ...uCookA, id: await fetchMe(uCookA.email, uCookA.password) };
     cookB = { ...uCookB, id: await fetchMe(uCookB.email, uCookB.password) };
     hkA = { ...uHkA, id: await fetchMe(uHkA.email, uHkA.password) };
+    const foundTech = allEmps.find((e) => e.role === 'MAINTENANCE');
     expect(allEmps.some((e) => e.id === cookA.id)).toBe(true);
+    expect(foundTech).toBeTruthy();
+    techA = { ...uTechA, id: String(foundTech!.id) };
   });
 
   test.afterAll(() => {
@@ -219,11 +232,11 @@ test.describe('Planning du personnel (E2E complet, isolation employé et respons
     await hkCtx.close();
   });
 
-  test('7. Design sans tableau HTML, navigation semaine, liste mobile par jour et 0 scroll horizontal à 360/768/1024/1440 px', async ({
+  test('7. En-tête adaptatif (360/768/1024/1280/1440 px), dates sans zéro, filtres dynamiques, Aujourd hui et captures après', async ({
     browser,
     request,
   }) => {
-    // Créer un shift sur la semaine courante pour vérifier le rendu réel des cartes et cases Repos
+    // Créer un shift sur la semaine courante pour vérifier cartes, filtres et captures
     const todayKey = getDakarDateKey();
     const dirHeaders = await getApiAuthHeaders(request, dirUser.email, dirUser.password);
     const shiftRes = await request.post('/api/shifts', {
@@ -254,21 +267,62 @@ test.describe('Planning du personnel (E2E complet, isolation employé et respons
     await expect(page.getByTestId(`global-shift-cell-${seededShift.id}`)).toContainText('Planifié');
     await expect(desktopGrid).toContainText('Repos');
 
-    // 7.2 Navigation semaine préc/suiv + ouverture Planifier un service
-    const initialRange = (await page.getByTestId('global-week-range-label').innerText()).trim();
-    await page.getByTestId('btn-next-week').click();
-    await expect(page.getByTestId('global-week-range-label')).not.toHaveText(initialRange);
-    await page.getByTestId('btn-prev-week').click();
-    await expect(page.getByTestId('global-week-range-label')).toHaveText(initialRange);
+    // 7.2 Navigation semaine : dates sans zéro initial + bouton Aujourd'hui désactivé sur semaine en cours
+    const weekLabel = page.getByTestId('global-week-range-label');
+    const weekSubtitle = page.getByTestId('global-planning-subtitle');
+    const todayBtn = page.getByTestId('btn-today-week');
 
+    const initialRange = (await weekLabel.innerText()).trim();
+    const initialSub = (await weekSubtitle.innerText()).trim();
+    expect(initialRange).not.toMatch(/\b0\d\s/);
+    expect(initialSub).not.toMatch(/\b0\d\s/);
+    await expect(todayBtn).toBeDisabled();
+
+    await page.getByTestId('btn-next-week').click();
+    await expect(weekLabel).not.toHaveText(initialRange);
+    await expect(todayBtn).toBeEnabled();
+    await expect(page.getByTestId('week-live-announcement')).toContainText('Semaine du');
+
+    await page.getByTestId('btn-prev-week').click();
+    await expect(weekLabel).toHaveText(initialRange);
+    await expect(todayBtn).toBeDisabled();
+
+    // Aller 2 semaines plus loin puis revenir avec "Aujourd'hui"
+    await page.getByTestId('btn-next-week').click();
+    await page.getByTestId('btn-next-week').click();
+    await expect(todayBtn).toBeEnabled();
+    await todayBtn.click();
+    await expect(weekLabel).toHaveText(initialRange);
+    await expect(todayBtn).toBeDisabled();
+
+    // 7.3 Filtres dynamiques (radiogroup + aria-checked + filtrage réel de la grille)
+    const radioGroup = page.getByTestId('global-role-filters');
+    await expect(radioGroup).toHaveAttribute('role', 'radiogroup');
+    await expect(page.getByTestId('filter-role-TOUS')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('filter-role-CUISINIER')).toContainText('Cuisine');
+    await expect(page.getByTestId('filter-role-HOUSEKEEPING')).toContainText('Ménage');
+    await expect(page.getByTestId('filter-role-MAINTENANCE')).toContainText('Technique');
+
+    const totalRowsBefore = await desktopGrid.locator('.divide-y > .planning-grid-desktop').count();
+    await page.getByTestId('filter-role-CUISINIER').click();
+    await expect(page.getByTestId('filter-role-CUISINIER')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('filter-role-TOUS')).toHaveAttribute('aria-checked', 'false');
+    const cookRowsCount = await desktopGrid.locator('.divide-y > .planning-grid-desktop').count();
+    expect(cookRowsCount).toBeGreaterThan(0);
+    expect(cookRowsCount).toBeLessThan(totalRowsBefore);
+    await page.getByTestId('filter-role-TOUS').click();
+    await expect(desktopGrid.locator('.divide-y > .planning-grid-desktop')).toHaveCount(totalRowsBefore);
+
+    // Bouton Planifier ouvre la modale
     await page.getByTestId('btn-open-create-shift').click();
     await expect(page.getByTestId('modal-shift-form')).toBeVisible();
     await page.getByTestId('modal-shift-form').getByRole('button', { name: 'Fermer' }).first().click();
     await expect(page.getByTestId('modal-shift-form')).toBeHidden();
 
-    // 7.3 Responsive : aucun scroll horizontal ni chevauchement de boutons à 360, 768, 1024 et 1440 px
-    for (const width of [360, 768, 1024, 1440]) {
+    // 7.4 Responsive strict aux 5 largeurs (360, 768, 1024, 1280, 1440 px) + captures après
+    for (const width of [360, 768, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(150);
 
       if (width < 1024) {
         await expect(page.getByTestId('global-mobile-cards')).toBeVisible();
@@ -280,53 +334,112 @@ test.describe('Planning du personnel (E2E complet, isolation employé et respons
         await expect(page.getByTestId('global-mobile-cards')).toBeHidden();
       }
 
-      const layoutMetrics = await page.evaluate(() => {
+      const metrics = await page.evaluate(() => {
         const bodyOverflow = document.body.scrollWidth > document.body.clientWidth;
         const docOverflow =
           document.documentElement.scrollWidth > document.documentElement.clientWidth;
 
-        const controls = Array.from(
-          document.querySelectorAll(
-            '[data-testid="global-toolbar"] button, [data-testid="global-toolbar"] a',
-          ),
-        ).map((el) => {
-          const r = el.getBoundingClientRect();
-          return {
-            testId: el.getAttribute('data-testid') || el.textContent?.trim() || '',
-            left: r.left,
-            right: r.right,
-            top: r.top,
-            bottom: r.bottom,
-            width: r.width,
-            height: r.height,
-          };
+        // 4 blocs principaux de l'en-tête
+        const blockSelectors = [
+          { name: 'title', sel: '.team-header-title' },
+          { name: 'nav', sel: '[data-testid="global-week-nav"]' },
+          { name: 'filters', sel: '[data-testid="global-role-filters"]' },
+          { name: 'action', sel: '[data-testid="btn-open-create-shift"]' },
+        ];
+        const blockRects = blockSelectors.map((b) => {
+          const el = document.querySelector(b.sel);
+          const r = el ? el.getBoundingClientRect() : new DOMRect();
+          return { name: b.name, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
         });
 
-        const outOfViewport = controls.filter(
-          (c) => c.width > 0 && (c.left < -1 || c.right > window.innerWidth + 1),
-        );
-
-        let overlapPair: string | null = null;
-        for (let i = 0; i < controls.length; i += 1) {
-          for (let j = i + 1; j < controls.length; j += 1) {
-            const a = controls[i];
-            const b = controls[j];
-            if (a.width === 0 || b.width === 0) continue;
+        let blockOverlap: string | null = null;
+        for (let i = 0; i < blockRects.length; i += 1) {
+          for (let j = i + 1; j < blockRects.length; j += 1) {
+            const a = blockRects[i];
+            const b = blockRects[j];
             const horiz = a.left < b.right - 1 && b.left < a.right - 1;
             const vert = a.top < b.bottom - 1 && b.top < a.bottom - 1;
             if (horiz && vert) {
-              overlapPair = `${a.testId} <-> ${b.testId}`;
+              blockOverlap = `${a.name} <-> ${b.name}`;
             }
           }
         }
 
-        return { bodyOverflow, docOverflow, outOfViewport, overlapPair };
+        // Hauteur >= 48px de toutes les commandes
+        const controls = Array.from(
+          document.querySelectorAll('[data-testid="global-toolbar"] button'),
+        ).map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            testId: el.getAttribute('data-testid') || '',
+            width: Math.round(r.width),
+            height: Math.round(r.height),
+            left: r.left,
+            right: r.right,
+          };
+        });
+        const tooShort = controls.filter((c) => c.width > 0 && c.height < 48);
+        const outOfScreen = controls.filter(
+          (c) => c.width > 0 && (c.left < -1 || c.right > window.innerWidth + 1),
+        );
+
+        // Libellés des filtres sur 1 seule ligne, sans débordement interne, même hauteur (et même largeur si sur 1 ligne)
+        const segBtns = Array.from(
+          document.querySelectorAll('[data-testid="global-role-filters"] [role="radio"]'),
+        ).map((el) => {
+          const r = el.getBoundingClientRect();
+          const lbl = el.querySelector('[data-testid="filter-segment-label"]');
+          const lblRects = lbl ? lbl.getClientRects().length : 0;
+          const internalOverflow = el.scrollWidth > Math.ceil(r.width) + 2;
+          return {
+            top: Math.round(r.top),
+            width: Math.round(r.width),
+            height: Math.round(r.height),
+            lblRects,
+            internalOverflow,
+          };
+        });
+        const wrappedLabels = segBtns.filter((s) => s.lblRects !== 1);
+        const overflowingSegments = segBtns.filter((s) => s.internalOverflow);
+        const segHeights = new Set(segBtns.map((s) => s.height));
+        const allSameRow = new Set(segBtns.map((s) => s.top)).size === 1;
+        const segWidthSpread =
+          segBtns.length > 0
+            ? Math.max(...segBtns.map((s) => s.width)) - Math.min(...segBtns.map((s) => s.width))
+            : 0;
+
+        return {
+          bodyOverflow,
+          docOverflow,
+          blockOverlap,
+          tooShort,
+          outOfScreen,
+          wrappedLabels,
+          overflowingSegments,
+          segHeightCount: segHeights.size,
+          allSameRow,
+          segWidthSpread,
+        };
       });
 
-      expect(layoutMetrics.bodyOverflow).toBe(false);
-      expect(layoutMetrics.docOverflow).toBe(false);
-      expect(layoutMetrics.outOfViewport).toEqual([]);
-      expect(layoutMetrics.overlapPair).toBeNull();
+      expect(metrics.bodyOverflow).toBe(false);
+      expect(metrics.docOverflow).toBe(false);
+      expect(metrics.blockOverlap).toBeNull();
+      expect(metrics.tooShort).toEqual([]);
+      expect(metrics.outOfScreen).toEqual([]);
+      expect(metrics.wrappedLabels).toEqual([]);
+      expect(metrics.overflowingSegments).toEqual([]);
+      expect(metrics.segHeightCount).toBe(1);
+      if (metrics.allSameRow) {
+        expect(metrics.segWidthSpread).toBeLessThanOrEqual(2);
+      }
+
+      await page.getByTestId('global-toolbar').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(100);
+      await page.screenshot({
+        path: path.join(CAPTURES_DIR, `apres-${width}.png`),
+        fullPage: false,
+      });
     }
 
     await ctx.close();

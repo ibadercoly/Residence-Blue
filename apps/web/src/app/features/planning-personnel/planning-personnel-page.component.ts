@@ -36,6 +36,24 @@ interface DayColumn {
   dayCardTitle: string;
 }
 
+export interface TradeFilterOption {
+  key: string;
+  label: string;
+  icon: string;
+  count: number;
+}
+
+const TRADE_OPTION_META: Record<string, { label: string; icon: string; order: number }> = {
+  CUISINIER: { label: 'Cuisine', icon: 'restaurant', order: 1 },
+  HOUSEKEEPING: { label: 'Ménage', icon: 'cleaning_services', order: 2 },
+  MAINTENANCE: { label: 'Technique', icon: 'build', order: 3 },
+  RECEPTION: { label: 'Réception', icon: 'support_agent', order: 4 },
+  RESTAURANT: { label: 'Restaurant', icon: 'local_bar', order: 5 },
+  SERVEUR: { label: 'Service', icon: 'room_service', order: 6 },
+  DIRECTION: { label: 'Direction', icon: 'badge', order: 7 },
+  COMPTABLE: { label: 'Comptable', icon: 'calculate', order: 8 },
+};
+
 const SHORT_WEEKDAYS_FR: Record<number, string> = {
   0: 'Dim',
   1: 'Lun',
@@ -61,6 +79,21 @@ const CAPITALIZED_MONTHS_SHORT_FR = [
   'déc.',
 ];
 
+const MONTHS_FULL_FR = [
+  'janvier',
+  'février',
+  'mars',
+  'avril',
+  'mai',
+  'juin',
+  'juillet',
+  'août',
+  'septembre',
+  'octobre',
+  'novembre',
+  'décembre',
+];
+
 @Component({
   selector: 'app-planning-personnel-page',
   standalone: true,
@@ -77,6 +110,149 @@ const CAPITALIZED_MONTHS_SHORT_FR = [
       overflow-x: hidden;
       box-sizing: border-box;
     }
+    .team-header-shell {
+      container-type: inline-size;
+      width: 100%;
+      box-sizing: border-box;
+      border-bottom: 1px solid rgb(var(--rb-outline-variant) / 0.35);
+      padding-bottom: 16px;
+    }
+    .team-header-layout {
+      display: grid;
+      width: 100%;
+      box-sizing: border-box;
+      gap: 16px;
+      align-items: center;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "title action"
+        "nav nav"
+        "filters filters";
+    }
+    .team-header-title {
+      grid-area: title;
+      min-width: 0;
+    }
+    .team-header-action {
+      grid-area: action;
+      justify-self: end;
+    }
+    .team-header-nav {
+      grid-area: nav;
+      width: 100%;
+      min-width: 0;
+    }
+    .team-header-filters {
+      grid-area: filters;
+      width: 100%;
+      min-width: 0;
+    }
+    .segmented-filters-bar {
+      display: grid;
+      width: 100%;
+      gap: 6px;
+      padding: 4px;
+      border-radius: 14px;
+      background-color: rgb(var(--rb-surface-container-low));
+      border: 1px solid rgb(var(--rb-outline-variant) / 0.45);
+      grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+      box-sizing: border-box;
+    }
+    .segmented-filters-bar.segmented-mobile-two-cols {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .segment-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 48px;
+      min-width: 0;
+      padding: 6px 8px;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.2;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+    @media (min-width: 800px) and (max-width: 1099px) {
+      .team-header-layout {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+      }
+      .team-header-title {
+        flex: 1 1 260px;
+      }
+      .team-header-action {
+        flex: 0 0 auto;
+        order: 2;
+      }
+      .team-header-nav {
+        width: auto;
+        order: 3;
+      }
+      .team-header-filters {
+        flex: 1 1 320px;
+        width: 100%;
+        order: 4;
+      }
+      .segmented-filters-bar,
+      .segmented-filters-bar.segmented-mobile-two-cols {
+        width: 100%;
+        grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+      }
+    }
+    @media (min-width: 1100px) {
+      .team-header-layout {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-height: 72px;
+      }
+      .team-header-title {
+        flex: 1 1 250px;
+        order: 1;
+      }
+      .team-header-nav {
+        flex: 0 0 auto;
+        width: auto;
+        order: 2;
+      }
+      .team-header-filters {
+        flex: 1 1 560px;
+        width: auto;
+        order: 3;
+      }
+      .team-header-action {
+        flex: 0 0 auto;
+        margin-left: auto;
+        order: 4;
+      }
+      .segmented-filters-bar,
+      .segmented-filters-bar.segmented-mobile-two-cols {
+        width: 100%;
+        grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+      }
+    }
+    @container (min-width: 1320px) {
+      .team-header-layout {
+        flex-wrap: nowrap;
+        min-height: 72px;
+      }
+      .team-header-title {
+        flex: 0 1 auto;
+      }
+      .team-header-action {
+        margin-left: 0;
+      }
+    }
     .planning-grid-desktop {
       display: grid;
       width: 100%;
@@ -92,7 +268,7 @@ const CAPITALIZED_MONTHS_SHORT_FR = [
   template: `
     <div
       data-testid="planning-personnel-page"
-      class="w-full max-w-full overflow-x-hidden box-border mx-auto px-3 sm:px-6 py-6 space-y-6 font-['Manrope'] text-[16px] sm:text-[18px] text-on-surface"
+      class="w-full max-w-full overflow-x-hidden box-border mx-auto px-3 md:px-0 py-6 space-y-6 font-['Manrope'] text-[16px] sm:text-[18px] text-on-surface"
     >
       <!-- En-tête de la page -->
       <header class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-5">
@@ -420,102 +596,128 @@ const CAPITALIZED_MONTHS_SHORT_FR = [
 
           <!-- Barre de contrôle hebdomadaire et grille moderne -->
           <section
-            class="w-full max-w-full box-border rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-4 sm:p-6 shadow-[0_2px_12px_rgba(10,37,64,0.06)] space-y-6"
+            class="w-full max-w-full box-border rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-4 shadow-[0_2px_12px_rgba(10,37,64,0.06)] space-y-5"
           >
-            <!-- En-tête à 3 zones : Titre à gauche, Navigation semaine au centre, Filtres pilules + Action à droite -->
-            <div
-              data-testid="global-toolbar"
-              class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-outline-variant/25 pb-5"
-            >
-              <!-- Gauche : Titre -->
-              <div class="min-w-0 shrink-0">
-                <h2
-                  data-testid="global-planning-title"
-                  class="text-[20px] sm:text-[22px] font-extrabold text-inverse-surface tracking-tight flex items-center gap-2"
-                >
-                  <span class="material-symbols-outlined text-[24px] text-primary" aria-hidden="true">
-                    calendar_view_week
-                  </span>
-                  <span>Planning de l'équipe</span>
-                </h2>
-              </div>
+            <!-- En-tête adaptatif : 4 blocs alignés (titre + semaine, navigation, barre segmentée, bouton action) -->
+            <div data-testid="global-toolbar" class="team-header-shell">
+              <span class="sr-only" aria-live="polite" data-testid="week-live-announcement">
+                {{ weekSubtitleLabel() }}
+              </span>
 
-              <!-- Centre : Navigation semaine bien alignée -->
-              <div
-                data-testid="global-week-nav"
-                class="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-outline-variant/35 bg-surface-container-low p-1.5"
-              >
-                <button
-                  type="button"
-                  (click)="shiftWeek(-7)"
-                  data-testid="btn-prev-week"
-                  class="inline-flex min-h-[48px] items-center justify-center gap-1 rounded-xl bg-surface-container-lowest border border-outline-variant/30 px-3.5 py-2 text-[16px] font-bold text-inverse-surface hover:bg-surface-container-high transition-colors cursor-pointer"
-                >
-                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_left</span>
-                  <span>Semaine préc.</span>
-                </button>
-                <span
-                  data-testid="global-week-range-label"
-                  class="px-3 py-1.5 text-center text-[16px] font-extrabold text-inverse-surface"
-                >
-                  {{ weekRangeLabel() }}
-                </span>
-                <button
-                  type="button"
-                  (click)="shiftWeek(7)"
-                  data-testid="btn-next-week"
-                  class="inline-flex min-h-[48px] items-center justify-center gap-1 rounded-xl bg-surface-container-lowest border border-outline-variant/30 px-3.5 py-2 text-[16px] font-bold text-inverse-surface hover:bg-surface-container-high transition-colors cursor-pointer"
-                >
-                  <span>Semaine suiv.</span>
-                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_right</span>
-                </button>
-              </div>
+              <div class="team-header-layout">
+                <!-- Gauche : Titre + sous-titre semaine complète -->
+                <div class="team-header-title">
+                  <h2
+                    data-testid="global-planning-title"
+                    class="text-[24px] font-extrabold text-on-surface tracking-tight leading-tight flex items-center gap-2"
+                  >
+                    <span class="material-symbols-outlined text-[24px] text-primary shrink-0" aria-hidden="true">
+                      calendar_view_week
+                    </span>
+                    <span>Planning de l'équipe</span>
+                  </h2>
+                  <p
+                    data-testid="global-planning-subtitle"
+                    class="text-[16px] font-medium text-on-surface-variant mt-0.5 leading-snug"
+                  >
+                    {{ weekSubtitleLabel() }}
+                  </p>
+                </div>
 
-              <!-- Droite : Filtres pilules + bouton Planifier -->
-              <div class="flex flex-wrap items-center gap-2.5">
+                <!-- Centre : Bloc navigation semaine sur une ligne -->
                 <div
-                  role="group"
-                  aria-label="Filtrer par équipe"
-                  class="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-surface-container-low p-1.5 border border-outline-variant/30"
+                  data-testid="global-week-nav"
+                  class="team-header-nav inline-flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-center gap-1.5 rounded-[14px] border border-outline-variant/45 bg-surface-container-low p-1 box-border"
                 >
                   <button
                     type="button"
-                    (click)="setRoleFilter('TOUS')"
-                    data-testid="filter-role-TOUS"
-                    [class]="filterButtonClass('TOUS')"
+                    (click)="shiftWeek(-7)"
+                    aria-label="Semaine précédente"
+                    data-testid="btn-prev-week"
+                    class="inline-flex w-12 h-12 min-w-[48px] min-h-[48px] shrink-0 items-center justify-center rounded-[10px] border border-outline-variant/50 bg-surface-container-lowest text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
                   >
-                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">groups</span>
-                    <span>Tous</span>
+                    <span class="material-symbols-outlined text-[22px]" aria-hidden="true">chevron_left</span>
                   </button>
+
+                  <span
+                    data-testid="global-week-range-label"
+                    class="flex-1 sm:flex-none min-w-[164px] px-2 text-center text-[18px] font-bold text-on-surface whitespace-nowrap"
+                  >
+                    {{ weekRangeLabel() }}
+                  </span>
+
                   <button
                     type="button"
-                    (click)="setRoleFilter('CUISINIER')"
-                    data-testid="filter-role-CUISINIER"
-                    [class]="filterButtonClass('CUISINIER')"
+                    (click)="shiftWeek(7)"
+                    aria-label="Semaine suivante"
+                    data-testid="btn-next-week"
+                    class="inline-flex w-12 h-12 min-w-[48px] min-h-[48px] shrink-0 items-center justify-center rounded-[10px] border border-outline-variant/50 bg-surface-container-lowest text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer"
                   >
-                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">restaurant</span>
-                    <span>Cuisinier</span>
+                    <span class="material-symbols-outlined text-[22px]" aria-hidden="true">chevron_right</span>
                   </button>
+
                   <button
                     type="button"
-                    (click)="setRoleFilter('HOUSEKEEPING')"
-                    data-testid="filter-role-HOUSEKEEPING"
-                    [class]="filterButtonClass('HOUSEKEEPING')"
+                    (click)="goToCurrentWeek()"
+                    [disabled]="isCurrentWeek()"
+                    data-testid="btn-today-week"
+                    class="inline-flex min-h-[48px] h-12 items-center justify-center rounded-[10px] border border-outline-variant/60 bg-surface-container-lowest px-3.5 text-[16px] font-bold text-on-surface hover:bg-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cleaning_services</span>
-                    <span>Ménage</span>
+                    Aujourd'hui
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  (click)="openCreateShiftModal()"
-                  data-testid="btn-open-create-shift"
-                  class="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-container px-5 py-2.5 text-[16px] font-bold text-on-primary shadow-[0_2px_10px_rgba(10,37,64,0.14)] transition-colors cursor-pointer"
-                >
-                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_circle</span>
-                  <span>Planifier un service</span>
-                </button>
+                <!-- Filtres métiers dynamiques (barre segmentée role="radiogroup") -->
+                <div class="team-header-filters">
+                  <div
+                    role="radiogroup"
+                    aria-label="Filtrer par métier"
+                    data-testid="global-role-filters"
+                    [style.--segments-count]="tradeFilterOptions().length"
+                    [class.segmented-mobile-two-cols]="tradeFilterOptions().length >= 3"
+                    class="segmented-filters-bar"
+                  >
+                    @for (opt of tradeFilterOptions(); track opt.key) {
+                      <button
+                        type="button"
+                        role="radio"
+                        [attr.aria-checked]="roleFilter() === opt.key"
+                        (click)="setRoleFilter(opt.key)"
+                        [attr.data-testid]="'filter-role-' + opt.key"
+                        [class]="filterSegmentClass(opt.key)"
+                      >
+                        @if (roleFilter() === opt.key) {
+                          <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">check</span>
+                        }
+                        <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">{{ opt.icon }}</span>
+                        <span class="whitespace-nowrap" data-testid="filter-segment-label">{{ opt.label }}</span>
+                        <span
+                          [class]="
+                            roleFilter() === opt.key
+                              ? 'inline-flex min-w-[20px] h-5 items-center justify-center rounded-full px-1.5 text-[13px] font-extrabold bg-on-primary text-primary shrink-0'
+                              : 'inline-flex min-w-[20px] h-5 items-center justify-center rounded-full px-1.5 text-[13px] font-extrabold bg-surface-container text-on-surface shrink-0'
+                          "
+                        >
+                          {{ opt.count }}
+                        </span>
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                <!-- Droite : Bouton principal d'action -->
+                <div class="team-header-action">
+                  <button
+                    type="button"
+                    (click)="openCreateShiftModal()"
+                    data-testid="btn-open-create-shift"
+                    class="inline-flex min-h-[48px] h-12 items-center justify-center gap-1.5 rounded-[14px] bg-primary hover:bg-primary-container px-4 text-[18px] font-bold text-on-primary shadow-[0_2px_10px_rgba(10,37,64,0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <span class="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">add</span>
+                    <span class="hidden min-[800px]:inline whitespace-nowrap">Planifier un service</span>
+                    <span class="min-[800px]:hidden whitespace-nowrap">Planifier</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1050,17 +1252,93 @@ export class PlanningPersonnelPageComponent implements OnInit {
     return cols;
   });
 
-  readonly weekRangeLabel = computed<string>(() => this.formatWeekRangeLabel(this.weekStartKey()));
+  readonly weekRangeLabel = computed<string>(() =>
+    this.formatWeekRangeLabel(this.weekStartKey(), Number(getDakarDateKey().slice(0, 4))),
+  );
 
-  formatWeekRangeLabel(startDateKey: string): string {
+  readonly weekSubtitleLabel = computed<string>(() =>
+    this.formatWeekSubtitle(this.weekStartKey()),
+  );
+
+  readonly isCurrentWeek = computed<boolean>(
+    () => this.weekStartKey() === getWeekStartMondayKey(getDakarDateKey()),
+  );
+
+  readonly tradeFilterOptions = computed<TradeFilterOption[]>(() =>
+    this.buildTradeFilterOptions(this.employees()),
+  );
+
+  buildTradeFilterOptions(list: ShiftEmployeeSummaryDto[]): TradeFilterOption[] {
+    const counts = new Map<string, number>();
+    for (const emp of list) {
+      const normalized = String(normalizeLegacyRole(emp.role || '')).toUpperCase();
+      const key = normalized === 'CUISINE' ? 'CUISINIER' : normalized;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+
+    const sortedKeys = Array.from(counts.keys()).sort((a, b) => {
+      const ordA = TRADE_OPTION_META[a]?.order ?? 99;
+      const ordB = TRADE_OPTION_META[b]?.order ?? 99;
+      if (ordA !== ordB) return ordA - ordB;
+      return a.localeCompare(b);
+    });
+
+    const options: TradeFilterOption[] = [
+      { key: 'TOUS', label: 'Tous', icon: 'groups', count: list.length },
+    ];
+    for (const key of sortedKeys) {
+      const meta = TRADE_OPTION_META[key] ?? {
+        label: this.tradeLabel(key),
+        icon: 'badge',
+        order: 99,
+      };
+      options.push({
+        key,
+        label: meta.label,
+        icon: meta.icon,
+        count: counts.get(key) ?? 0,
+      });
+    }
+    return options;
+  }
+
+  formatWeekRangeLabel(
+    startDateKey: string,
+    referenceYear: number = Number(getDakarDateKey().slice(0, 4)),
+  ): string {
     const endDateKey = addDaysToDateKey(startDateKey, 6);
     const startDt = new Date(`${startDateKey}T12:00:00.000Z`);
     const endDt = new Date(`${endDateKey}T12:00:00.000Z`);
-    const sDay = String(startDt.getUTCDate()).padStart(2, '0');
-    const eDay = String(endDt.getUTCDate()).padStart(2, '0');
+    const sDay = String(startDt.getUTCDate());
+    const eDay = String(endDt.getUTCDate());
     const sMonth = CAPITALIZED_MONTHS_SHORT_FR[startDt.getUTCMonth()] || '';
     const eMonth = CAPITALIZED_MONTHS_SHORT_FR[endDt.getUTCMonth()] || '';
-    return `Semaine du ${sDay} ${sMonth} au ${eDay} ${eMonth}`;
+    const sYear = startDt.getUTCFullYear();
+    const eYear = endDt.getUTCFullYear();
+
+    if (sYear === referenceYear && eYear === referenceYear) {
+      return `${sDay} ${sMonth} au ${eDay} ${eMonth}`;
+    }
+    if (sYear !== eYear) {
+      return `${sDay} ${sMonth} ${sYear} au ${eDay} ${eMonth} ${eYear}`;
+    }
+    return `${sDay} ${sMonth} au ${eDay} ${eMonth} ${eYear}`;
+  }
+
+  formatWeekSubtitle(startDateKey: string): string {
+    const endDateKey = addDaysToDateKey(startDateKey, 6);
+    const startDt = new Date(`${startDateKey}T12:00:00.000Z`);
+    const endDt = new Date(`${endDateKey}T12:00:00.000Z`);
+    const sDay = String(startDt.getUTCDate());
+    const eDay = String(endDt.getUTCDate());
+    const sMonth = MONTHS_FULL_FR[startDt.getUTCMonth()] || '';
+    const eMonth = MONTHS_FULL_FR[endDt.getUTCMonth()] || '';
+    const sYear = startDt.getUTCFullYear();
+    const eYear = endDt.getUTCFullYear();
+    if (sYear === eYear) {
+      return `Semaine du ${sDay} ${sMonth} au ${eDay} ${eMonth} ${eYear}`;
+    }
+    return `Semaine du ${sDay} ${sMonth} ${sYear} au ${eDay} ${eMonth} ${eYear}`;
   }
 
   readonly filteredEmployees = computed(() => {
@@ -1156,16 +1434,23 @@ export class PlanningPersonnelPageComponent implements OnInit {
     void this.loadWeekGlobalShifts();
   }
 
+  goToCurrentWeek(): void {
+    const target = getWeekStartMondayKey(getDakarDateKey());
+    if (this.weekStartKey() === target) return;
+    this.weekStartKey.set(target);
+    void this.loadWeekGlobalShifts();
+  }
+
   setRoleFilter(role: string): void {
     this.roleFilter.set(role);
     void this.loadWeekGlobalShifts();
   }
 
-  filterButtonClass(role: string): string {
+  filterSegmentClass(role: string): string {
     const active = this.roleFilter() === role;
     return active
-      ? 'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-2 text-[16px] font-bold text-on-primary shadow-sm transition-colors cursor-pointer'
-      : 'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-transparent px-4 py-2 text-[16px] font-semibold text-inverse-surface hover:bg-surface-container-high transition-colors cursor-pointer';
+      ? 'segment-pill-btn bg-primary text-on-primary border border-primary shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1'
+      : 'segment-pill-btn bg-surface-container-lowest text-on-surface border border-outline-variant hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1';
   }
 
   shiftsForEmployee(employeeId: string): WorkShiftDto[] {
