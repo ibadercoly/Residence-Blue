@@ -31,18 +31,68 @@ interface DayColumn {
   dateKey: string;
   label: string;
   shortLabel: string;
+  dayNameShort: string;
+  dayMonthShort: string;
+  dayCardTitle: string;
 }
+
+const SHORT_WEEKDAYS_FR: Record<number, string> = {
+  0: 'Dim',
+  1: 'Lun',
+  2: 'Mar',
+  3: 'Mer',
+  4: 'Jeu',
+  5: 'Ven',
+  6: 'Sam',
+};
+
+const CAPITALIZED_MONTHS_SHORT_FR = [
+  'janv.',
+  'févr.',
+  'mars',
+  'avr.',
+  'mai',
+  'juin',
+  'juil.',
+  'août',
+  'sept.',
+  'oct.',
+  'nov.',
+  'déc.',
+];
 
 @Component({
   selector: 'app-planning-personnel-page',
   standalone: true,
   imports: [CommonModule, FormsModule, ModalShellComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block w-full max-w-full overflow-x-hidden' },
+  host: {
+    class: 'block w-full max-w-full overflow-x-hidden box-border',
+  },
+  styles: [`
+    :host {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+      box-sizing: border-box;
+    }
+    .planning-grid-desktop {
+      display: grid;
+      width: 100%;
+      box-sizing: border-box;
+      grid-template-columns: minmax(118px, 1.3fr) repeat(7, minmax(0, 1fr));
+    }
+    @media (min-width: 1280px) {
+      .planning-grid-desktop {
+        grid-template-columns: minmax(160px, 1.35fr) repeat(7, minmax(100px, 1fr));
+      }
+    }
+  `],
   template: `
     <div
       data-testid="planning-personnel-page"
-      class="w-full max-w-7xl mx-auto px-3 sm:px-6 py-6 space-y-6 font-['Manrope'] text-[18px] text-slate-900"
+      class="w-full max-w-full overflow-x-hidden box-border mx-auto px-3 sm:px-6 py-6 space-y-6 font-['Manrope'] text-[16px] sm:text-[18px] text-on-surface"
     >
       <!-- En-tête de la page -->
       <header class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-5">
@@ -368,155 +418,247 @@ interface DayColumn {
             </section>
           }
 
-          <!-- Barre de contrôle hebdomadaire -->
-          <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-            <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-              <!-- Navigation semaine -->
-              <div class="flex flex-wrap items-center gap-3">
+          <!-- Barre de contrôle hebdomadaire et grille moderne -->
+          <section
+            class="w-full max-w-full box-border rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-4 sm:p-6 shadow-[0_2px_12px_rgba(10,37,64,0.06)] space-y-6"
+          >
+            <!-- En-tête à 3 zones : Titre à gauche, Navigation semaine au centre, Filtres pilules + Action à droite -->
+            <div
+              data-testid="global-toolbar"
+              class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-outline-variant/25 pb-5"
+            >
+              <!-- Gauche : Titre -->
+              <div class="min-w-0 shrink-0">
+                <h2
+                  data-testid="global-planning-title"
+                  class="text-[20px] sm:text-[22px] font-extrabold text-inverse-surface tracking-tight flex items-center gap-2"
+                >
+                  <span class="material-symbols-outlined text-[24px] text-primary" aria-hidden="true">
+                    calendar_view_week
+                  </span>
+                  <span>Planning de l'équipe</span>
+                </h2>
+              </div>
+
+              <!-- Centre : Navigation semaine bien alignée -->
+              <div
+                data-testid="global-week-nav"
+                class="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-outline-variant/35 bg-surface-container-low p-1.5"
+              >
                 <button
                   type="button"
                   (click)="shiftWeek(-7)"
                   data-testid="btn-prev-week"
-                  class="inline-flex min-h-[64px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-[18px] font-bold text-[#0A2540] hover:bg-slate-50 cursor-pointer"
+                  class="inline-flex min-h-[48px] items-center justify-center gap-1 rounded-xl bg-surface-container-lowest border border-outline-variant/30 px-3.5 py-2 text-[16px] font-bold text-inverse-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
-                  <span class="material-symbols-outlined text-[22px]" aria-hidden="true">chevron_left</span>
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_left</span>
                   <span>Semaine préc.</span>
                 </button>
-                <span class="text-[18px] font-extrabold text-[#0A2540] px-2">
-                  Semaine du {{ weekStartKey() }}
+                <span
+                  data-testid="global-week-range-label"
+                  class="px-3 py-1.5 text-center text-[16px] font-extrabold text-inverse-surface"
+                >
+                  {{ weekRangeLabel() }}
                 </span>
                 <button
                   type="button"
                   (click)="shiftWeek(7)"
                   data-testid="btn-next-week"
-                  class="inline-flex min-h-[64px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-[18px] font-bold text-[#0A2540] hover:bg-slate-50 cursor-pointer"
+                  class="inline-flex min-h-[48px] items-center justify-center gap-1 rounded-xl bg-surface-container-lowest border border-outline-variant/30 px-3.5 py-2 text-[16px] font-bold text-inverse-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <span>Semaine suiv.</span>
-                  <span class="material-symbols-outlined text-[22px]" aria-hidden="true">chevron_right</span>
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_right</span>
                 </button>
               </div>
 
-              <!-- Filtre par rôle et création -->
-              <div class="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  (click)="setRoleFilter('TOUS')"
-                  data-testid="filter-role-TOUS"
-                  [class]="filterButtonClass('TOUS')"
+              <!-- Droite : Filtres pilules + bouton Planifier -->
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div
+                  role="group"
+                  aria-label="Filtrer par équipe"
+                  class="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-surface-container-low p-1.5 border border-outline-variant/30"
                 >
-                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">groups</span>
-                  <span>Tous</span>
-                </button>
-                <button
-                  type="button"
-                  (click)="setRoleFilter('CUISINIER')"
-                  data-testid="filter-role-CUISINIER"
-                  [class]="filterButtonClass('CUISINIER')"
-                >
-                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant</span>
-                  <span>Cuisinier</span>
-                </button>
-                <button
-                  type="button"
-                  (click)="setRoleFilter('HOUSEKEEPING')"
-                  data-testid="filter-role-HOUSEKEEPING"
-                  [class]="filterButtonClass('HOUSEKEEPING')"
-                >
-                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">cleaning_services</span>
-                  <span>Ménage</span>
-                </button>
+                  <button
+                    type="button"
+                    (click)="setRoleFilter('TOUS')"
+                    data-testid="filter-role-TOUS"
+                    [class]="filterButtonClass('TOUS')"
+                  >
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">groups</span>
+                    <span>Tous</span>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="setRoleFilter('CUISINIER')"
+                    data-testid="filter-role-CUISINIER"
+                    [class]="filterButtonClass('CUISINIER')"
+                  >
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">restaurant</span>
+                    <span>Cuisinier</span>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="setRoleFilter('HOUSEKEEPING')"
+                    data-testid="filter-role-HOUSEKEEPING"
+                    [class]="filterButtonClass('HOUSEKEEPING')"
+                  >
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cleaning_services</span>
+                    <span>Ménage</span>
+                  </button>
+                </div>
 
                 <button
                   type="button"
                   (click)="openCreateShiftModal()"
                   data-testid="btn-open-create-shift"
-                  class="inline-flex min-h-[64px] items-center justify-center gap-2 rounded-xl bg-[#0A2540] hover:bg-[#13385c] px-5 py-3 text-[18px] font-bold text-white shadow-sm cursor-pointer"
+                  class="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-container px-5 py-2.5 text-[16px] font-bold text-on-primary shadow-[0_2px_10px_rgba(10,37,64,0.14)] transition-colors cursor-pointer"
                 >
-                  <span class="material-symbols-outlined text-[22px]" aria-hidden="true">add_circle</span>
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_circle</span>
                   <span>Planifier un service</span>
                 </button>
               </div>
             </div>
 
-            <!-- Vue Mobile / Tablette (< 1024px) : empilée sans aucun scroll horizontal -->
-            <div class="lg:hidden space-y-4" data-testid="global-mobile-cards">
-              @for (emp of filteredEmployees(); track emp.id) {
-                <article class="rounded-2xl border border-slate-300 bg-slate-50 p-4 space-y-3">
-                  <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                    <span class="text-[20px] font-bold text-[#0A2540]">{{ emp.fullName }}</span>
-                    <span class="rounded-full bg-slate-200 px-3 py-1 text-[18px] font-semibold text-slate-900">
-                      {{ tradeLabel(emp.role) }}
+            <!-- Vue Mobile / Tablette (< 1024px) : liste verticale par JOUR, 0 scroll horizontal -->
+            <div class="lg:hidden w-full space-y-4 box-border" data-testid="global-mobile-cards">
+              @for (col of weekDays(); track col.dateKey) {
+                <article
+                  [attr.data-testid]="'mobile-day-card-' + col.dateKey"
+                  class="w-full box-border rounded-2xl border border-outline-variant/35 bg-surface-container-lowest shadow-[0_2px_10px_rgba(10,37,64,0.06)] overflow-hidden"
+                >
+                  <header class="flex items-center justify-between gap-2 bg-surface-container-low px-4 py-3.5 border-b border-outline-variant/25">
+                    <h3 class="text-[18px] font-extrabold text-inverse-surface capitalize">
+                      {{ col.dayCardTitle }}
+                    </h3>
+                    <span class="text-[16px] font-semibold text-on-surface-variant">
+                      {{ col.dayMonthShort }}
                     </span>
+                  </header>
+
+                  <div class="divide-y divide-outline-variant/20">
+                    @for (emp of filteredEmployees(); track emp.id) {
+                      <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="min-w-0">
+                          <p class="text-[16px] font-bold text-inverse-surface break-words">
+                            {{ emp.fullName }}
+                          </p>
+                          <p class="text-[16px] text-on-surface-variant">
+                            {{ tradeLabel(emp.role) }}
+                          </p>
+                        </div>
+
+                        <div class="flex flex-col gap-2 sm:items-end">
+                          @if (shiftsForEmployeeDay(emp.id, col.dateKey).length === 0) {
+                            <span
+                              class="inline-flex items-center rounded-xl bg-surface-container-low px-3.5 py-2 text-[16px] italic text-on-surface-variant"
+                            >
+                              Repos
+                            </span>
+                          } @else {
+                            @for (shift of shiftsForEmployeeDay(emp.id, col.dateKey); track shift.id) {
+                              <button
+                                type="button"
+                                (click)="openEditShiftModal(shift)"
+                                [attr.data-testid]="'mobile-shift-cell-' + shift.id"
+                                [class]="shiftCardClass(shift.statut) + ' w-full sm:w-auto text-left'"
+                              >
+                                <div class="flex flex-wrap items-center justify-between gap-3">
+                                  <span class="text-[16px] font-extrabold text-inverse-surface">
+                                    {{ shift.heureDebut }} - {{ shift.heureFin }}
+                                  </span>
+                                  <span [class]="compactStatusBadgeClass(shift.statut)">
+                                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                      {{ statusIcon(shift.statut) }}
+                                    </span>
+                                    <span>{{ statusLabel(shift.statut) }}</span>
+                                  </span>
+                                </div>
+                              </button>
+                            }
+                          }
+                        </div>
+                      </div>
+                    }
                   </div>
-                  @if (shiftsForEmployee(emp.id).length === 0) {
-                    <p class="text-[18px] text-slate-700">Aucun service cette semaine.</p>
-                  } @else {
-                    <div class="space-y-2">
-                      @for (shift of shiftsForEmployee(emp.id); track shift.id) {
-                        <button
-                          type="button"
-                          (click)="openEditShiftModal(shift)"
-                          class="w-full min-h-[64px] rounded-xl border border-slate-300 bg-white p-3 text-left flex flex-wrap items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span class="text-[18px] font-bold text-[#0A2540]">
-                            {{ formatDateFr(shift.date) }} &bull; {{ shift.heureDebut }}–{{ shift.heureFin }}
-                          </span>
-                          <span [class]="statusBadgeClass(shift.statut)">
-                            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">{{ statusIcon(shift.statut) }}</span>
-                            <span>{{ statusLabel(shift.statut) }}</span>
-                          </span>
-                        </button>
-                      }
-                    </div>
-                  }
                 </article>
               }
             </div>
 
-            <!-- Vue Bureau (>= 1024px) : calendrier hebdomadaire par employé et par jour -->
-            <div class="hidden lg:block w-full overflow-x-auto" data-testid="global-desktop-grid">
-              <table class="w-full border-collapse text-left text-[18px]">
-                <thead>
-                  <tr class="border-b-2 border-slate-300 bg-slate-100 text-[#0A2540]">
-                    <th class="p-3 font-extrabold min-w-[200px]">Employé</th>
+            <!-- Vue Bureau (>= 1024px) : CSS Grid moderne, fluide et sans scroll horizontal -->
+            <div
+              class="hidden lg:block w-full box-border rounded-2xl border border-outline-variant/35 bg-surface-container-lowest shadow-[0_2px_12px_rgba(10,37,64,0.05)] overflow-hidden"
+              data-testid="global-desktop-grid"
+            >
+              <!-- En-tête CSS Grid -->
+              <div
+                class="planning-grid-desktop bg-surface-container-low border-b border-outline-variant/35"
+                role="row"
+              >
+                <div class="p-4 font-extrabold text-[16px] text-inverse-surface flex items-center">
+                  Employé
+                </div>
+                @for (col of weekDays(); track col.dateKey) {
+                  <div
+                    class="p-3 border-l border-outline-variant/25 flex flex-col items-center justify-center text-center min-w-0"
+                  >
+                    <span class="text-[16px] font-extrabold text-inverse-surface leading-tight">
+                      {{ col.dayNameShort }}
+                    </span>
+                    <span class="text-[14px] font-semibold text-on-surface-variant mt-0.5">
+                      {{ col.dayMonthShort }}
+                    </span>
+                  </div>
+                }
+              </div>
+
+              <!-- Lignes Employés -->
+              <div class="divide-y divide-outline-variant/25">
+                @for (emp of filteredEmployees(); track emp.id) {
+                  <div class="planning-grid-desktop items-stretch" role="row">
+                    <!-- Nom de l'employé (passage sur 2 lignes autorisé sans élargir) -->
+                    <div class="p-4 min-w-0 flex flex-col justify-center">
+                      <span class="text-[16px] font-bold text-inverse-surface leading-snug break-words">
+                        {{ emp.fullName }}
+                      </span>
+                      <span class="text-[15px] text-on-surface-variant mt-0.5 truncate">
+                        {{ tradeLabel(emp.role) }}
+                      </span>
+                    </div>
+
+                    <!-- Cellules des 7 jours -->
                     @for (col of weekDays(); track col.dateKey) {
-                      <th class="p-3 font-extrabold min-w-[140px]">{{ col.shortLabel }}</th>
-                    }
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (emp of filteredEmployees(); track emp.id) {
-                    <tr class="border-b border-slate-200 align-top">
-                      <td class="p-3">
-                        <div class="font-bold text-[#0A2540]">{{ emp.fullName }}</div>
-                        <div class="text-[18px] text-slate-700">{{ tradeLabel(emp.role) }}</div>
-                      </td>
-                      @for (col of weekDays(); track col.dateKey) {
-                        <td class="p-2 space-y-2">
+                      <div class="p-2.5 border-l border-outline-variant/20 min-w-0 flex flex-col gap-2 justify-center">
+                        @if (shiftsForEmployeeDay(emp.id, col.dateKey).length === 0) {
+                          <div
+                            class="w-full min-h-[64px] rounded-xl bg-surface-container-low/75 border border-dashed border-outline-variant/30 flex items-center justify-center px-2 py-2"
+                          >
+                            <span class="text-[16px] italic text-on-surface-variant">Repos</span>
+                          </div>
+                        } @else {
                           @for (shift of shiftsForEmployeeDay(emp.id, col.dateKey); track shift.id) {
                             <button
                               type="button"
                               (click)="openEditShiftModal(shift)"
                               [attr.data-testid]="'global-shift-cell-' + shift.id"
-                              class="w-full min-h-[64px] rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 p-2.5 text-left space-y-1 cursor-pointer"
+                              [class]="shiftCardClass(shift.statut) + ' w-full min-w-0 text-left'"
                             >
-                              <div class="font-bold text-[#0A2540] text-[18px]">
-                                {{ shift.heureDebut }}–{{ shift.heureFin }}
+                              <div class="text-[16px] font-extrabold text-inverse-surface leading-tight break-words">
+                                {{ shift.heureDebut }} - {{ shift.heureFin }}
                               </div>
-                              <div [class]="statusBadgeClass(shift.statut)">
-                                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                              <div [class]="compactStatusBadgeClass(shift.statut) + ' mt-1.5'">
+                                <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
                                   {{ statusIcon(shift.statut) }}
                                 </span>
-                                <span>{{ statusLabel(shift.statut) }}</span>
+                                <span class="break-words">{{ statusLabel(shift.statut) }}</span>
                               </div>
                             </button>
                           }
-                        </td>
-                      }
-                    </tr>
-                  }
-                </tbody>
-              </table>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
             </div>
           </section>
         </div>
@@ -891,16 +1033,35 @@ export class PlanningPersonnelPageComponent implements OnInit {
     for (let i = 0; i < 7; i += 1) {
       const dateKey = addDaysToDateKey(start, i);
       const dt = new Date(`${dateKey}T12:00:00.000Z`);
-      const shortLabel = dt.toLocaleDateString('fr-FR', {
-        timeZone: 'Africa/Dakar',
-        weekday: 'short',
-        day: '2-digit',
-        month: '2-digit',
+      const dayNameShort = SHORT_WEEKDAYS_FR[dt.getUTCDay()] || 'Jour';
+      const dayNum = String(dt.getUTCDate()).padStart(2, '0');
+      const monthNum = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const dayMonthShort = `${dayNum}/${monthNum}`;
+      const shortLabel = `${dayNameShort} ${dayMonthShort}`;
+      cols.push({
+        dateKey,
+        label: this.formatDateFr(dateKey),
+        shortLabel,
+        dayNameShort,
+        dayMonthShort,
+        dayCardTitle: this.formatDateFr(dateKey),
       });
-      cols.push({ dateKey, label: this.formatDateFr(dateKey), shortLabel });
     }
     return cols;
   });
+
+  readonly weekRangeLabel = computed<string>(() => this.formatWeekRangeLabel(this.weekStartKey()));
+
+  formatWeekRangeLabel(startDateKey: string): string {
+    const endDateKey = addDaysToDateKey(startDateKey, 6);
+    const startDt = new Date(`${startDateKey}T12:00:00.000Z`);
+    const endDt = new Date(`${endDateKey}T12:00:00.000Z`);
+    const sDay = String(startDt.getUTCDate()).padStart(2, '0');
+    const eDay = String(endDt.getUTCDate()).padStart(2, '0');
+    const sMonth = CAPITALIZED_MONTHS_SHORT_FR[startDt.getUTCMonth()] || '';
+    const eMonth = CAPITALIZED_MONTHS_SHORT_FR[endDt.getUTCMonth()] || '';
+    return `Semaine du ${sDay} ${sMonth} au ${eDay} ${eMonth}`;
+  }
 
   readonly filteredEmployees = computed(() => {
     const role = this.roleFilter();
@@ -1003,8 +1164,8 @@ export class PlanningPersonnelPageComponent implements OnInit {
   filterButtonClass(role: string): string {
     const active = this.roleFilter() === role;
     return active
-      ? 'inline-flex min-h-[64px] items-center justify-center gap-2 rounded-xl bg-[#005e6a] px-4 py-3 text-[18px] font-bold text-white cursor-pointer'
-      : 'inline-flex min-h-[64px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-[18px] font-bold text-[#0A2540] hover:bg-slate-50 cursor-pointer';
+      ? 'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-2 text-[16px] font-bold text-on-primary shadow-sm transition-colors cursor-pointer'
+      : 'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-transparent px-4 py-2 text-[16px] font-semibold text-inverse-surface hover:bg-surface-container-high transition-colors cursor-pointer';
   }
 
   shiftsForEmployee(employeeId: string): WorkShiftDto[] {
@@ -1040,7 +1201,7 @@ export class PlanningPersonnelPageComponent implements OnInit {
   statusIcon(statut: WorkShiftStatus): string {
     switch (statut) {
       case 'PLANIFIE':
-        return 'event_available';
+        return 'check_circle';
       case 'EN_COURS':
         return 'play_circle';
       case 'TERMINE':
@@ -1051,6 +1212,43 @@ export class PlanningPersonnelPageComponent implements OnInit {
         return 'swap_horiz';
       default:
         return 'info';
+    }
+  }
+
+  shiftCardClass(statut: WorkShiftStatus): string {
+    const base =
+      'rounded-xl border p-2.5 shadow-[0_2px_8px_rgba(10,37,64,0.06)] transition-all hover:shadow-md cursor-pointer';
+    switch (statut) {
+      case 'PLANIFIE':
+        return `${base} bg-emerald-50 border-emerald-200 hover:bg-emerald-100/70`;
+      case 'EN_COURS':
+        return `${base} bg-sky-50 border-sky-200 hover:bg-sky-100/70`;
+      case 'ABSENT':
+        return `${base} bg-rose-50 border-rose-200 hover:bg-rose-100/70`;
+      case 'REMPLACE':
+        return `${base} bg-amber-50 border-amber-200 hover:bg-amber-100/70`;
+      case 'TERMINE':
+      default:
+        return `${base} bg-surface-container-low border-outline-variant/40 hover:bg-surface-container-high`;
+    }
+  }
+
+  compactStatusBadgeClass(statut: WorkShiftStatus): string {
+    const base =
+      'inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-full px-2 py-0.5 text-[16px] font-semibold leading-snug';
+    switch (statut) {
+      case 'PLANIFIE':
+        return `${base} bg-emerald-100 text-emerald-950`;
+      case 'EN_COURS':
+        return `${base} bg-sky-100 text-sky-950`;
+      case 'TERMINE':
+        return `${base} bg-surface-container-high text-on-surface`;
+      case 'ABSENT':
+        return `${base} bg-rose-100 text-rose-950`;
+      case 'REMPLACE':
+        return `${base} bg-amber-100 text-amber-950`;
+      default:
+        return `${base} bg-surface-container-low text-on-surface`;
     }
   }
 

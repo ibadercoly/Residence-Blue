@@ -219,23 +219,114 @@ test.describe('Planning du personnel (E2E complet, isolation employé et respons
     await hkCtx.close();
   });
 
-  test('7. Responsive strict : aucun scroll horizontal à 360, 768, 1024 et 1440 px', async ({
+  test('7. Design sans tableau HTML, navigation semaine, liste mobile par jour et 0 scroll horizontal à 360/768/1024/1440 px', async ({
     browser,
+    request,
   }) => {
-    const viewports = [360, 768, 1024, 1440];
+    // Créer un shift sur la semaine courante pour vérifier le rendu réel des cartes et cases Repos
+    const todayKey = getDakarDateKey();
+    const dirHeaders = await getApiAuthHeaders(request, dirUser.email, dirUser.password);
+    const shiftRes = await request.post('/api/shifts', {
+      headers: dirHeaders,
+      data: {
+        employeeId: cookA.id,
+        date: todayKey,
+        heureDebut: '15:00',
+        heureFin: '20:00',
+      },
+    });
+    expect(shiftRes.status()).toBe(201);
+    const seededShift = await shiftRes.json();
+    createdShiftIds.push(seededShift.id);
+
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctx.newPage();
     await loginViaUi(page, dirUser.email, dirUser.password);
     await page.goto('/planning-personnel');
     await expect(page.getByTestId('planning-personnel-page')).toBeVisible();
+    await expect(page.getByTestId('global-planning-title')).toContainText("Planning de l'équipe");
 
-    for (const width of viewports) {
+    // 7.1 Pas de tableau <table> HTML sur desktop, CSS Grid actif + cartes de shift + Repos
+    const desktopGrid = page.getByTestId('global-desktop-grid');
+    await expect(desktopGrid).toBeVisible();
+    await expect(desktopGrid.locator('table')).toHaveCount(0);
+    await expect(page.getByTestId(`global-shift-cell-${seededShift.id}`)).toContainText('15:00 - 20:00');
+    await expect(page.getByTestId(`global-shift-cell-${seededShift.id}`)).toContainText('Planifié');
+    await expect(desktopGrid).toContainText('Repos');
+
+    // 7.2 Navigation semaine préc/suiv + ouverture Planifier un service
+    const initialRange = (await page.getByTestId('global-week-range-label').innerText()).trim();
+    await page.getByTestId('btn-next-week').click();
+    await expect(page.getByTestId('global-week-range-label')).not.toHaveText(initialRange);
+    await page.getByTestId('btn-prev-week').click();
+    await expect(page.getByTestId('global-week-range-label')).toHaveText(initialRange);
+
+    await page.getByTestId('btn-open-create-shift').click();
+    await expect(page.getByTestId('modal-shift-form')).toBeVisible();
+    await page.getByTestId('modal-shift-form').getByRole('button', { name: 'Fermer' }).first().click();
+    await expect(page.getByTestId('modal-shift-form')).toBeHidden();
+
+    // 7.3 Responsive : aucun scroll horizontal ni chevauchement de boutons à 360, 768, 1024 et 1440 px
+    for (const width of [360, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      const overflow = await page.evaluate(() => {
-        const doc = document.documentElement;
-        return doc.scrollWidth > doc.clientWidth;
+
+      if (width < 1024) {
+        await expect(page.getByTestId('global-mobile-cards')).toBeVisible();
+        await expect(page.getByTestId('global-desktop-grid')).toBeHidden();
+        await expect(page.getByTestId(`mobile-day-card-${todayKey}`)).toBeVisible();
+        await expect(page.getByTestId(`mobile-shift-cell-${seededShift.id}`)).toContainText('15:00 - 20:00');
+      } else {
+        await expect(page.getByTestId('global-desktop-grid')).toBeVisible();
+        await expect(page.getByTestId('global-mobile-cards')).toBeHidden();
+      }
+
+      const layoutMetrics = await page.evaluate(() => {
+        const bodyOverflow = document.body.scrollWidth > document.body.clientWidth;
+        const docOverflow =
+          document.documentElement.scrollWidth > document.documentElement.clientWidth;
+
+        const controls = Array.from(
+          document.querySelectorAll(
+            '[data-testid="global-toolbar"] button, [data-testid="global-toolbar"] a',
+          ),
+        ).map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            testId: el.getAttribute('data-testid') || el.textContent?.trim() || '',
+            left: r.left,
+            right: r.right,
+            top: r.top,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+          };
+        });
+
+        const outOfViewport = controls.filter(
+          (c) => c.width > 0 && (c.left < -1 || c.right > window.innerWidth + 1),
+        );
+
+        let overlapPair: string | null = null;
+        for (let i = 0; i < controls.length; i += 1) {
+          for (let j = i + 1; j < controls.length; j += 1) {
+            const a = controls[i];
+            const b = controls[j];
+            if (a.width === 0 || b.width === 0) continue;
+            const horiz = a.left < b.right - 1 && b.left < a.right - 1;
+            const vert = a.top < b.bottom - 1 && b.top < a.bottom - 1;
+            if (horiz && vert) {
+              overlapPair = `${a.testId} <-> ${b.testId}`;
+            }
+          }
+        }
+
+        return { bodyOverflow, docOverflow, outOfViewport, overlapPair };
       });
-      expect(overflow).toBe(false);
+
+      expect(layoutMetrics.bodyOverflow).toBe(false);
+      expect(layoutMetrics.docOverflow).toBe(false);
+      expect(layoutMetrics.outOfViewport).toEqual([]);
+      expect(layoutMetrics.overlapPair).toBeNull();
     }
 
     await ctx.close();

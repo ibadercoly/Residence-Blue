@@ -8,15 +8,23 @@ import { PlanningPersonnelPageComponent } from './planning-personnel-page.compon
 describe('PlanningPersonnelPageComponent & Shifts helpers', () => {
   it('associe toujours une icône et un libellé français à chaque statut de shift', () => {
     const proto = PlanningPersonnelPageComponent.prototype;
-    expect(proto.statusIcon('PLANIFIE')).toBe('event_available');
+    expect(proto.statusIcon('PLANIFIE')).toBe('check_circle');
     expect(proto.statusLabel('PLANIFIE')).toBe('Planifié');
     expect(proto.statusIcon('ABSENT')).toBe('person_off');
     expect(proto.statusLabel('ABSENT')).toBe('Absent');
     expect(proto.statusIcon('REMPLACE')).toBe('swap_horiz');
     expect(proto.statusLabel('REMPLACE')).toBe('Remplacé');
 
+    expect(proto.shiftCardClass('PLANIFIE')).toContain('bg-emerald-50');
+    expect(proto.compactStatusBadgeClass('PLANIFIE')).toContain('bg-emerald-100');
+
     expect(proto.replacementIcon('EN_ATTENTE_COLLEGUE')).toBe('hourglass_empty');
     expect(proto.replacementLabel('EN_ATTENTE_DIRECTION')).toBe('En attente de la Direction');
+  });
+
+  it('formate la plage de semaine lisiblement en français', () => {
+    const proto = PlanningPersonnelPageComponent.prototype;
+    expect(proto.formatWeekRangeLabel('2026-11-30')).toBe('Semaine du 30 nov. au 06 déc.');
   });
 
   it('autorise le bouton Je ne peux pas venir uniquement sur un shift futur PLANIFIE sans demande en cours', () => {
