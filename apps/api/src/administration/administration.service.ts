@@ -320,7 +320,6 @@ export class AdministrationService {
       isProtectedDirector: isDirector,
       mustChangePassword: Boolean(u.mustChangePassword),
       starterProfile: resolvedStarter as StarterProfileKey,
-      workDays: Array.isArray(u.workDays) ? [...u.workDays].sort((a: number, b: number) => a - b) : [],
       screenAccess,
       specialPermissions,
       totpEnabled: Boolean(u.totpEnabled),
@@ -429,7 +428,6 @@ export class AdministrationService {
           starterProfile,
           screenAccess: screenAccess as any,
           specialPermissions: specialPermissions as any,
-          workDays: Array.isArray(dto.workDays) ? dto.workDays : [],
         },
       });
 
@@ -444,7 +442,6 @@ export class AdministrationService {
           role: user.role,
           screenAccess,
           specialPermissions,
-          workDays: user.workDays,
           mustChangePassword: true,
         },
         ip,
@@ -527,7 +524,6 @@ export class AdministrationService {
           starterProfile,
           screenAccess: screenAccess as any,
           specialPermissions: specialPermissions as any,
-          ...(Array.isArray(dto.workDays) ? { workDays: dto.workDays } : {}),
         },
       });
 
@@ -540,7 +536,6 @@ export class AdministrationService {
           fullName: user.fullName,
           starterProfile,
           role: user.role,
-          workDays: user.workDays,
           screenAccess,
           specialPermissions,
         },

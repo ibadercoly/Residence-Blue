@@ -113,8 +113,6 @@ model User {
   targetedInterventions      RoomInterventionRequest[] @relation("TargetedInterventions")
   targetedOrders             RestaurantOrder[]          @relation("TargetedOrders")
   assignedRooms              Room[]                     @relation("AssignedHousekeeper")
-  workDays                   Int[]                      @default([]) @map("work_days")
-  staffDayExceptions         DailyStaffException[]
   workShifts                 WorkShift[]                @relation("WorkShiftEmployee")
   replacementRequestsAsked   ShiftReplacementRequest[]  @relation("ShiftReplacementDemandeur")
   replacementRequestsOffered ShiftReplacementRequest[]  @relation("ShiftReplacementRemplacant")
@@ -772,30 +770,6 @@ model NotificationRead {
   @@map("notification_reads")
 }
 
-enum DailyStaffExceptionType {
-  ABSENT
-  REMPLACEMENT
-  FIN_DE_JOURNEE
-}
-
-// Exceptions de la journée de service (04:00 -> 04:00, Dakar). La date de
-// service est stockée en AAAA-MM-JJ pour qu'une exception de la veille n'ait
-// plus aucun effet après 04:00.
-model DailyStaffException {
-  id            String                 @id @default(uuid()) @db.Uuid
-  userId        String                 @map("user_id") @db.Uuid
-  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  serviceDate   String                 @map("service_date") @db.VarChar(10)
-  type          DailyStaffExceptionType
-  createdById   String?                @map("created_by_id") @db.Uuid
-  createdByName String?                @map("created_by_name")
-  createdAt     DateTime               @default(now()) @map("created_at")
-
-  @@unique([userId, serviceDate, type])
-  @@index([serviceDate, type])
-  @@map("daily_staff_exceptions")
-}
-
 enum WorkShiftStatus {
   PLANIFIE
   EN_COURS
@@ -835,12 +809,18 @@ model WorkShift {
   heureDebut          String                    @map("heure_debut") @db.VarChar(5)
   heureFin            String                    @map("heure_fin") @db.VarChar(5)
   statut              WorkShiftStatus           @default(PLANIFIE)
+  teamName            String?                   @map("team_name")
+  isReplacement       Boolean                   @default(false) @map("is_replacement")
+  replacedShiftId     String?                   @map("replaced_shift_id") @db.Uuid
+  replacedShift       WorkShift?                @relation("WorkShiftReplacementLink", fields: [replacedShiftId], references: [id], onDelete: SetNull)
+  replacements        WorkShift[]               @relation("WorkShiftReplacementLink")
   notes               String?                   @db.Text
   createdAt           DateTime                  @default(now()) @map("created_at")
   replacementRequests ShiftReplacementRequest[]
 
   @@index([employeeId, date])
   @@index([date, statut])
+  @@index([replacedShiftId])
   @@map("work_shifts")
 }
 

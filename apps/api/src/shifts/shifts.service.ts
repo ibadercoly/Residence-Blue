@@ -5,10 +5,12 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, Role, ShiftReplacementStatus, WorkShiftStatus } from '@prisma/client';
 import {
   addDaysToDateKey,
+  deriveShiftTeamLabel,
   doShiftWindowsOverlap,
   getDakarDateKey,
   getWeekStartMondayKey,
@@ -18,6 +20,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { StaffEventsService } from '../daily-staff/staff-events.service';
+import { DailyStaffService } from '../daily-staff/daily-staff.service';
 import {
   CreateReplacementDto,
   CreateShiftDto,
@@ -82,6 +86,9 @@ function formatShiftResponse(shift: any) {
     employeeId: shift.employeeId,
     date: toDateKeyFromDb(shift.date),
     templateId: shift.templateId ?? null,
+    teamName: shift.teamName ?? deriveShiftTeamLabel(shift),
+    isReplacement: Boolean(shift.isReplacement),
+    replacedShiftId: shift.replacedShiftId ?? null,
     heureDebut: shift.heureDebut,
     heureFin: shift.heureFin,
     statut: shift.statut,
@@ -138,12 +145,15 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly staffEvents?: StaffEventsService,
+    @Optional() private readonly dailyStaffService?: DailyStaffService,
   ) {}
 
   onModuleInit(): void {
     if (process.env.NODE_ENV !== 'test' && !this.reminderTimer) {
       this.reminderTimer = setInterval(() => {
         void this.checkAndSendTomorrowReminders().catch(() => undefined);
+        void this.dailyStaffService?.checkAndAlertUncoveredUpcomingShifts().catch(() => undefined);
       }, 60_000);
       this.reminderTimer.unref?.();
     }
@@ -387,11 +397,13 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('Employé introuvable ou inactif.');
     }
 
+    let templateNom: string | null = null;
     if (dto.templateId) {
       const tpl = await this.prisma.shiftTemplate.findUnique({ where: { id: dto.templateId } });
       if (!tpl) {
         throw new BadRequestException('Horaire type introuvable.');
       }
+      templateNom = tpl.nom;
     }
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -407,6 +419,11 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
           employeeId: employee.id,
           date: toDateOnlyUtc(dto.date),
           templateId: dto.templateId ?? null,
+          teamName: deriveShiftTeamLabel({
+            teamName: templateNom,
+            heureDebut: dto.heureDebut,
+            heureFin: dto.heureFin,
+          }),
           heureDebut: dto.heureDebut,
           heureFin: dto.heureFin,
           statut: WorkShiftStatus.PLANIFIE,
@@ -437,6 +454,7 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
       return shift;
     });
 
+    this.staffEvents?.emitOverviewChanged('shift_created', dto.date);
     return formatShiftResponse(created);
   }
 
@@ -522,6 +540,7 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
       return saved;
     });
 
+    this.staffEvents?.emitOverviewChanged('shift_updated', nextDateKey);
     return formatShiftResponse(updated);
   }
 
@@ -554,6 +573,7 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
       await tx.workShift.delete({ where: { id: shiftId } });
     });
 
+    this.staffEvents?.emitOverviewChanged('shift_deleted', toDateKeyFromDb(existing.date));
     return { ok: true, id: shiftId };
   }
 
@@ -633,6 +653,7 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
       importantAlert: true,
     });
 
+    this.staffEvents?.emitOverviewChanged('shift_absent', dateKey);
     return formatShiftResponse(updated);
   }
 
@@ -936,6 +957,9 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
           heureDebut: req.shift.heureDebut,
           heureFin: req.shift.heureFin,
           statut: WorkShiftStatus.PLANIFIE,
+          teamName: deriveShiftTeamLabel(req.shift),
+          isReplacement: true,
+          replacedShiftId: req.shiftId,
           notes: `Remplacement de ${req.demandeur.fullName}`,
         },
         include: {
@@ -983,6 +1007,8 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
       targetUserIds: [req.demandeurId, req.remplacantId],
       importantAlert: true,
     });
+
+    this.staffEvents?.emitOverviewChanged('shift_replacement_approved', shiftDateKey);
 
     return {
       request: formatReplacementResponse(result.savedRequest),

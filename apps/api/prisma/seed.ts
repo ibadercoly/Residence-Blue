@@ -776,6 +776,13 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
       heureDebut: '15:00',
       heureFin: '20:00',
     },
+    {
+      id: 'a1000000-0000-4000-8000-000000000005',
+      role: Role.MAINTENANCE,
+      nom: 'Matin',
+      heureDebut: '08:00',
+      heureFin: '16:00',
+    },
   ];
   for (const tpl of defaultShiftTemplates) {
     await customPrisma.shiftTemplate.upsert({

@@ -891,13 +891,33 @@ describe('Administration des comptes et modèle d’accès (e2e)', () => {
         starterProfile: 'MENAGE',
         screenAccess: baseScreens,
         specialPermissions: basePerms,
-        // Compte de service planifié aujourd'hui : la journée est requise pour
-        // accéder aux écrans de son métier (équipe du jour).
-        workDays: [1, 2, 3, 4, 5, 6, 7],
       })
       .expect(201);
     const menageId = createdMenage.body.account.id as string;
     createdUserIds.push(menageId);
+    expect(createdMenage.body.account.workDays).toBeUndefined();
+
+    // L'ancien champ workDays et toute ancienne route jours-de-travail sont rejetés (400 / 404)
+    await request(app.getHttpServer())
+      .patch(`/api/administration/comptes/${menageId}`)
+      .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
+      .send({ workDays: [1, 2, 3] })
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/administration/comptes/${menageId}/jours-de-travail`)
+      .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
+      .expect(404);
+
+    // Planifier le service d'aujourd'hui dans Planning de l'équipe (source unique de vérité)
+    await prisma.workShift.create({
+      data: {
+        employeeId: menageId,
+        date: new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`),
+        heureDebut: '00:00',
+        heureFin: '00:00',
+        teamName: 'Journée',
+      },
+    });
 
     // Refus 403 si tentative d'ajouter Restaurant par PATCH
     await request(app.getHttpServer())
@@ -965,7 +985,6 @@ describe('Administration des comptes et modèle d’accès (e2e)', () => {
         isActive: true,
         isPrimaryAdmin: false,
         mustChangePassword: false,
-        workDays: [1, 2, 3, 4, 5, 6, 7],
         passwordHash: await hashPassword('StaleMenage!2026'),
         screenAccess: {
           accueil: 'LECTURE',

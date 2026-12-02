@@ -1,13 +1,13 @@
 import { Role } from '@prisma/client';
 import {
+  MyStaffDayStatusDto,
   StaffDayStatus,
-  StaffExceptionType,
   StaffTrade,
-  computeStaffDayStatus,
+  addDaysToDateKey,
+  computeUserStaffDayStateFromShifts,
   getDakarServiceDateKey,
   getIsoWeekdayFromServiceDateKey,
   isHousekeepingAccount,
-  isInServiceStatus,
   isKitchenAccount,
   normalizeLegacyRole,
 } from '@residence-blue/shared';
@@ -21,6 +21,36 @@ export const STAFF_ROLES: Role[] = [
   Role.MAINTENANCE,
 ];
 
+let testClockFixedMs: number | null = null;
+
+/**
+ * Horloge de service côté serveur : en production/développement, retourne toujours l'heure système réelle.
+ * En environnement de test uniquement (NODE_ENV=test), une horloge fixe peut être injectée pour E2E.
+ */
+export function getStaffClockNow(): Date {
+  if (process.env.NODE_ENV === 'test' && testClockFixedMs !== null) {
+    return new Date(testClockFixedMs);
+  }
+  return new Date();
+}
+
+/** Définit une horloge de test (strictement sans effet hors NODE_ENV=test). */
+export function setTestStaffClockNow(isoOrNull: string | null): string | null {
+  if (process.env.NODE_ENV !== 'test') {
+    return null;
+  }
+  if (!isoOrNull) {
+    testClockFixedMs = null;
+    return null;
+  }
+  const parsed = Date.parse(isoOrNull);
+  if (Number.isNaN(parsed)) {
+    throw new Error('Horodatage de test invalide.');
+  }
+  testClockFixedMs = parsed;
+  return new Date(parsed).toISOString();
+}
+
 /** Métier de service d'un compte, ou null si le compte n'est pas un métier ciblé. */
 export function resolveStaffTrade(user: any): StaffTrade | null {
   if (!user) return null;
@@ -31,94 +61,137 @@ export function resolveStaffTrade(user: any): StaffTrade | null {
   return null;
 }
 
-export interface StaffDayState {
-  serviceDate: string;
-  weekday: number;
+export interface StaffDayState extends MyStaffDayStatusDto {
   trade: StaffTrade | null;
-  status: StaffDayStatus;
-  inService: boolean;
-  exception: {
-    type: StaffExceptionType;
-    createdById: string | null;
-    createdByName: string | null;
-    createdAt: string;
-  } | null;
 }
 
-const EXCEPTION_PRIORITY: StaffExceptionType[] = ['ABSENT', 'FIN_DE_JOURNEE', 'REMPLACEMENT'];
-
-function pickException(rows: any[]): StaffDayState['exception'] {
-  if (!rows || rows.length === 0) return null;
-  const sorted = [...rows].sort(
-    (a, b) =>
-      EXCEPTION_PRIORITY.indexOf(a.type as StaffExceptionType) -
-      EXCEPTION_PRIORITY.indexOf(b.type as StaffExceptionType),
-  );
-  const row = sorted[0];
-  return {
-    type: row.type as StaffExceptionType,
-    createdById: row.createdById ?? null,
-    createdByName: row.createdByName ?? null,
-    createdAt:
-      row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
-  };
+export function formatDbDateKey(value: Date | string): string {
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+  return String(value).slice(0, 10);
 }
 
-/** Calcule l'état de service d'un utilisateur déjà chargé avec ses exceptions du jour. */
-export function computeStateFromUser(user: any, now: Date = new Date()): StaffDayState {
+export function toDateOnlyUtc(dateKey: string): Date {
+  return new Date(`${dateKey}T00:00:00.000Z`);
+}
+
+/** Compte les tâches déjà commencées / confiées à l'employé pour son métier. */
+export async function countActiveStaffTasks(
+  prisma: any,
+  userId: string,
+  trade: StaffTrade,
+  now: Date = getStaffClockNow(),
+): Promise<number> {
+  if (trade === 'CUISINE') {
+    const windowStart = new Date(Math.min(now.getTime(), Date.now()) - 18 * 60 * 60 * 1000);
+    return prisma.restaurantOrder.count({
+      where: {
+        createdAt: { gte: windowStart },
+        OR: [{ targetUserId: userId }, { priseEnChargeById: userId }],
+        status: {
+          in: [
+            'PENDING',
+            'SENT_TO_KITCHEN',
+            'CONFIRMED',
+            'CONFIRMEE',
+            'IN_PREPARATION',
+            'EN_PREPARATION',
+          ],
+        },
+      },
+    });
+  }
+  if (trade === 'TECHNIQUE') {
+    return prisma.roomInterventionRequest.count({
+      where: { targetUserId: userId, status: 'APPROVED' },
+    });
+  }
+  return prisma.room.count({
+    where: { assignedHousekeeperId: userId, status: 'CLEANING' as any },
+  });
+}
+
+/**
+ * Calcule l'état complet d'un employé uniquement depuis ses services planifiés
+ * (`WorkShift`) et l'heure officielle de Dakar.
+ */
+export async function loadStaffDayState(
+  prisma: any,
+  userId: string,
+  now: Date = getStaffClockNow(),
+): Promise<StaffDayState | null> {
+  if (!userId) return null;
   const serviceDate = getDakarServiceDateKey(now);
+  const yesterdayDate = addDaysToDateKey(serviceDate, -1);
   const weekday = getIsoWeekdayFromServiceDateKey(serviceDate);
+
+  const user = await prisma.user.findFirst({
+    where: { id: userId, deletedAt: null, isActive: true },
+    select: {
+      id: true,
+      role: true,
+      starterProfile: true,
+    },
+  });
+  if (!user) return null;
+
   const trade = resolveStaffTrade(user);
   if (!trade) {
     return {
       serviceDate,
       weekday,
       trade: null,
-      status: 'EN_SERVICE',
+      status: 'EN_SERVICE' as StaffDayStatus,
       inService: true,
-      exception: null,
+      inServiceForNew: true,
+      finishingAssignedTasks: false,
+      hasCancelableShiftToday: false,
+      currentShift: null,
+      nextShiftToday: null,
+      message: null,
+      activeTaskCount: 0,
     };
   }
-  const rows: any[] = Array.isArray(user.staffDayExceptions) ? user.staffDayExceptions : [];
-  const status = computeStaffDayStatus({
-    workDays: user.workDays || [],
-    weekday,
-    exceptions: rows.map((r) => ({ type: r.type as StaffExceptionType })),
+
+  const [rawShifts, activeTaskCount] = await Promise.all([
+    prisma.workShift.findMany({
+      where: {
+        employeeId: userId,
+        date: {
+          gte: toDateOnlyUtc(yesterdayDate),
+          lte: toDateOnlyUtc(serviceDate),
+        },
+      },
+      include: {
+        template: { select: { nom: true } },
+      },
+      orderBy: [{ date: 'asc' }, { heureDebut: 'asc' }],
+    }),
+    countActiveStaffTasks(prisma, userId, trade, now),
+  ]);
+
+  const shifts = rawShifts.map((s: any) => ({
+    id: s.id,
+    employeeId: s.employeeId,
+    date: formatDbDateKey(s.date),
+    heureDebut: s.heureDebut,
+    heureFin: s.heureFin,
+    statut: s.statut,
+    teamName: s.teamName ?? null,
+    isReplacement: Boolean(s.isReplacement),
+    template: s.template ?? null,
+    notes: s.notes ?? null,
+  }));
+
+  const computed = computeUserStaffDayStateFromShifts({
+    shifts,
+    now,
+    activeTaskCount,
   });
+
   return {
-    serviceDate,
-    weekday,
+    ...computed,
     trade,
-    status,
-    inService: isInServiceStatus(status),
-    exception: pickException(rows),
   };
-}
-
-/** Charge l'utilisateur et ses exceptions du jour puis calcule son état de service. */
-export async function loadStaffDayState(
-  prisma: any,
-  userId: string,
-  now: Date = new Date(),
-): Promise<StaffDayState | null> {
-  if (!userId) return null;
-  const serviceDate = getDakarServiceDateKey(now);
-  const user = await prisma.user.findFirst({
-    where: { id: userId, deletedAt: null, isActive: true },
-    select: {
-      id: true,
-      role: true,
-      workDays: true,
-      starterProfile: true,
-      staffDayExceptions: { where: { serviceDate } },
-    },
-  });
-  if (!user) return null;
-  return computeStateFromUser(user, now);
-}
-
-/** Annotation de service pour une liste d'utilisateurs (équipe du jour). */
-export function annotateUser(user: any, now: Date = new Date()) {
-  const state = computeStateFromUser(user, now);
-  return { user, state };
 }

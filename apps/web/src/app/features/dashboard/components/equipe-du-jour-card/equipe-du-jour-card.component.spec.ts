@@ -1,4 +1,8 @@
-import { DailyStaffMemberDto, computeStaffDayStatus, getDakarServiceDateKey } from '@residence-blue/shared';
+import {
+  DailyStaffMemberDto,
+  computeUserStaffDayStateFromShifts,
+  getDakarServiceDateKey,
+} from '@residence-blue/shared';
 import { DailyStaffService } from '../../../../core/services/daily-staff.service';
 import { EquipeDuJourCardComponent } from './equipe-du-jour-card.component';
 
@@ -52,29 +56,58 @@ describe('EquipeDuJourCardComponent & DailyStaffService', () => {
     expect(proto.replacementCandidates(members).map((m) => m.id)).toEqual(['2']);
   });
 
-  it('applique la journée de service Dakar 04h -> 04h et les priorités d’état', () => {
-    expect(getDakarServiceDateKey(new Date('2026-12-01T03:59:00.000Z'))).toBe('2026-11-30');
-    expect(getDakarServiceDateKey(new Date('2026-12-01T04:00:00.000Z'))).toBe('2026-12-01');
+  it('calcule la date calendaire Dakar et les priorités de service depuis Planning', () => {
+    expect(getDakarServiceDateKey(new Date('2026-12-01T03:59:00.000Z'))).toBe('2026-12-01');
+    expect(getDakarServiceDateKey(new Date('2026-12-01T23:59:00.000Z'))).toBe('2026-12-01');
 
     expect(
-      computeStaffDayStatus({ workDays: [], weekday: 2, exceptions: [] }),
+      computeUserStaffDayStateFromShifts({
+        shifts: [],
+        now: new Date('2026-12-01T10:00:00.000Z'),
+      }).status,
     ).toBe('REPOS');
     expect(
-      computeStaffDayStatus({ workDays: [], weekday: 2, exceptions: [{ type: 'REMPLACEMENT' }] }),
+      computeUserStaffDayStateFromShifts({
+        shifts: [
+          {
+            id: 's-rep',
+            date: '2026-12-01',
+            heureDebut: '08:00',
+            heureFin: '16:00',
+            statut: 'PLANIFIE',
+            isReplacement: true,
+          },
+        ],
+        now: new Date('2026-12-01T10:00:00.000Z'),
+      }).status,
     ).toBe('REMPLACANT');
     expect(
-      computeStaffDayStatus({
-        workDays: [2],
-        weekday: 2,
-        exceptions: [{ type: 'ABSENT' }, { type: 'REMPLACEMENT' }],
-      }),
+      computeUserStaffDayStateFromShifts({
+        shifts: [
+          {
+            id: 's-abs',
+            date: '2026-12-01',
+            heureDebut: '08:00',
+            heureFin: '16:00',
+            statut: 'ABSENT',
+          },
+        ],
+        now: new Date('2026-12-01T10:00:00.000Z'),
+      }).status,
     ).toBe('ABSENT');
     expect(
-      computeStaffDayStatus({
-        workDays: [2],
-        weekday: 2,
-        exceptions: [{ type: 'FIN_DE_JOURNEE' }],
-      }),
+      computeUserStaffDayStateFromShifts({
+        shifts: [
+          {
+            id: 's-fin',
+            date: '2026-12-01',
+            heureDebut: '08:00',
+            heureFin: '16:00',
+            statut: 'TERMINE',
+          },
+        ],
+        now: new Date('2026-12-01T10:00:00.000Z'),
+      }).status,
     ).toBe('JOURNEE_TERMINEE');
   });
 
