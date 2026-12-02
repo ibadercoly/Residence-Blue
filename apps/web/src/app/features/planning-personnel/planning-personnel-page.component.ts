@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import {
   PLANNING_TRADE_LABELS,
   SHIFT_REPLACEMENT_STATUS_LABELS,
@@ -1203,6 +1204,7 @@ const MONTHS_FULL_FR = [
 export class PlanningPersonnelPageComponent implements OnInit {
   private readonly authService = inject(AuthService, { optional: true });
   private readonly networkService = inject(NetworkService, { optional: true });
+  private readonly route = inject(ActivatedRoute, { optional: true });
   readonly shiftsService = inject(ShiftsService);
 
   readonly isDirector = computed(() => this.authService?.isDirector() ?? false);
@@ -1211,6 +1213,7 @@ export class PlanningPersonnelPageComponent implements OnInit {
   readonly activeTab = signal<'my' | 'global'>('my');
   readonly weekStartKey = signal<string>(getWeekStartMondayKey(getDakarDateKey()));
   readonly roleFilter = signal<string>('TOUS');
+  readonly employeeFilterId = signal<string | null>(null);
 
   readonly templates = this.shiftsService.templates;
   readonly employees = this.shiftsService.employees;
@@ -1343,15 +1346,21 @@ export class PlanningPersonnelPageComponent implements OnInit {
 
   readonly filteredEmployees = computed(() => {
     const role = this.roleFilter();
+    const empId = this.employeeFilterId();
     const all = this.employees();
-    if (role === 'TOUS') return all;
+    let byRole = all;
     if (role === 'CUISINIER') {
-      return all.filter((e) => {
+      byRole = all.filter((e) => {
         const norm = String(normalizeLegacyRole(e.role)).toUpperCase();
         return norm === 'CUISINIER' || norm === 'CUISINE';
       });
+    } else if (role !== 'TOUS') {
+      byRole = all.filter((e) => String(e.role).toUpperCase() === role);
     }
-    return all.filter((e) => String(e.role).toUpperCase() === role);
+    if (empId && byRole.some((e) => e.id === empId)) {
+      return byRole.filter((e) => e.id === empId);
+    }
+    return byRole;
   });
 
   // États des modales
@@ -1376,6 +1385,20 @@ export class PlanningPersonnelPageComponent implements OnInit {
   formNotes = '';
 
   ngOnInit(): void {
+    const params = this.route?.snapshot?.queryParamMap;
+    const dateParam = params?.get('date');
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      this.weekStartKey.set(getWeekStartMondayKey(dateParam));
+    }
+    const roleParam = params?.get('role')?.toUpperCase();
+    if (roleParam && ['TOUS', 'CUISINIER', 'CUISINE', 'HOUSEKEEPING', 'MAINTENANCE'].includes(roleParam)) {
+      this.roleFilter.set(roleParam === 'CUISINE' ? 'CUISINIER' : roleParam);
+    }
+    const empParam = params?.get('employe');
+    if (empParam) {
+      this.employeeFilterId.set(empParam);
+    }
+
     if (this.isDirector()) {
       this.activeTab.set('global');
     }
@@ -1442,6 +1465,7 @@ export class PlanningPersonnelPageComponent implements OnInit {
   }
 
   setRoleFilter(role: string): void {
+    this.employeeFilterId.set(null);
     this.roleFilter.set(role);
     void this.loadWeekGlobalShifts();
   }

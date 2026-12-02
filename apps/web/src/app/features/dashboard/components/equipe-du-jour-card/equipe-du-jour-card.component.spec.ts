@@ -1,130 +1,129 @@
 import {
-  DailyStaffMemberDto,
   computeUserStaffDayStateFromShifts,
+  deriveShiftTeamLabel,
+  evaluateShiftPresence,
   getDakarServiceDateKey,
 } from '@residence-blue/shared';
 import { DailyStaffService } from '../../../../core/services/daily-staff.service';
 import { EquipeDuJourCardComponent } from './equipe-du-jour-card.component';
 
 describe('EquipeDuJourCardComponent & DailyStaffService', () => {
-  it('affiche les messages orange et filtre les remplaçants disponibles', () => {
+  it('formate l’en-tête, les icônes métier et la visibilité de modification des créneaux', () => {
     const proto = EquipeDuJourCardComponent.prototype;
-    expect(proto.emptyTradeMessage('CUISINE')).toBe("Personne n'est en service en cuisine");
-    expect(proto.emptyTradeMessage('TECHNIQUE')).toBe("Personne n'est en service en technique");
-    expect(proto.emptyTradeMessage('MENAGE')).toBe("Personne n'est en service en ménage");
+    expect(proto.tradeIcon('CUISINE')).toBe('restaurant');
+    expect(proto.tradeIcon('MENAGE')).toBe('cleaning_services');
+    expect(proto.tradeIcon('TECHNIQUE')).toBe('build');
+    expect(proto.tradeToFilterRole('CUISINE')).toBe('CUISINIER');
+    expect(proto.tradeToFilterRole('MENAGE')).toBe('HOUSEKEEPING');
+    expect(proto.tradeToFilterRole('TECHNIQUE')).toBe('MAINTENANCE');
 
-    const members: DailyStaffMemberDto[] = [
-      {
-        id: '1',
-        fullName: 'Moussa Diallo',
-        email: 'moussa@residenceblue.sn',
-        jobTitle: 'Cuisinier',
+    expect(
+      proto.canModifyShiftRow({
+        shiftId: 's1',
+        employeeId: 'e1',
+        employeeName: 'Astou',
         trade: 'CUISINE',
-        workDays: [1, 3, 5],
-        status: 'EN_SERVICE',
+        date: '2026-12-02',
+        teamLabel: 'Matin',
+        heureDebut: '08:00',
+        heureFin: '16:00',
+        shiftStatut: 'PLANIFIE',
+        presenceStatus: 'EN_SERVICE',
         statusLabel: 'En service',
         inService: true,
-        exception: null,
-      },
-      {
-        id: '2',
-        fullName: 'Halima Ndiaye',
-        email: 'halima@residenceblue.sn',
-        jobTitle: 'Cuisinière',
-        trade: 'CUISINE',
-        workDays: [],
-        status: 'REPOS',
-        statusLabel: 'Repos',
-        inService: false,
-        exception: null,
-      },
-      {
-        id: '3',
-        fullName: 'Cheikh Sow',
-        email: 'cheikh@residenceblue.sn',
-        jobTitle: 'Cuisinier',
-        trade: 'CUISINE',
-        workDays: [2],
-        status: 'ABSENT',
-        statusLabel: "Absent aujourd'hui",
-        inService: false,
-        exception: null,
-      },
-    ];
+        isReplacement: false,
+      }),
+    ).toBe(true);
 
-    expect(proto.workDaysLabel(members[0])).toBe('Lun · Mer · Ven');
-    expect(proto.replacementCandidates(members).map((m) => m.id)).toEqual(['2']);
+    expect(
+      proto.canModifyShiftRow({
+        shiftId: 's2',
+        employeeId: 'e2',
+        employeeName: 'Bamba',
+        trade: 'CUISINE',
+        date: '2026-12-02',
+        teamLabel: 'Soir',
+        heureDebut: '15:00',
+        heureFin: '23:00',
+        shiftStatut: 'ABSENT',
+        presenceStatus: 'ABSENT',
+        statusLabel: 'Absent',
+        inService: false,
+        isReplacement: false,
+      }),
+    ).toBe(false);
   });
 
-  it('calcule la date calendaire Dakar et les priorités de service depuis Planning', () => {
-    expect(getDakarServiceDateKey(new Date('2026-12-01T03:59:00.000Z'))).toBe('2026-12-01');
-    expect(getDakarServiceDateKey(new Date('2026-12-01T23:59:00.000Z'))).toBe('2026-12-01');
+  it('évalue la présence, les noms d’équipe et la marge 15 minutes depuis Planning', () => {
+    expect(getDakarServiceDateKey(new Date('2026-12-02T03:59:00.000Z'))).toBe('2026-12-02');
+    expect(deriveShiftTeamLabel({ heureDebut: '08:00', heureFin: '16:00' })).toBe('Matin');
+    expect(deriveShiftTeamLabel({ heureDebut: '15:00', heureFin: '23:00' })).toBe('Soir');
+    expect(deriveShiftTeamLabel({ heureDebut: '22:00', heureFin: '06:00' })).toBe('Nuit');
 
-    expect(
-      computeUserStaffDayStateFromShifts({
-        shifts: [],
-        now: new Date('2026-12-01T10:00:00.000Z'),
-      }).status,
-    ).toBe('REPOS');
-    expect(
-      computeUserStaffDayStateFromShifts({
-        shifts: [
-          {
-            id: 's-rep',
-            date: '2026-12-01',
-            heureDebut: '08:00',
-            heureFin: '16:00',
-            statut: 'PLANIFIE',
-            isReplacement: true,
-          },
-        ],
-        now: new Date('2026-12-01T10:00:00.000Z'),
-      }).status,
-    ).toBe('REMPLACANT');
-    expect(
-      computeUserStaffDayStateFromShifts({
-        shifts: [
-          {
-            id: 's-abs',
-            date: '2026-12-01',
-            heureDebut: '08:00',
-            heureFin: '16:00',
-            statut: 'ABSENT',
-          },
-        ],
-        now: new Date('2026-12-01T10:00:00.000Z'),
-      }).status,
-    ).toBe('ABSENT');
-    expect(
-      computeUserStaffDayStateFromShifts({
-        shifts: [
-          {
-            id: 's-fin',
-            date: '2026-12-01',
-            heureDebut: '08:00',
-            heureFin: '16:00',
-            statut: 'TERMINE',
-          },
-        ],
-        now: new Date('2026-12-01T10:00:00.000Z'),
-      }).status,
-    ).toBe('JOURNEE_TERMINEE');
+    const ev = evaluateShiftPresence(
+      {
+        id: 's-15h',
+        date: '2026-12-02',
+        heureDebut: '15:00',
+        heureFin: '23:00',
+        statut: 'PLANIFIE',
+        teamName: 'Soir',
+      },
+      new Date('2026-12-02T10:00:00.000Z'),
+    );
+    expect(ev.presenceStatus).toBe('ARRIVE_BIENTOT');
+    expect(ev.statusLabel).toBe('Arrive à 15:00');
+    expect(ev.inServiceNow).toBe(false);
+
+    const statePassation = computeUserStaffDayStateFromShifts({
+      shifts: [
+        {
+          id: 's-matin',
+          date: '2026-12-02',
+          heureDebut: '08:00',
+          heureFin: '16:00',
+          statut: 'PLANIFIE',
+          teamName: 'Matin',
+        },
+      ],
+      now: new Date('2026-12-02T15:30:00.000Z'),
+    });
+    expect(statePassation.inService).toBe(true);
+    expect(statePassation.status).toBe('EN_SERVICE');
   });
 
-  it('charge la carte Équipe du jour et enregistre absence / remplacement côté serveur', async () => {
-    const calls: string[] = [];
+  it('charge la carte Équipe du jour (aujourd’hui/demain), modifie heures et confirme double service', async () => {
+    const calls: Array<{ url: string; method: string; body?: any }> = [];
     const fakeAuth = {
-      authenticatedFetch: jest.fn(async (url: string) => {
-        calls.push(url);
-        if (url === '/api/equipe-du-jour') {
+      authenticatedFetch: jest.fn(async (url: string, init?: RequestInit) => {
+        calls.push({
+          url,
+          method: init?.method || 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+        if (url.startsWith('/api/equipe-du-jour?day=tomorrow') || url === '/api/equipe-du-jour') {
           return new Response(
             JSON.stringify({
-              serviceDate: '2026-12-01',
-              weekday: 2,
+              dayMode: url.includes('tomorrow') ? 'tomorrow' : 'today',
+              serviceDate: url.includes('tomorrow') ? '2026-12-03' : '2026-12-02',
+              todayDate: '2026-12-02',
+              tomorrowDate: '2026-12-03',
+              weekday: 3,
+              currentTimeDakar: '10:00',
               groups: [],
+              alerts: [],
               cleaningRooms: [],
             }),
             { status: 200 },
+          );
+        }
+        if (url === '/api/equipe-du-jour/remplacants' && !JSON.parse(String(init?.body || '{}')).confirmDoubleShift) {
+          return new Response(
+            JSON.stringify({
+              code: 'DOUBLE_SHIFT_CONFIRM_REQUIRED',
+              message: 'Astou travaille déjà ce soir : double service. Continuer ?',
+            }),
+            { status: 409 },
           );
         }
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -135,16 +134,23 @@ describe('EquipeDuJourCardComponent & DailyStaffService', () => {
     const service = new DailyStaffService();
     (service as unknown as { authService: unknown }).authService = fakeAuth;
 
-    await service.loadOverview();
-    expect(service.overview()?.serviceDate).toBe('2026-12-01');
-    await service.addAbsence('cook-1');
-    await service.addReplacement('cook-2');
-    expect(calls).toEqual([
-      '/api/equipe-du-jour',
-      '/api/equipe-du-jour/absences',
-      '/api/equipe-du-jour',
-      '/api/equipe-du-jour/remplacants',
-      '/api/equipe-du-jour',
-    ]);
+    await service.loadOverview('today');
+    expect(service.overview()?.serviceDate).toBe('2026-12-02');
+
+    await service.loadOverview('tomorrow');
+    expect(service.overview()?.serviceDate).toBe('2026-12-03');
+
+    const conflict = await service.addReplacement({ userId: 'cook-2' });
+    expect(conflict.requiresConfirmation).toBe(true);
+    expect(conflict.confirmationMessage).toContain('double service');
+
+    const confirmed = await service.addReplacement({
+      userId: 'cook-2',
+      confirmDoubleShift: true,
+    });
+    expect(confirmed.ok).toBe(true);
+
+    await service.updateDayShiftHours('shift-1', { heureDebut: '09:00', heureFin: '17:00' });
+    expect(calls.some((c) => c.url === '/api/equipe-du-jour/services/shift-1/horaires')).toBe(true);
   });
 });

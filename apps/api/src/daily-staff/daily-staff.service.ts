@@ -526,7 +526,6 @@ export class DailyStaffService {
         inServiceCount: shiftRows.filter((row) => row.inService).length,
         shifts: shiftRows,
         candidates,
-        members: [],
       };
     });
 

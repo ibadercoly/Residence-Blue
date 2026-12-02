@@ -81,27 +81,12 @@ export interface DailyStaffAlertDto {
   heureDebut?: string;
 }
 
-/** @deprecated Transitoire avant refonte carte Accueil (commit 3). */
-export interface DailyStaffMemberDto {
-  id: string;
-  fullName: string;
-  email: string;
-  jobTitle: string | null;
-  trade: StaffTrade;
-  workDays: number[];
-  status: StaffDayStatus;
-  statusLabel: string;
-  inService: boolean;
-  exception: null;
-}
-
 export interface DailyStaffGroupDto {
   trade: StaffTrade;
   label: string;
   inServiceCount: number;
   shifts: DailyStaffShiftRowDto[];
   candidates: DailyStaffReplacementCandidateDto[];
-  members: DailyStaffMemberDto[];
 }
 
 export interface HousekeepingRoomToAssignDto {
