@@ -10,7 +10,6 @@ import { ReservationsModule } from './reservations/reservations.module';
 import { SettingsModule } from './settings/settings.module';
 import { RestaurantModule } from './restaurant/restaurant.module';
 import { BillingModule } from './billing/billing.module';
-import { ExportsModule } from './exports/exports.module';
 import { AccueilModule } from './accueil/accueil.module';
 import { RapportsModule } from './rapports/rapports.module';
 import { AdministrationModule } from './administration/administration.module';
@@ -44,7 +43,6 @@ const securityTestControllers = process.env.NODE_ENV === 'test' ? [SecurityTestC
     SettingsModule,
     RestaurantModule,
     BillingModule,
-    ExportsModule,
     AccueilModule,
     RapportsModule,
     AdministrationModule,

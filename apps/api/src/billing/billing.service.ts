@@ -40,7 +40,18 @@ import {
   BillingSummaryCard,
   numberToFrenchWordsFcfa,
 } from '@residence-blue/shared';
-import { sanitizeSpreadsheetCell } from '../exports/exports.service';
+import { sanitizeSpreadsheetCell } from '../common/utils/spreadsheet.util';
+import {
+  formatDakarDateFr,
+  formatDakarDateTimeFr,
+  formatDakarTimeFr,
+  formatFcfaPdf,
+  pdfSafeText,
+} from '../common/utils/dakar-format.util';
+import {
+  ensureStayNoteForReservationInTx,
+  lockInvoiceForUpdate,
+} from './billing-totals.helper';
 import {
   buildArchivesWhere,
   buildBillingOrderBy,
@@ -56,6 +67,7 @@ export interface BillingActorContext {
   actorId?: string;
   ip?: string;
   idempotencyKey?: string;
+  overrideServiceRatePercent?: number;
 }
 
 const METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -372,121 +384,53 @@ export class BillingService {
   };
 
   /**
-   * Synchronise automatiquement vers leurs notes ouvertes :
-   * - les réservations actives/en séjour qui n'ont pas encore de note
+   * BUG-001 / BUG-015 : Synchronise automatiquement vers leurs notes ouvertes :
+   * - les réservations actives/en séjour qui n'ont pas encore de note OU dont la note ouverte
+   *   ne contient pas encore la ligne HEBERGEMENT (ex. créée par un ROOM_CHARGE préalable)
    * - les commandes restaurant facturées sur la chambre non encore rattachées à une ligne de facture
    */
   private async syncOpenStayNotesAndRoomOrders(): Promise<void> {
     const settings = await this.getHotelSettings();
     const vatRatePercent = settings.vatRatePercent ?? 0;
     const serviceRatePercent = settings.serviceRatePercent ?? 0;
-    const tourismTaxRate = settings.tourismTaxPerNightPerPerson ?? 0;
-    const tourismTaxIncludesChildren = settings.tourismTaxIncludesChildren ?? false;
 
-    // 1. Créer des notes ouvertes pour les réservations confirmées / en séjour sans note
-    const reservationsWithoutInvoice = await this.prisma.reservation.findMany({
+    // 1. Garantir une note complète (HEBERGEMENT + TAX) pour chaque réservation active/en séjour
+    const activeReservations = await this.prisma.reservation.findMany({
       where: {
         status: {
           in: [ReservationStatus.CONFIRMED, ReservationStatus.CHECKED_IN],
         },
-        invoices: { none: {} },
+        OR: [
+          {
+            invoices: {
+              none: {
+                documentType: InvoiceDocumentType.INVOICE,
+                status: { not: InvoiceStatus.CANCELLED },
+              },
+            },
+          },
+          {
+            invoices: {
+              some: {
+                documentType: InvoiceDocumentType.INVOICE,
+                isIssued: false,
+                status: { not: InvoiceStatus.CANCELLED },
+                lines: { none: { category: 'HEBERGEMENT' } },
+              },
+            },
+          },
+        ],
       },
-      include: { room: true },
+      select: { id: true },
     });
 
-    for (const res of reservationsWithoutInvoice) {
-      const safeNights = Math.max(1, res.nights || 1);
-      const frozenRate =
-        typeof (res as any).ratePerNightFcfa === 'number' && (res as any).ratePerNightFcfa > 0
-          ? (res as any).ratePerNightFcfa
-          : Math.max(
-              0,
-              Math.round(
-                (res.totalFcfa - (res.tourismTaxFcfa ?? 0) + (res.discountFcfa ?? 0)) /
-                  safeNights,
-              ),
-            );
-      const ratePerNight = frozenRate;
-      const accTotal = Math.max(0, ratePerNight * safeNights);
-      const checkInStr = new Date(res.checkInDate).toISOString().slice(0, 10);
-      const tourismTaxCalc = this.computeTourismTaxFcfa({
-        ratePerNightPerPerson: tourismTaxRate,
-        adultsCount: res.adultsCount,
-        childrenCount: res.childrenCount,
-        nights: safeNights,
-        includesChildren: tourismTaxIncludesChildren,
-        overrideFcfa: res.tourismTaxFcfa,
-      });
-      const tourismTax = tourismTaxCalc.amountFcfa;
-
-      const tariffNote = (res as any).priceOverriddenByDirector
-        ? 'Prix fixé par la direction'
-        : ((res as any).tariffLabel || '');
-      const subParts = [`${safeNights} nuit(s) × ${ratePerNight} FCFA`];
-      if (tariffNote) subParts.push(tariffNote);
-
-      const linesData: Prisma.InvoiceLineCreateWithoutInvoiceInput[] = [
-        {
-          dateLabel: checkInStr,
-          description: `Séjour Chambre ${res.room?.number || ''} (${res.room?.category || 'À classer'})`.trim(),
-          subDescription: subParts.join(' • '),
-          category: 'HEBERGEMENT',
-          quantity: safeNights,
-          quantityLabel: `${safeNights}n`,
-          unitPriceFcfa: ratePerNight,
-          totalPriceFcfa: accTotal,
-          isSystem: true,
+    for (const res of activeReservations) {
+      await this.prisma.$transaction(
+        async (tx) => {
+          await ensureStayNoteForReservationInTx(tx, res.id);
         },
-      ];
-
-      if (tourismTax > 0) {
-        const personLabel = tourismTaxIncludesChildren ? 'personne(s)' : 'adulte(s)';
-        linesData.push({
-          dateLabel: checkInStr,
-          description: 'Taxe de séjour',
-          subDescription: `${tourismTaxCalc.taxablePersons} ${personLabel} × ${res.nights} nuit(s)`,
-          category: 'TAX',
-          quantity: tourismTaxCalc.quantity,
-          quantityLabel: `${tourismTaxCalc.quantity}`,
-          unitPriceFcfa: tourismTaxRate,
-          totalPriceFcfa: tourismTax,
-          isSystem: true,
-        });
-      }
-
-      const computed = this.computeInvoiceTotals({
-        lines: linesData,
-        discountFcfa: res.discountFcfa,
-        depositFcfa: res.depositFcfa,
-        paidAmountFcfa: 0,
-        vatRatePercent,
-        serviceRatePercent,
-      });
-
-      await this.prisma.invoice.create({
-        data: {
-          invoiceNumber: null,
-          documentType: InvoiceDocumentType.INVOICE,
-          isIssued: false,
-          reservationId: res.id,
-          guestId: res.guestId,
-          roomId: res.roomId,
-          discountFcfa: res.discountFcfa,
-          vatRatePercent,
-          serviceRatePercent,
-          subtotalHtFcfa: computed.subtotalHtFcfa,
-          serviceAmountFcfa: computed.serviceAmountFcfa,
-          vatAmountFcfa: computed.vatAmountFcfa,
-          tourismTaxFcfa: computed.tourismTaxFcfa,
-          totalFcfa: computed.totalFcfa,
-          depositFcfa: res.depositFcfa,
-          paidAmountFcfa: 0,
-          balanceFcfa: computed.balanceFcfa,
-          status: computed.status,
-          settledAt: computed.status === InvoiceStatus.PAID ? new Date() : null,
-          lines: { create: linesData },
-        },
-      });
+        { maxWait: 10000, timeout: 15000 },
+      );
     }
 
     // 2. Rattacher automatiquement les commandes Restaurant sur chambre sans invoiceId
@@ -501,43 +445,53 @@ export class BillingService {
     });
 
     for (const ord of unlinkedRoomOrders) {
-      let targetInvoice = await this.prisma.invoice.findFirst({
-        where: {
-          isIssued: false,
-          documentType: InvoiceDocumentType.INVOICE,
-          status: { not: InvoiceStatus.CANCELLED },
-          ...(ord.reservationId ? { reservationId: ord.reservationId } : { roomId: ord.roomId! }),
-        },
-        orderBy: { createdAt: 'desc' },
-      });
+      await this.prisma.$transaction(async (tx) => {
+        let resolvedResId = ord.reservationId || null;
+        if (!resolvedResId && ord.roomId) {
+          const activeRes = await tx.reservation.findFirst({
+            where: {
+              roomId: ord.roomId,
+              status: ReservationStatus.CHECKED_IN,
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true },
+          });
+          resolvedResId = activeRes?.id || null;
+        }
 
-      if (!targetInvoice && ord.roomId) {
-        const activeRes = await this.prisma.reservation.findFirst({
-          where: {
-            roomId: ord.roomId,
-            status: ReservationStatus.CHECKED_IN,
-          },
-          orderBy: { status: 'desc' },
-        });
+        let targetInvoice: { id: string } | null = null;
+        if (resolvedResId) {
+          targetInvoice = await ensureStayNoteForReservationInTx(tx, resolvedResId);
+        } else if (ord.roomId) {
+          targetInvoice = await tx.invoice.findFirst({
+            where: {
+              isIssued: false,
+              documentType: InvoiceDocumentType.INVOICE,
+              status: { not: InvoiceStatus.CANCELLED },
+              roomId: ord.roomId,
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true },
+          });
+          if (!targetInvoice) {
+            targetInvoice = await tx.invoice.create({
+              data: {
+                invoiceNumber: null,
+                isIssued: false,
+                documentType: InvoiceDocumentType.INVOICE,
+                roomId: ord.roomId,
+                vatRatePercent,
+                serviceRatePercent,
+                status: InvoiceStatus.OPEN,
+              },
+              select: { id: true },
+            });
+          }
+        }
 
-        targetInvoice = await this.prisma.invoice.create({
-          data: {
-            invoiceNumber: null,
-            isIssued: false,
-            documentType: InvoiceDocumentType.INVOICE,
-            reservationId: activeRes?.id || null,
-            guestId: activeRes?.guestId || null,
-            roomId: ord.roomId,
-            vatRatePercent,
-            serviceRatePercent,
-            status: InvoiceStatus.OPEN,
-          },
-        });
-      }
-
-      if (targetInvoice) {
-        const invoiceId = targetInvoice.id;
-        await this.prisma.$transaction(async (tx) => {
+        if (targetInvoice) {
+          const invoiceId = targetInvoice.id;
+          await lockInvoiceForUpdate(tx, invoiceId);
           const alreadyLinked = await tx.invoiceLine.count({
             where: { invoiceId, sourceOrderId: ord.id },
           });
@@ -546,7 +500,7 @@ export class BillingService {
               await tx.invoiceLine.create({
                 data: {
                   invoiceId,
-                  dateLabel: new Date(ord.createdAt).toLocaleDateString('fr-FR'),
+                  dateLabel: formatDakarDateFr(ord.createdAt),
                   description: `${l.name} (${ord.ticketNumber})`,
                   subDescription: `Restaurant • ${ord.serverName}`,
                   category: 'RESTAURANT',
@@ -565,8 +519,8 @@ export class BillingService {
             });
             await this.recalculateAndPersist(tx, invoiceId);
           }
-        });
-      }
+        }
+      });
     }
   }
 
@@ -586,8 +540,8 @@ export class BillingService {
       : null;
     const stayLabel =
       startIso && endIso
-        ? `${new Date(startIso).toLocaleDateString('fr-FR')} → ${new Date(endIso).toLocaleDateString('fr-FR')}`
-        : `Créée le ${new Date(inv.createdAt).toLocaleDateString('fr-FR')}`;
+        ? `${formatDakarDateFr(startIso)} → ${formatDakarDateFr(endIso)}`
+        : `Créée le ${formatDakarDateFr(inv.createdAt)}`;
 
     return {
       id: inv.id,
@@ -611,7 +565,7 @@ export class BillingService {
       adultsCount: inv.reservation?.adultsCount ?? 1,
       lines: (inv.lines || []).map((l: any) => ({
         id: l.id,
-        dateLabel: l.dateLabel || new Date(l.createdAt).toLocaleDateString('fr-FR'),
+        dateLabel: l.dateLabel || formatDakarDateFr(l.createdAt),
         description: l.description,
         subDescription: l.subDescription || '',
         category: this.normalizeCategory(l.category),
@@ -734,7 +688,10 @@ export class BillingService {
         },
       }),
       this.prisma.payment.findMany({
-        where: { paidAt: { gte: bounds.startOfDay, lt: bounds.endOfDay } },
+        where: {
+          paidAt: { gte: bounds.startOfDay, lt: bounds.endOfDay },
+          invoice: { status: { not: InvoiceStatus.CANCELLED } },
+        },
         select: { method: true, amountFcfa: true },
       }),
     ]);
@@ -822,18 +779,6 @@ export class BillingService {
     const bounds = getUtcDayBounds();
     const where = buildArchivesWhere(query);
     const orderBy = buildBillingOrderBy(query.sortBy, query.sortOrder);
-    const rows = await this.prisma.invoice.findMany({
-      where,
-      select: {
-        ...this.listSelect,
-        payments: {
-          where: { isReversal: false },
-          select: { method: true, isReversal: true },
-        },
-      },
-      orderBy,
-      take: 2000,
-    });
 
     res.setHeader(
       'Content-Type',
@@ -851,44 +796,71 @@ export class BillingService {
       useSharedStrings: true,
     });
     const sheet = workbook.addWorksheet('Archives');
+    // BUG-024 : libellés UTF-8 français propres + pagination par lots sans coupure silencieuse à 2 000 lignes
     sheet.columns = [
-      { header: 'Num?ro / ?tat', key: 'number', width: 20 },
+      { header: 'Numéro / État', key: 'number', width: 20 },
       { header: 'Client', key: 'guest', width: 28 },
       { header: 'Chambre', key: 'room', width: 10 },
-      { header: 'S?jour', key: 'stay', width: 24 },
+      { header: 'Séjour', key: 'stay', width: 24 },
       { header: 'Total FCFA', key: 'total', width: 14 },
       { header: 'Reste FCFA', key: 'balance', width: 14 },
       { header: 'Statut', key: 'status', width: 18 },
-      { header: 'Modes r?glement', key: 'methods', width: 24 },
+      { header: 'Modes règlement', key: 'methods', width: 24 },
     ];
 
-    for (const inv of rows) {
-      const card = formatSummaryCardRow(inv, bounds);
-      const statusLabel =
-        card.documentType === 'CREDIT_NOTE'
-          ? 'Avoir'
-          : card.status === 'PAID'
-            ? card.isIssued ? '?mise' : 'Sold?e ? cl?turer'
-            : card.status === 'PARTIAL'
-              ? 'Partielle'
-              : card.status === 'CANCELLED'
-                ? 'Annul?e'
-                : '? r?gler';
-      const methodsLabel = (card.paymentMethods || [])
-        .map((m) => METHOD_LABELS[m as PaymentMethod] || m)
-        .join(', ');
-      sheet
-        .addRow({
-          number: sanitizeSpreadsheetCell(card.displayNumber),
-          guest: sanitizeSpreadsheetCell(card.guestName),
-          room: sanitizeSpreadsheetCell(card.roomNumber),
-          stay: sanitizeSpreadsheetCell(card.stayLabel),
-          total: card.totalFcfa,
-          balance: card.balanceFcfa,
-          status: sanitizeSpreadsheetCell(statusLabel),
-          methods: sanitizeSpreadsheetCell(methodsLabel || '?'),
-        })
-        .commit();
+    const BATCH_SIZE = 500;
+    let skip = 0;
+    let totalExported = 0;
+
+    while (true) {
+      const batch = await this.prisma.invoice.findMany({
+        where,
+        select: {
+          ...this.listSelect,
+          payments: {
+            where: { isReversal: false },
+            select: { method: true, isReversal: true },
+          },
+        },
+        orderBy,
+        skip,
+        take: BATCH_SIZE,
+      });
+
+      if (batch.length === 0) break;
+
+      for (const inv of batch) {
+        const card = formatSummaryCardRow(inv, bounds);
+        const statusLabel =
+          card.documentType === 'CREDIT_NOTE'
+            ? 'Avoir'
+            : card.status === 'PAID'
+              ? card.isIssued ? 'Émise' : 'Soldée à clôturer'
+              : card.status === 'PARTIAL'
+                ? 'Partielle'
+                : card.status === 'CANCELLED'
+                  ? 'Annulée'
+                  : 'À régler';
+        const methodsLabel = (card.paymentMethods || [])
+          .map((m) => METHOD_LABELS[m as PaymentMethod] || m)
+          .join(', ');
+        sheet
+          .addRow({
+            number: sanitizeSpreadsheetCell(card.displayNumber),
+            guest: sanitizeSpreadsheetCell(card.guestName),
+            room: sanitizeSpreadsheetCell(card.roomNumber),
+            stay: sanitizeSpreadsheetCell(card.stayLabel),
+            total: card.totalFcfa,
+            balance: card.balanceFcfa,
+            status: sanitizeSpreadsheetCell(statusLabel),
+            methods: sanitizeSpreadsheetCell(methodsLabel || '—'),
+          })
+          .commit();
+        totalExported += 1;
+      }
+
+      if (batch.length < BATCH_SIZE) break;
+      skip += BATCH_SIZE;
     }
 
     sheet.commit();
@@ -900,7 +872,7 @@ export class BillingService {
       entity: 'Invoice',
       entityId: bounds.todayIso,
       ip: actor.ip || null,
-      after: { count: rows.length, actorRole: actor.actorRole },
+      after: { count: totalExported, actorRole: actor.actorRole },
     });
   }
 
@@ -973,7 +945,7 @@ export class BillingService {
         const unit = Math.round(l.unitPriceFcfa);
         const total = qty * unit;
         return {
-          dateLabel: l.dateLabel || new Date().toLocaleDateString('fr-FR'),
+          dateLabel: l.dateLabel || formatDakarDateFr(new Date()),
           description: desc,
           subDescription: l.subDescription?.trim() || null,
           category: l.category === 'TAX' ? 'TAX' : this.normalizeCategory(l.category),
@@ -998,13 +970,17 @@ export class BillingService {
     );
 
     const depositFcfa = Math.round(dto.depositFcfa || 0);
+    const effectiveServiceRate =
+      actor.overrideServiceRatePercent !== undefined
+        ? actor.overrideServiceRatePercent
+        : settings.serviceRatePercent ?? 0;
     const computed = this.computeInvoiceTotals({
       lines: preparedLines,
       discountFcfa,
       depositFcfa,
       paidAmountFcfa: 0,
       vatRatePercent: settings.vatRatePercent ?? 0,
-      serviceRatePercent: settings.serviceRatePercent ?? 0,
+      serviceRatePercent: effectiveServiceRate,
     });
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -1018,7 +994,7 @@ export class BillingService {
           roomId: resolvedRoomId,
           discountFcfa,
           vatRatePercent: settings.vatRatePercent ?? 0,
-          serviceRatePercent: settings.serviceRatePercent ?? 0,
+          serviceRatePercent: effectiveServiceRate,
           subtotalHtFcfa: computed.subtotalHtFcfa,
           serviceAmountFcfa: computed.serviceAmountFcfa,
           vatAmountFcfa: computed.vatAmountFcfa,
@@ -1242,31 +1218,56 @@ export class BillingService {
     if (!this.isUuid(id)) {
       throw new NotFoundException(`Facture "${id}" introuvable.`);
     }
-    const existing = await this.prisma.invoice.findUnique({
-      where: { id },
-      include: { lines: true },
-    });
-    if (!existing) throw new NotFoundException(`Facture "${id}" introuvable.`);
-    if (existing.isIssued) {
-      throw new BadRequestException(
-        'Une facture émise est immuable et sa remise ne peut plus être modifiée.',
-      );
-    }
-
-    const settings = await this.getHotelSettings();
-    const grossLines = existing.lines
-      .filter((l) => l.category.toUpperCase() !== 'TAX')
-      .reduce((acc, l) => acc + l.totalPriceFcfa, 0);
 
     const discountFcfa = Math.round(dto.discountFcfa);
-    this.checkDiscountThreshold(
-      grossLines,
-      discountFcfa,
-      settings.discountThresholdPercent ?? null,
-      actor.actorRole,
-    );
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockInvoiceForUpdate(tx, id);
+      const existing = await tx.invoice.findUnique({
+        where: { id },
+        include: { lines: true, payments: true },
+      });
+      if (!existing) throw new NotFoundException(`Facture "${id}" introuvable.`);
+      if (existing.isIssued || existing.documentType === InvoiceDocumentType.CREDIT_NOTE) {
+        throw new BadRequestException(
+          'Une facture émise est immuable et sa remise ne peut plus être modifiée.',
+        );
+      }
+      if (existing.status === InvoiceStatus.CANCELLED) {
+        throw new BadRequestException(
+          'Impossible de modifier la remise d’une facture annulée.',
+        );
+      }
+
+      const settings = await this.getHotelSettings(tx);
+      const grossLines = existing.lines
+        .filter((l) => l.category.toUpperCase() !== 'TAX')
+        .reduce((acc, l) => acc + l.totalPriceFcfa, 0);
+
+      this.checkDiscountThreshold(
+        grossLines,
+        discountFcfa,
+        settings.discountThresholdPercent ?? null,
+        actor.actorRole,
+      );
+
+      // BUG-034 : interdire une remise rendant le total inférieur au montant déjà encaissé
+      const paidAmountFcfa = existing.payments.reduce((acc, p) => acc + p.amountFcfa, 0);
+      const settledTotal = Math.max(0, existing.depositFcfa + paidAmountFcfa);
+      const preview = this.computeInvoiceTotals({
+        lines: existing.lines,
+        discountFcfa,
+        depositFcfa: existing.depositFcfa,
+        paidAmountFcfa,
+        vatRatePercent: settings.vatRatePercent ?? 0,
+        serviceRatePercent: settings.serviceRatePercent ?? 0,
+      });
+      if (preview.totalFcfa < settledTotal) {
+        throw new BadRequestException(
+          `Remise impossible : le nouveau total (${preview.totalFcfa} FCFA) serait inférieur au montant déjà encaissé (${settledTotal} FCFA).`,
+        );
+      }
+
       const inv = await this.recalculateAndPersist(tx, id, discountFcfa);
       await appendChainedAuditLog(tx, {
         userId: actor.actorId || null,
@@ -1314,6 +1315,8 @@ export class BillingService {
     try {
       const updated = await this.prisma.$transaction(
         async (tx) => {
+          // BUG-015 : verrou exclusif FOR UPDATE pour empêcher tout double paiement concurrent
+          await lockInvoiceForUpdate(tx, id);
           const existing = await tx.invoice.findUnique({
             where: { id },
             include: { payments: true, lines: true },
@@ -1338,7 +1341,7 @@ export class BillingService {
           const alreadyPaid = existing.payments.reduce((acc, p) => acc + p.amountFcfa, 0);
           const currentBalance = Math.max(0, existing.totalFcfa - existing.depositFcfa - alreadyPaid);
           if (currentBalance <= 0) {
-            throw new BadRequestException('Cette note est déjà intégralement soldée.');
+            throw new ConflictException('Cette note est déjà intégralement soldée.');
           }
           if (amount > currentBalance) {
             throw new BadRequestException(
@@ -1411,6 +1414,8 @@ export class BillingService {
 
     const updated = await this.prisma.$transaction(
       async (tx) => {
+        // BUG-015 : verrou exclusif FOR UPDATE sur la facture parente contre double contre-passation
+        await lockInvoiceForUpdate(tx, invoiceId);
         const original = await tx.payment.findUnique({ where: { id: paymentId } });
         if (!original || original.invoiceId !== invoiceId) {
           throw new NotFoundException(`Paiement "${paymentId}" introuvable sur cette facture.`);
@@ -1476,6 +1481,8 @@ export class BillingService {
 
     const updated = await this.prisma.$transaction(
       async (tx) => {
+        // BUG-015 : verrou exclusif FOR UPDATE contre double émission et trous de numérotation FA
+        await lockInvoiceForUpdate(tx, id);
         const inv = await tx.invoice.findUnique({
           where: { id },
           include: { reservation: true, room: true },
@@ -1485,6 +1492,9 @@ export class BillingService {
         }
         if (inv.documentType === InvoiceDocumentType.CREDIT_NOTE) {
           throw new BadRequestException("Un avoir ne peut pas déclencher de check-out.");
+        }
+        if (inv.status === InvoiceStatus.CANCELLED) {
+          throw new BadRequestException("Impossible d'émettre une facture annulée.");
         }
 
         const hasBalance = inv.balanceFcfa > 0;
@@ -1578,6 +1588,8 @@ export class BillingService {
 
     const creditNote = await this.prisma.$transaction(
       async (tx) => {
+        // BUG-015 : verrou exclusif FOR UPDATE sur la facture parente contre double avoir concurrent
+        await lockInvoiceForUpdate(tx, parentId);
         const parent = await tx.invoice.findUnique({
           where: { id: parentId },
           include: { creditNotes: true },
@@ -1591,11 +1603,28 @@ export class BillingService {
           );
         }
 
-        const alreadyCredited = parent.creditNotes.reduce(
+        const alreadyCreditedTotal = parent.creditNotes.reduce(
           (acc, cn) => acc + Math.abs(cn.totalFcfa),
           0,
         );
-        const remainingCreditable = Math.max(0, parent.totalFcfa - alreadyCredited);
+        const alreadyCreditedHt = parent.creditNotes.reduce(
+          (acc, cn) => acc + Math.abs(cn.subtotalHtFcfa),
+          0,
+        );
+        const alreadyCreditedService = parent.creditNotes.reduce(
+          (acc, cn) => acc + Math.abs(cn.serviceAmountFcfa),
+          0,
+        );
+        const alreadyCreditedVat = parent.creditNotes.reduce(
+          (acc, cn) => acc + Math.abs(cn.vatAmountFcfa),
+          0,
+        );
+        const alreadyCreditedTax = parent.creditNotes.reduce(
+          (acc, cn) => acc + Math.abs(cn.tourismTaxFcfa),
+          0,
+        );
+
+        const remainingCreditable = Math.max(0, parent.totalFcfa - alreadyCreditedTotal);
         if (remainingCreditable <= 0) {
           throw new BadRequestException('Cette facture a déjà fait l’objet d’un avoir total.');
         }
@@ -1613,15 +1642,74 @@ export class BillingService {
         const vatRate = parent.vatRatePercent ?? (settings.vatRatePercent ?? 0);
         const serviceRate = parent.serviceRatePercent ?? (settings.serviceRatePercent ?? 0);
 
-        const computed = this.computeInvoiceTotals({
-          lines: [{ category: 'AUTRES', totalPriceFcfa: -amount }],
-          discountFcfa: 0,
-          depositFcfa: 0,
-          paidAmountFcfa: 0,
-          vatRatePercent: vatRate,
-          serviceRatePercent: serviceRate,
-          isCreditNote: true,
-        });
+        // BUG-009 : ventilation exacte au prorata de la facture parente (HT, Service, TVA, Taxe de séjour).
+        // Si l'avoir solde tout le montant créditable restant, net HT / Service / TVA / Taxe === exactement 0.
+        const remHt = Math.max(0, parent.subtotalHtFcfa - alreadyCreditedHt);
+        const remService = Math.max(0, parent.serviceAmountFcfa - alreadyCreditedService);
+        const remVat = Math.max(0, parent.vatAmountFcfa - alreadyCreditedVat);
+        const remTax = Math.max(0, parent.tourismTaxFcfa - alreadyCreditedTax);
+
+        let cnHt = 0;
+        let cnService = 0;
+        let cnVat = 0;
+        let cnTax = 0;
+
+        if (amount === remainingCreditable) {
+          cnHt = remHt;
+          cnService = remService;
+          cnVat = remVat;
+          cnTax = remTax;
+          const exactSum = cnHt + cnService + cnVat + cnTax;
+          if (exactSum !== amount) {
+            cnHt = Math.max(0, cnHt + (amount - exactSum));
+          }
+        } else {
+          const denom = Math.max(1, parent.totalFcfa);
+          cnTax = Math.min(remTax, Math.round((parent.tourismTaxFcfa * amount) / denom));
+          cnService = Math.min(remService, Math.round((parent.serviceAmountFcfa * amount) / denom));
+          cnHt = Math.min(remHt, Math.round((parent.subtotalHtFcfa * amount) / denom));
+          cnVat = amount - cnHt - cnService - cnTax;
+          if (cnVat < 0) {
+            cnHt = Math.max(0, cnHt + cnVat);
+            cnVat = 0;
+          } else if (cnVat > remVat) {
+            const overflow = cnVat - remVat;
+            cnVat = remVat;
+            cnHt = Math.min(remHt, cnHt + overflow);
+          }
+          const finalDiff = amount - (cnHt + cnService + cnVat + cnTax);
+          if (finalDiff !== 0) {
+            cnHt = Math.max(0, cnHt + finalDiff);
+          }
+        }
+
+        const cnPrestationsTtc = cnHt + cnService + cnVat;
+        const todayDakarLabel = formatDakarDateFr(new Date());
+        const creditLines: Prisma.InvoiceLineCreateWithoutInvoiceInput[] = [];
+        if (cnPrestationsTtc > 0 || cnTax === 0) {
+          creditLines.push({
+            dateLabel: todayDakarLabel,
+            description: `Avoir sur facture ${parent.invoiceNumber} : ${dto.reason.trim()}`,
+            category: 'AUTRES',
+            quantity: 1,
+            quantityLabel: '1',
+            unitPriceFcfa: -cnPrestationsTtc,
+            totalPriceFcfa: -cnPrestationsTtc,
+            isSystem: true,
+          });
+        }
+        if (cnTax > 0) {
+          creditLines.push({
+            dateLabel: todayDakarLabel,
+            description: `Avoir taxe de séjour (${parent.invoiceNumber})`,
+            category: 'TAX',
+            quantity: 1,
+            quantityLabel: '1',
+            unitPriceFcfa: -cnTax,
+            totalPriceFcfa: -cnTax,
+            isSystem: true,
+          });
+        }
 
         const cn = await tx.invoice.create({
           data: {
@@ -1635,10 +1723,10 @@ export class BillingService {
             roomId: parent.roomId,
             vatRatePercent: vatRate,
             serviceRatePercent: serviceRate,
-            subtotalHtFcfa: computed.subtotalHtFcfa,
-            serviceAmountFcfa: computed.serviceAmountFcfa,
-            vatAmountFcfa: computed.vatAmountFcfa,
-            tourismTaxFcfa: 0,
+            subtotalHtFcfa: -cnHt,
+            serviceAmountFcfa: -cnService,
+            vatAmountFcfa: -cnVat,
+            tourismTaxFcfa: -cnTax,
             totalFcfa: -amount,
             depositFcfa: 0,
             paidAmountFcfa: 0,
@@ -1646,18 +1734,7 @@ export class BillingService {
             status: InvoiceStatus.PAID,
             settledAt: new Date(),
             lines: {
-              create: [
-                {
-                  dateLabel: new Date().toLocaleDateString('fr-FR'),
-                  description: `Avoir sur facture ${parent.invoiceNumber} : ${dto.reason.trim()}`,
-                  category: 'AUTRES',
-                  quantity: 1,
-                  quantityLabel: '1',
-                  unitPriceFcfa: -amount,
-                  totalPriceFcfa: -amount,
-                  isSystem: true,
-                },
-              ],
+              create: creditLines,
             },
           },
           include: this.detailInclude,
@@ -1693,18 +1770,44 @@ export class BillingService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const inv = await tx.invoice.findUnique({ where: { id } });
+      await lockInvoiceForUpdate(tx, id);
+      const inv = await tx.invoice.findUnique({
+        where: { id },
+        include: { lines: true, payments: true },
+      });
       if (!inv) throw new NotFoundException(`Facture "${id}" introuvable.`);
       if (inv.isIssued || inv.documentType === InvoiceDocumentType.CREDIT_NOTE) {
         throw new BadRequestException(
           'Une facture émise ou un avoir est immuable : impossible de supprimer une ligne.',
         );
       }
+      if (inv.status === InvoiceStatus.CANCELLED) {
+        throw new BadRequestException('Impossible de modifier une facture annulée.');
+      }
 
-      const line = await tx.invoiceLine.findFirst({ where: { id: lineId, invoiceId: id } });
+      const line = inv.lines.find((l) => l.id === lineId);
       if (!line) throw new NotFoundException(`Ligne "${lineId}" introuvable.`);
       if (line.isSystem || (line.category || '').toUpperCase() === 'TAX') {
         throw new BadRequestException('Les lignes système (nuitées, taxes, restaurant auto) ne peuvent pas être supprimées.');
+      }
+
+      // BUG-034 : interdire la suppression d'une ligne rendant le total inférieur au déjà encaissé
+      const settings = await this.getHotelSettings(tx);
+      const paidAmountFcfa = inv.payments.reduce((acc, p) => acc + p.amountFcfa, 0);
+      const settledTotal = Math.max(0, inv.depositFcfa + paidAmountFcfa);
+      const remainingLines = inv.lines.filter((l) => l.id !== lineId);
+      const preview = this.computeInvoiceTotals({
+        lines: remainingLines,
+        discountFcfa: inv.discountFcfa,
+        depositFcfa: inv.depositFcfa,
+        paidAmountFcfa,
+        vatRatePercent: settings.vatRatePercent ?? 0,
+        serviceRatePercent: settings.serviceRatePercent ?? 0,
+      });
+      if (preview.totalFcfa < settledTotal) {
+        throw new BadRequestException(
+          `Suppression impossible : le nouveau total (${preview.totalFcfa} FCFA) serait inférieur au montant déjà encaissé (${settledTotal} FCFA).`,
+        );
       }
 
       await tx.invoiceLine.delete({ where: { id: lineId } });
@@ -1745,6 +1848,16 @@ export class BillingService {
     if (existing.payments.length > 0) {
       throw new BadRequestException(
         "Cette note comporte des paiements enregistrés : annulez-les par écriture inverse ou émettez un avoir.",
+      );
+    }
+
+    // BUG-044 : éviter un crash 500 sur la contrainte FK Restrict de SeminarBooking
+    const linkedSeminarCount = await this.prisma.seminarBooking.count({
+      where: { invoiceId: id },
+    });
+    if (linkedSeminarCount > 0) {
+      throw new BadRequestException(
+        'Cette note est liée à une réservation de salle de séminaire et ne peut pas être supprimée directement.',
       );
     }
 
@@ -1809,17 +1922,19 @@ export class BillingService {
           ? `FACTURE N° ${detail.displayNumber}`
           : `NOTE DE SÉJOUR OUVERTE (Proforma)`;
 
-    doc.fillColor('#00666f').fontSize(14).text(docTitle);
+    doc.fillColor('#00666f').fontSize(14).text(pdfSafeText(docTitle));
     doc.fillColor('#161d20').fontSize(10);
-    doc.text(`Date d'édition : ${new Date(detail.issuedAt).toLocaleDateString('fr-FR')}`);
+    doc.text(`Date d'édition : ${formatDakarDateFr(detail.issuedAt)}`);
     if (detail.parentInvoiceNumber) {
       doc.text(`Facture d'origine liée : ${detail.parentInvoiceNumber}`);
     }
-    doc.text(`Client : ${detail.guestName}${detail.phone ? ` • ${detail.phone}` : ''}`);
-    doc.text(`Chambre : ${detail.roomNumber} (${detail.roomCategory}) • ${detail.stayLabel}`);
+    doc.text(pdfSafeText(`Client : ${detail.guestName}${detail.phone ? ` - ${detail.phone}` : ''}`));
+    doc.text(
+      pdfSafeText(`Chambre : ${detail.roomNumber} (${detail.roomCategory}) - ${detail.stayLabel}`),
+    );
     doc.moveDown(0.8);
 
-    // Lignes groupées par catégorie
+    // Lignes groupées par catégorie (BUG-040 : séparateur de milliers + alignement propre sans chevauchement)
     const categories: BillingLineCategory[] = [
       'HEBERGEMENT',
       'RESTAURANT',
@@ -1829,74 +1944,72 @@ export class BillingService {
     ];
     const extraTaxLines = detail.lines.filter((l) => l.rawCategory === 'TAX');
 
+    const renderInvoiceLine = (description: string, qty: number, unitFcfa: number, totalFcfa: number) => {
+      const yRow = doc.y;
+      const leftText = pdfSafeText(`- ${description} (${qty} x ${formatFcfaPdf(unitFcfa)})`);
+      const rightText = formatFcfaPdf(totalFcfa);
+      doc.fillColor('#161d20').fontSize(9.5).text(leftText, 48, yRow, { width: 372 });
+      const nextY = doc.y;
+      doc.fillColor('#161d20').fontSize(9.5).text(rightText, 425, yRow, { width: 130, align: 'right' });
+      doc.y = Math.max(nextY, doc.y);
+      doc.x = 40;
+    };
+
     for (const cat of categories) {
       const catLines = detail.lines.filter(
         (l) => l.category === cat && l.rawCategory !== 'TAX',
       );
       if (catLines.length === 0) continue;
 
-      doc.fillColor('#00666f').fontSize(10).text(CATEGORY_LABELS[cat].toUpperCase());
+      doc.fillColor('#00666f').fontSize(10).text(CATEGORY_LABELS[cat].toUpperCase(), 40);
       for (const l of catLines) {
-        doc
-          .fillColor('#161d20')
-          .fontSize(9.5)
-          .text(
-            `• ${l.description} (${l.quantity} × ${l.unitPriceFcfa} FCFA)`,
-            50,
-            doc.y,
-            { continued: true, width: 380 },
-          )
-          .text(`${l.totalPriceFcfa} FCFA`, { align: 'right' });
+        renderInvoiceLine(l.description, l.quantity, l.unitPriceFcfa, l.totalPriceFcfa);
       }
       doc.moveDown(0.3);
     }
 
     if (extraTaxLines.length > 0) {
-      doc.fillColor('#00666f').fontSize(10).text('TAXE DE SÉJOUR');
+      doc.fillColor('#00666f').fontSize(10).text('TAXE DE SÉJOUR', 40);
       for (const l of extraTaxLines) {
-        doc
-          .fillColor('#161d20')
-          .fontSize(9.5)
-          .text(`• ${l.description} (${l.quantity} × ${l.unitPriceFcfa} FCFA)`, 50, doc.y, {
-            continued: true,
-            width: 380,
-          })
-          .text(`${l.totalPriceFcfa} FCFA`, { align: 'right' });
+        renderInvoiceLine(l.description, l.quantity, l.unitPriceFcfa, l.totalPriceFcfa);
       }
       doc.moveDown(0.3);
     }
 
-    // Totaux
+    // Totaux (BUG-040 : montants formatés avec séparateur de milliers)
     doc.moveDown(0.5);
     doc.strokeColor('#bdc9ca').lineWidth(0.5).moveTo(40, doc.y).lineTo(555, doc.y).stroke();
     doc.moveDown(0.5);
     doc.fillColor('#161d20').fontSize(10);
-    doc.text(`Sous-total HT : ${detail.subtotalHtFcfa} FCFA`, { align: 'right' });
+    doc.text(`Sous-total HT : ${formatFcfaPdf(detail.subtotalHtFcfa)}`, 40, doc.y, { width: 515, align: 'right' });
     if (detail.discountFcfa > 0) {
-      doc.text(`Remise : -${detail.discountFcfa} FCFA`, { align: 'right' });
+      doc.text(`Remise : -${formatFcfaPdf(detail.discountFcfa)}`, 40, doc.y, { width: 515, align: 'right' });
     }
-    doc.text(`Service (${detail.serviceRatePercent} %) : ${detail.serviceAmountFcfa} FCFA`, { align: 'right' });
-    doc.text(`TVA (${detail.vatRatePercent} %) : ${detail.vatAmountFcfa} FCFA`, { align: 'right' });
-    doc.text(`Taxe de séjour : ${detail.tourismTaxFcfa} FCFA`, { align: 'right' });
+    doc.text(`Service (${detail.serviceRatePercent} %) : ${formatFcfaPdf(detail.serviceAmountFcfa)}`, 40, doc.y, { width: 515, align: 'right' });
+    doc.text(`TVA (${detail.vatRatePercent} %) : ${formatFcfaPdf(detail.vatAmountFcfa)}`, 40, doc.y, { width: 515, align: 'right' });
+    doc.text(`Taxe de séjour : ${formatFcfaPdf(detail.tourismTaxFcfa)}`, 40, doc.y, { width: 515, align: 'right' });
     doc.moveDown(0.3);
-    doc.fillColor('#00666f').fontSize(12).text(`TOTAL TTC : ${detail.totalFcfa} FCFA`, { align: 'right' });
-    doc.fillColor('#161d20').fontSize(10).text(`Acompte / Déjà réglé : ${detail.depositFcfa + detail.paidAmountFcfa} FCFA`, { align: 'right' });
+    doc.fillColor('#00666f').fontSize(12).text(`TOTAL TTC : ${formatFcfaPdf(detail.totalFcfa)}`, 40, doc.y, { width: 515, align: 'right' });
+    doc.fillColor('#161d20').fontSize(10).text(`Acompte / Déjà réglé : ${formatFcfaPdf(detail.depositFcfa + detail.paidAmountFcfa)}`, 40, doc.y, { width: 515, align: 'right' });
     doc.fillColor(detail.balanceFcfa > 0 ? '#ba1a1a' : '#00666f')
       .fontSize(11)
-      .text(`RESTE À PAYER : ${detail.balanceFcfa} FCFA`, { align: 'right' });
+      .text(`RESTE À PAYER : ${formatFcfaPdf(detail.balanceFcfa)}`, 40, doc.y, { width: 515, align: 'right' });
 
-    // Paiements
+    // Paiements (BUG-035 : dates en heure de Dakar)
     if (detail.payments.length > 0) {
       doc.moveDown(0.8);
-      doc.fillColor('#00666f').fontSize(10).text('HISTORIQUE DES PAIEMENTS');
+      doc.fillColor('#00666f').fontSize(10).text('HISTORIQUE DES PAIEMENTS', 40);
       for (const p of detail.payments) {
         doc
           .fillColor('#161d20')
           .fontSize(9)
           .text(
-            `• ${new Date(p.paidAt).toLocaleString('fr-FR')} — ${p.methodLabel} : ${p.amountFcfa} FCFA` +
-              (p.transactionRef ? ` (Réf: ${p.transactionRef})` : '') +
-              ` — Par ${p.receivedByName}`,
+            pdfSafeText(
+              `- ${formatDakarDateTimeFr(p.paidAt)} - ${p.methodLabel} : ${formatFcfaPdf(p.amountFcfa)}` +
+                (p.transactionRef ? ` (Réf: ${p.transactionRef})` : '') +
+                ` - Par ${p.receivedByName}`,
+            ),
+            40,
           );
       }
     }
@@ -1906,7 +2019,7 @@ export class BillingService {
     doc
       .fillColor('#161d20')
       .fontSize(10)
-      .text(`Arrêtée la présente pièce à la somme de : ${detail.totalInWordsFr}.`);
+      .text(pdfSafeText(`Arrêtée la présente pièce à la somme de : ${detail.totalInWordsFr}.`), 40);
 
     doc.end();
 
@@ -1933,7 +2046,10 @@ export class BillingService {
     const [settings, payments] = await Promise.all([
       this.getHotelSettings(),
       this.prisma.payment.findMany({
-        where: { paidAt: { gte: startOfDay, lt: endOfDay } },
+        where: {
+          paidAt: { gte: startOfDay, lt: endOfDay },
+          invoice: { status: { not: InvoiceStatus.CANCELLED } },
+        },
         include: { invoice: { include: { guest: true, room: true } }, receivedBy: true },
         orderBy: { paidAt: 'asc' },
       }),
@@ -1985,7 +2101,7 @@ export class BillingService {
       for (const p of payments) {
         sheet
           .addRow({
-            time: new Date(p.paidAt).toLocaleTimeString('fr-FR'),
+            time: formatDakarTimeFr(p.paidAt),
             invoice: sanitizeSpreadsheetCell(p.invoice?.invoiceNumber || 'Note ouverte'),
             guest: sanitizeSpreadsheetCell(p.invoice?.guest?.fullName || 'Client'),
             room: sanitizeSpreadsheetCell(p.invoice?.room?.number || '—'),
@@ -2036,16 +2152,16 @@ export class BillingService {
       doc.y = 92;
       doc.strokeColor('#bdc9ca').lineWidth(1).moveTo(40, doc.y).lineTo(555, doc.y).stroke();
       doc.moveDown(0.6);
-      doc.fillColor('#00666f').fontSize(12).text(`Journée du ${new Date(startOfDay).toLocaleDateString('fr-FR')}`);
+      doc.fillColor('#00666f').fontSize(12).text(`Journée du ${formatDakarDateFr(startOfDay)}`);
       doc.moveDown(0.8);
 
       for (const [m, val] of byMethod.entries()) {
-        doc.fillColor('#161d20').fontSize(10).text(`• ${METHOD_LABELS[m]} : ${val} FCFA`);
+        doc.fillColor('#161d20').fontSize(10).text(pdfSafeText(`- ${METHOD_LABELS[m]} : ${formatFcfaPdf(val)}`));
       }
 
       doc.moveDown(0.5);
-      doc.fillColor('#00666f').fontSize(12).text(`TOTAL ENCAISSÉ : ${totalFcfa} FCFA`);
-      doc.fillColor('#161d20').fontSize(10).text(`Soit : ${numberToFrenchWordsFcfa(totalFcfa)}`);
+      doc.fillColor('#00666f').fontSize(12).text(`TOTAL ENCAISSÉ : ${formatFcfaPdf(totalFcfa)}`);
+      doc.fillColor('#161d20').fontSize(10).text(pdfSafeText(`Soit : ${numberToFrenchWordsFcfa(totalFcfa)}`));
       doc.moveDown(0.8);
 
       if (payments.length > 0) {
@@ -2055,8 +2171,10 @@ export class BillingService {
             .fillColor('#161d20')
             .fontSize(9)
             .text(
-              `${new Date(p.paidAt).toLocaleTimeString('fr-FR')} • ${p.invoice?.invoiceNumber || 'Note ouverte'} • ` +
-                `${p.invoice?.guest?.fullName || 'Client'} • ${METHOD_LABELS[p.method]} : ${p.amountFcfa} FCFA`,
+              pdfSafeText(
+                `${formatDakarTimeFr(p.paidAt)} - ${p.invoice?.invoiceNumber || 'Note ouverte'} - ` +
+                  `${p.invoice?.guest?.fullName || 'Client'} - ${METHOD_LABELS[p.method]} : ${formatFcfaPdf(p.amountFcfa)}`,
+              ),
             );
         }
       }

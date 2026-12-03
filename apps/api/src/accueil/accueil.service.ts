@@ -221,6 +221,7 @@ export class AccueilService {
         by: ['method'],
         where: {
           paidAt: { gte: bounds.startOfDay, lt: bounds.endOfDay },
+          invoice: { status: { not: InvoiceStatus.CANCELLED } },
         },
         _sum: { amountFcfa: true },
       }),
@@ -280,6 +281,7 @@ export class AccueilService {
         id: true,
         totalTtcFcfa: true,
         lines: {
+          where: { isUnavailable: false },
           select: {
             name: true,
             quantity: true,
@@ -293,7 +295,11 @@ export class AccueilService {
     const dishMap = new Map<string, AccueilTopDishItem>();
 
     for (const order of orders) {
-      revenueFcfa += Math.round(order.totalTtcFcfa || 0);
+      const availableLinesTotal = order.lines.reduce(
+        (sum, line) => sum + Math.round(line.totalPriceFcfa || 0),
+        0,
+      );
+      revenueFcfa += availableLinesTotal;
       for (const line of order.lines) {
         const key = line.name.trim();
         if (!key) continue;

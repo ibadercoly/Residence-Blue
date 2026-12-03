@@ -824,7 +824,8 @@ export async function generateRapportsPdfBuffer(params: {
     const table = report.dailyTable;
     drawSectionHeader(doc, 'Tableau Jour par jour', RAPPORTS_DAILY_TABLE_INTRO);
 
-    const colWidths = [92, 72, 86, 86, 86, 93];
+    // BUG-040 : colonnes élargies et police 9 pt pour éviter tout débordement au-delà de 10 M FCFA
+    const colWidths = [82, 62, 92, 92, 85, 102];
     const headers = ['Jour', 'Occupées', 'Hébergement', 'Resto & bar', 'Autres', 'Total'];
 
     const drawTableHeader = (yPos: number): number => {
@@ -833,9 +834,10 @@ export async function generateRapportsPdfBuffer(params: {
       doc.restore();
       let cx = 44;
       headers.forEach((h, i) => {
-        doc.fillColor('#161d20').font('Helvetica-Bold').fontSize(10).text(h, cx, yPos + 6, {
+        doc.fillColor('#161d20').font('Helvetica-Bold').fontSize(9).text(h, cx, yPos + 7, {
           width: colWidths[i] - 6,
           align: i >= 2 ? 'right' : 'left',
+          lineBreak: false,
         });
         cx += colWidths[i];
       });
@@ -861,10 +863,11 @@ export async function generateRapportsPdfBuffer(params: {
         doc
           .fillColor(i === 5 ? '#004f56' : '#161d20')
           .font(i === 5 ? 'Helvetica-Bold' : 'Helvetica')
-          .fontSize(10)
-          .text(pdfSafeText(v), cx, yCursor + 4, {
+          .fontSize(9)
+          .text(pdfSafeText(v), cx, yCursor + 5, {
             width: colWidths[i] - 6,
             align: i >= 2 ? 'right' : 'left',
+            lineBreak: false,
           });
         cx += colWidths[i];
       });
@@ -899,10 +902,11 @@ export async function generateRapportsPdfBuffer(params: {
       doc
         .fillColor('#004f56')
         .font('Helvetica-Bold')
-        .fontSize(10)
-        .text(pdfSafeText(v), tx, yCursor + 6, {
+        .fontSize(9)
+        .text(pdfSafeText(v), tx, yCursor + 7, {
           width: colWidths[i] - 6,
           align: i >= 2 ? 'right' : 'left',
+          lineBreak: false,
         });
       tx += colWidths[i];
     });

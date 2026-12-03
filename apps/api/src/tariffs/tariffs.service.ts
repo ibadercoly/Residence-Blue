@@ -225,8 +225,17 @@ export class TariffsService implements OnModuleInit {
     });
     const taxRate = settings?.tourismTaxPerNightPerPerson ?? 1000;
     const includesChildren = settings?.tourismTaxIncludesChildren ?? false;
-    const adults = query.adultsCount ?? query.guestsCount;
-    const children = query.childrenCount ?? Math.max(0, query.guestsCount - adults);
+    // BUG-044 : ne jamais compter les enfants en double lorsque adultsCount est omis et childrenCount renseigné
+    const children =
+      query.childrenCount !== undefined
+        ? Math.max(0, query.childrenCount)
+        : query.adultsCount !== undefined
+          ? Math.max(0, query.guestsCount - query.adultsCount)
+          : 0;
+    const adults =
+      query.adultsCount !== undefined
+        ? Math.max(0, query.adultsCount)
+        : Math.max(0, query.guestsCount - children);
     const taxablePersons = includesChildren ? adults + children : adults;
     const tourismTaxFcfa = Math.max(0, taxRate * taxablePersons * query.nights);
 

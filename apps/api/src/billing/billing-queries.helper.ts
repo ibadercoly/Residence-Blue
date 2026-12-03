@@ -6,6 +6,7 @@ import {
   BillingSummaryCard,
 } from '@residence-blue/shared';
 import { ArchivesQueryDto, CounterQueryDto } from './dto/billing.dto';
+import { formatDakarDateFr } from '../common/utils/dakar-format.util';
 
 export interface UtcDayBounds {
   startOfDay: Date;
@@ -188,8 +189,8 @@ export function formatSummaryCardRow(inv: any, bounds: UtcDayBounds): BillingSum
 
   const stayLabel =
     startIso && endIso
-      ? `${new Date(startIso).toLocaleDateString('fr-FR')} → ${new Date(endIso).toLocaleDateString('fr-FR')}`
-      : `Note du ${new Date(inv.issuedAt || inv.createdAt).toLocaleDateString('fr-FR')}`;
+      ? `${formatDakarDateFr(startIso)} → ${formatDakarDateFr(endIso)}`
+      : `Note du ${formatDakarDateFr(inv.issuedAt || inv.createdAt)}`;
 
   const totalFcfa = inv.totalFcfa;
   const paidTotalFcfa = Math.max(0, (inv.depositFcfa || 0) + (inv.paidAmountFcfa || 0));

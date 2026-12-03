@@ -10,6 +10,8 @@ import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { TariffsService } from '../tariffs/tariffs.service';
+import { ensureStayNoteForReservationInTx } from '../billing/billing-totals.helper';
+import { getDakarYear } from '../common/utils/dakar-format.util';
 import {
   UNCLASSIFIED_ROOM_CATEGORY,
   normalizeTariffCategoryCode,
@@ -258,7 +260,7 @@ export class ReservationsService {
     const depositFcfa = Math.round(dto.depositFcfa || 0);
     const paymentMethod = this.normalizePaymentMethod(dto.paymentMethod);
 
-    const year = new Date().getFullYear();
+    const year = getDakarYear();
     const reference = `#RB-${year}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
     const runTx = async () => {
@@ -522,12 +524,13 @@ export class ReservationsService {
                           {
                             dateLabel: checkInStr,
                             description: 'Taxe de séjour',
-                            subDescription: `${adultsCount} adulte(s) × ${nights} nuit(s)`,
+                            subDescription: `${taxablePersons} ${tourismTaxIncludesChildren ? 'personne(s)' : 'adulte(s)'} × ${nights} nuit(s)`,
                             category: 'TAX',
-                            quantity: adultsCount * nights,
-                            quantityLabel: `${adultsCount * nights}`,
+                            quantity: taxablePersons * nights,
+                            quantityLabel: `${taxablePersons * nights}`,
                             unitPriceFcfa: taxRatePerAdultPerNight,
                             totalPriceFcfa: tourismTaxFcfa,
+                            isSystem: true,
                           },
                         ]
                       : []),
@@ -677,8 +680,79 @@ export class ReservationsService {
     }
 
     const nights = Math.max(1, Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24)));
+    const nextAdults = dto.adultsCount !== undefined ? dto.adultsCount : existing.adultsCount;
+    const nextChildren = dto.childrenCount !== undefined ? dto.childrenCount : existing.childrenCount;
+    const nextDeposit =
+      dto.depositFcfa !== undefined ? Math.round(dto.depositFcfa) : existing.depositFcfa;
+
+    const stayTermsChanged =
+      targetRoomId !== existing.roomId ||
+      nights !== existing.nights ||
+      nextAdults !== existing.adultsCount ||
+      nextChildren !== existing.childrenCount ||
+      checkIn.getTime() !== existing.checkInDate.getTime() ||
+      checkOut.getTime() !== existing.checkOutDate.getTime();
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // BUG-032 : recalculer tarif, taxe de séjour et total si les dates, la chambre ou les occupants changent
+      let recalculatedPatch: Prisma.ReservationUncheckedUpdateInput = {};
+      if (stayTermsChanged && dto.totalFcfa === undefined) {
+        const targetRoom = await tx.room.findUnique({
+          where: { id: targetRoomId },
+          include: { type: true, tariffCategory: true },
+        });
+        const settings = await tx.hotelSetting.findUnique({
+          where: { id: 'default' },
+          select: {
+            tourismTaxPerNightPerPerson: true,
+            tourismTaxIncludesChildren: true,
+          },
+        });
+        const taxRate = settings?.tourismTaxPerNightPerPerson ?? 1000;
+        const includesChildren = settings?.tourismTaxIncludesChildren ?? false;
+        const taxablePersons = includesChildren ? nextAdults + nextChildren : nextAdults;
+        const nextTourismTaxFcfa = Math.max(0, taxRate * taxablePersons * nights);
+
+        let nextRatePerNight = existing.ratePerNightFcfa ?? 0;
+        let nextTariffLabel = existing.tariffLabel;
+        let nextAccommodationTotal = nextRatePerNight * nights;
+
+        if (targetRoom && (!existing.priceOverriddenByDirector || targetRoomId !== existing.roomId)) {
+          const categoryCode =
+            targetRoom.tariffCategory?.code ?? normalizeTariffCategoryCode(targetRoom.category);
+          const isApartment = categoryCode === 'APPARTEMENT';
+          const tariffsService = this.tariffsService ?? new TariffsService(this.prisma);
+          try {
+            const priceResult = await tariffsService.computeReservationPriceForRoom({
+              room: targetRoom,
+              guestsCount: nextAdults + nextChildren,
+              roomsUsed: isApartment ? (existing.roomsUsed ?? 1) : 1,
+              nights,
+              breakfastIncluded: existing.breakfastIncluded ?? targetRoom.breakfastIncluded,
+              directorOverride: null,
+              tx,
+            });
+            nextRatePerNight = priceResult.ratePerNightFcfa;
+            nextAccommodationTotal = priceResult.accommodationTotalFcfa;
+            nextTariffLabel = priceResult.tariffLabel;
+          } catch {
+            // Repli sur le tarif figé de la réservation si aucune grille active pour cette combinaison
+            nextAccommodationTotal = Math.max(0, nextRatePerNight * nights);
+          }
+        }
+
+        const nextTotalFcfa = Math.max(
+          0,
+          nextAccommodationTotal + nextTourismTaxFcfa - (existing.discountFcfa ?? 0),
+        );
+        recalculatedPatch = {
+          ratePerNightFcfa: nextRatePerNight,
+          tariffLabel: nextTariffLabel,
+          tourismTaxFcfa: nextTourismTaxFcfa,
+          totalFcfa: nextTotalFcfa,
+        };
+      }
+
       const res = await tx.reservation.update({
         where: { id },
         data: {
@@ -689,19 +763,36 @@ export class ReservationsService {
           status: nextStatus,
           ...(dto.adultsCount !== undefined ? { adultsCount: dto.adultsCount } : {}),
           ...(dto.childrenCount !== undefined ? { childrenCount: dto.childrenCount } : {}),
-          ...(dto.depositFcfa !== undefined ? { depositFcfa: Math.round(dto.depositFcfa) } : {}),
+          ...(dto.depositFcfa !== undefined ? { depositFcfa: nextDeposit } : {}),
           ...(dto.totalFcfa !== undefined ? { totalFcfa: Math.round(dto.totalFcfa) } : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+          ...recalculatedPatch,
         },
         include: { guest: true, room: true },
       });
+
+      // Synchroniser la facture ouverte si elle existe déjà (BUG-032)
+      if (stayTermsChanged || dto.depositFcfa !== undefined) {
+        const hasOpenInvoice = await tx.invoice.findFirst({
+          where: {
+            reservationId: res.id,
+            isIssued: false,
+            documentType: 'INVOICE',
+            status: { not: InvoiceStatus.CANCELLED },
+          },
+          select: { id: true },
+        });
+        if (hasOpenInvoice) {
+          await ensureStayNoteForReservationInTx(tx, res.id, { syncExistingLines: true });
+        }
+      }
 
       await appendChainedAuditLog(tx, {
         action: 'RESERVATION_UPDATE',
         entity: 'Reservation',
         entityId: res.id,
-        before: { status: existing.status, totalFcfa: existing.totalFcfa },
-        after: { status: res.status, totalFcfa: res.totalFcfa },
+        before: { status: existing.status, totalFcfa: existing.totalFcfa, nights: existing.nights },
+        after: { status: res.status, totalFcfa: res.totalFcfa, nights: res.nights },
       });
 
       return res;
@@ -728,6 +819,9 @@ export class ReservationsService {
         where: { id: existing.roomId },
         data: { status: RoomStatus.OCCUPIED },
       });
+
+      // BUG-001 : créer / compléter immédiatement la note de séjour complète (nuitées + taxe) dès le check-in
+      await ensureStayNoteForReservationInTx(tx, res.id);
 
       await appendChainedAuditLog(tx, {
         action: 'RESERVATION_CHECK_IN',

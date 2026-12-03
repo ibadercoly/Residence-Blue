@@ -528,7 +528,7 @@ export class GuestsService {
       where: { id },
       include: {
         _count: {
-          select: { reservations: true, invoices: true },
+          select: { reservations: true, invoices: true, seminarBookings: true },
         },
       },
     });
@@ -539,10 +539,22 @@ export class GuestsService {
 
     const reservationsCount = guest._count.reservations;
     const invoicesCount = guest._count.invoices;
+    const seminarBookingsCount = guest._count.seminarBookings;
 
-    if (reservationsCount > 0 || invoicesCount > 0) {
+    // BUG-044 : interdire la suppression d'un client lié à une réservation de salle de séminaire
+    if (reservationsCount > 0 || invoicesCount > 0 || seminarBookingsCount > 0) {
+      const parts: string[] = [];
+      if (reservationsCount > 0) {
+        parts.push(`${reservationsCount} séjour${reservationsCount > 1 ? 's' : ''}`);
+      }
+      if (invoicesCount > 0) {
+        parts.push(`${invoicesCount} facture${invoicesCount > 1 ? 's' : ''}`);
+      }
+      if (seminarBookingsCount > 0) {
+        parts.push(`${seminarBookingsCount} séminaire${seminarBookingsCount > 1 ? 's' : ''}`);
+      }
       throw new ConflictException(
-        `Ce client a ${reservationsCount} séjour${reservationsCount > 1 ? 's' : ''} et ${invoicesCount} facture${invoicesCount > 1 ? 's' : ''} : il ne peut pas être supprimé pour garder l'historique.`,
+        `Ce client a ${parts.join(', ')} : il ne peut pas être supprimé pour garder l'historique.`,
       );
     }
 
