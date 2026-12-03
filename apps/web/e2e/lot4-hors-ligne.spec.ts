@@ -46,10 +46,24 @@ test.describe('LOT 4 — Hors ligne, session 8h chiffrée et synchronisation out
       // 2. Aller sur Planning pour charger le cache chambres + tarifs + réservations
       await page.goto('/planning');
       await expect(page.getByTestId('planning-page')).toBeVisible({ timeout: 15000 });
-      await page.waitForTimeout(1000);
+
+      // S'assurer que le Service Worker Angular est actif et contrôle la page avant la coupure réseau
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () => {
+              if (!('serviceWorker' in navigator)) return false;
+              const reg = await navigator.serviceWorker.ready;
+              return Boolean(reg.active && navigator.serviceWorker.controller);
+            }),
+          { timeout: 15000, intervals: [300, 500, 1000] },
+        )
+        .toBe(true);
+      await page.waitForTimeout(800);
 
       // 3. Passer le navigateur HORS LIGNE
       await context.setOffline(true);
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
 
       // 4. Ouvrir la modale « Nouvelle réservation » et créer une réservation hors ligne
       await page.getByTestId('planning-header-new-btn').click();

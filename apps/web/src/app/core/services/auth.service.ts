@@ -348,6 +348,13 @@ export class AuthService {
           credentials: 'include',
         });
         if (!response.ok) {
+          // Le Service Worker Angular (ngsw) renvoie 504/503/502 lorsque le serveur est inaccessible hors ligne
+          if (response.status === 502 || response.status === 503 || response.status === 504) {
+            const restored = await this.tryRestoreOfflineSession();
+            if (restored) {
+              return true;
+            }
+          }
           this.clearInMemorySession();
           if (response.status === 401 || response.status === 403) {
             void clearEncryptedOfflineSession();
@@ -411,6 +418,29 @@ export class AuthService {
     return headers;
   }
 
+  private normalizeHeaders(raw?: HeadersInit): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (!raw) return out;
+    if (typeof Headers !== 'undefined' && raw instanceof Headers) {
+      raw.forEach((v, k) => {
+        out[k] = v;
+      });
+      return out;
+    }
+    if (Array.isArray(raw)) {
+      for (const [k, v] of raw) {
+        out[k] = v;
+      }
+      return out;
+    }
+    for (const [k, v] of Object.entries(raw)) {
+      if (v !== undefined) {
+        out[k] = String(v);
+      }
+    }
+    return out;
+  }
+
   /**
    * Wrapper fetch centralisé : injecte le jeton Bearer en mémoire + credentials cookie,
    * et tente un rafraîchissement transparent sur 401 avant de rediriger vers /connexion.
@@ -425,10 +455,11 @@ export class AuthService {
     ) {
       await this.refreshToken().catch(() => false);
     }
-    const firstHeaders = new Headers(init.headers || {});
+    const firstHeaders = this.normalizeHeaders(init.headers);
+    const hasAuth = Object.keys(firstHeaders).some((k) => k.toLowerCase() === 'authorization');
     const token = this.getAccessToken();
-    if (token && !firstHeaders.has('Authorization')) {
-      firstHeaders.set('Authorization', `Bearer ${token}`);
+    if (token && !hasAuth) {
+      firstHeaders['Authorization'] = `Bearer ${token}`;
     }
 
     const res = await fetch(input, {
@@ -450,10 +481,10 @@ export class AuthService {
       return res;
     }
 
-    const retryHeaders = new Headers(init.headers || {});
+    const retryHeaders = this.normalizeHeaders(init.headers);
     const nextToken = this.getAccessToken();
     if (nextToken) {
-      retryHeaders.set('Authorization', `Bearer ${nextToken}`);
+      retryHeaders['Authorization'] = `Bearer ${nextToken}`;
     }
     return fetch(input, {
       ...init,

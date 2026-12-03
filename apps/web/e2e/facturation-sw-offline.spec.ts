@@ -202,7 +202,7 @@ test.describe('Facturation V3 — Stabilité Service Worker (20 reloads) & Hors 
         // S'assurer qu'un SW est enregistré puis insérer une entrée dans residence_blue_db.outbox
         const regs = await navigator.serviceWorker.getRegistrations();
         const db: IDBDatabase = await new Promise((resolve, reject) => {
-          const req = indexedDB.open('residence_blue_db', 1);
+          const req = indexedDB.open('residence_blue_db');
           req.onupgradeneeded = () => {
             const d = req.result;
             if (!d.objectStoreNames.contains('outbox')) {
@@ -263,7 +263,7 @@ test.describe('Facturation V3 — Stabilité Service Worker (20 reloads) & Hors 
       // Vérifier que IndexedDB n'a PAS été vidée
       const preserved = await page.evaluate(async (id) => {
         const db: IDBDatabase = await new Promise((resolve, reject) => {
-          const req = indexedDB.open('residence_blue_db', 1);
+          const req = indexedDB.open('residence_blue_db');
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
         });
@@ -320,7 +320,7 @@ test.describe('Facturation V3 — Stabilité Service Worker (20 reloads) & Hors 
     // Vérifier présence dans IndexedDB outbox avec idempotencyKey UUID
     const queuedItems = await page.evaluate(async () => {
       const db: IDBDatabase = await new Promise((resolve, reject) => {
-        const req = indexedDB.open('residence_blue_db', 1);
+        const req = indexedDB.open('residence_blue_db');
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });

@@ -20,7 +20,9 @@ describe('LOT 4 — Migrations, Audit SHA-256, Nginx SSE & Révocation SSE (e2e)
   let dailyStaffController: DailyStaffController;
   let sessionRevocation: SessionRevocationService;
 
-  const repoRoot = path.resolve(__dirname, '../../..');
+  const repoRoot = fs.existsSync(path.join(process.cwd(), 'docker'))
+    ? process.cwd()
+    : path.resolve(process.cwd(), '../..');
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({

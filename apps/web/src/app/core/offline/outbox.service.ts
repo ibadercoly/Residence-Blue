@@ -117,7 +117,7 @@ export class OutboxService {
     this.isSyncing.set(true);
     try {
       // Si l'utilisateur revient d'une session hors ligne, rafraîchir le JWT avant de rejouer l'outbox
-      if (this.authService && !this.authService.getAccessToken()) {
+      if (this.authService?.isOfflineSession?.() && !this.authService.getAccessToken()) {
         await this.authService.refreshToken().catch(() => false);
       }
 

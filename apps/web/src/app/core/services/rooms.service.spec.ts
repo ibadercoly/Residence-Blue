@@ -220,6 +220,7 @@ describe('RoomsService', () => {
         'PATCH_ROOM_STATUS',
         `/api/rooms/${room.id}/status`,
         expect.objectContaining({ status: RoomStatus.OCCUPIED }),
+        expect.any(String),
       );
       expect(service.counts().pendingSync).toBe(1);
     });

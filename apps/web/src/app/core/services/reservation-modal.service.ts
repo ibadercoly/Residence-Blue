@@ -305,6 +305,9 @@ export class ReservationModalService {
         : `res-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
     try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('OFFLINE');
+      }
       const res = this.authService
         ? await this.authService.authenticatedFetch('/api/reservations', {
             method: 'POST',
@@ -323,6 +326,11 @@ export class ReservationModalService {
             }),
             body: JSON.stringify(payload),
           });
+
+      // Le Service Worker Angular (ngsw) renvoie 504 Gateway Timeout en mode hors ligne
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        throw new Error(`OFFLINE_GATEWAY_${res.status}`);
+      }
 
       const body = await res.json().catch(() => null);
 
