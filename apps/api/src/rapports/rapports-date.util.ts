@@ -196,7 +196,12 @@ export function resolveDakarPeriodWindow(
     const thisMonthFirst = `${todayIso.slice(0, 7)}-01`;
     const startIso = addDakarMonthsFirstDay(thisMonthFirst, -11);
     const prevStartIso = addDakarMonthsFirstDay(thisMonthFirst, -23);
-    const prevEndInclusiveIso = addDakarDays(startIso, -1);
+    // BUG-035 : comparer exactement le même nombre de jours entre la période courante et la période précédente
+    const currStartMs = dakarStartOfDay(startIso).getTime();
+    const currEndMs = dakarStartOfDay(todayIso).getTime();
+    const currDaysCount = Math.max(1, Math.round((currEndMs - currStartMs) / 86_400_000) + 1);
+    const prevEndInclusiveIso = addDakarDays(prevStartIso, currDaysCount - 1);
+    const prevEndExclusiveIso = addDakarDays(prevEndInclusiveIso, 1);
     return {
       period,
       periodLabel: '12 derniers mois',
@@ -207,7 +212,7 @@ export function resolveDakarPeriodWindow(
       prevStartIso,
       prevEndInclusiveIso,
       prevStartDate: dakarStartOfDay(prevStartIso),
-      prevEndExclusiveDate: dakarStartOfDay(startIso),
+      prevEndExclusiveDate: dakarStartOfDay(prevEndExclusiveIso),
       granularity: 'month',
     };
   }

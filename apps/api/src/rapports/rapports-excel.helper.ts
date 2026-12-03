@@ -22,7 +22,7 @@ import {
   RAPPORTS_TILE_COPY,
   RapportsResponse,
 } from '@residence-blue/shared';
-import { sanitizeSpreadsheetCell } from '../exports/exports.service';
+import { sanitizeSpreadsheetCell } from '../common/utils/spreadsheet.util';
 
 const FCFA_NUM_FMT = '#,##0 "FCFA"';
 
@@ -416,12 +416,17 @@ export async function generateRapportsExcelBuffer(params: {
   });
   if (weeks.length > 0) {
     const wLast = weekStartRow + weeks.length - 1;
+    const sumHeb = weeks.reduce((acc, w) => acc + (w.accommodationFcfa || 0), 0);
+    const sumRest = weeks.reduce((acc, w) => acc + (w.restaurantFcfa || 0), 0);
+    const sumOther = weeks.reduce((acc, w) => acc + (w.otherFcfa || 0), 0);
+    const sumAll = weeks.reduce((acc, w) => acc + (w.totalFcfa || 0), 0);
+    // BUG-040 : renseigner result précalculé sur chaque formule SUM pour affichage correct sur mobile
     const wTot = wsBreakdown.addRow([
       'Total semaines',
-      { formula: `SUM(B${weekStartRow}:B${wLast})` },
-      { formula: `SUM(C${weekStartRow}:C${wLast})` },
-      { formula: `SUM(D${weekStartRow}:D${wLast})` },
-      { formula: `SUM(E${weekStartRow}:E${wLast})` },
+      { formula: `SUM(B${weekStartRow}:B${wLast})`, result: sumHeb },
+      { formula: `SUM(C${weekStartRow}:C${wLast})`, result: sumRest },
+      { formula: `SUM(D${weekStartRow}:D${wLast})`, result: sumOther },
+      { formula: `SUM(E${weekStartRow}:E${wLast})`, result: sumAll },
     ]);
     wTot.font = { bold: true };
     for (const colIdx of [2, 3, 4, 5]) {
@@ -479,11 +484,13 @@ export async function generateRapportsExcelBuffer(params: {
       xlRow.getCell(4).numFmt = FCFA_NUM_FMT;
     });
     const lastDishRow = dishes.length + 1;
+    const sumDishQty = dishes.reduce((acc, d) => acc + (d.quantity || 0), 0);
+    const sumDishAmt = dishes.reduce((acc, d) => acc + (d.amountFcfa || 0), 0);
     const dishTot = wsResto.addRow([
       '',
       'Total Top 10',
-      { formula: `SUM(C2:C${lastDishRow})` },
-      { formula: `SUM(D2:D${lastDishRow})` },
+      { formula: `SUM(C2:C${lastDishRow})`, result: sumDishQty },
+      { formula: `SUM(D2:D${lastDishRow})`, result: sumDishAmt },
     ]);
     dishTot.font = { bold: true };
     dishTot.getCell(4).numFmt = FCFA_NUM_FMT;

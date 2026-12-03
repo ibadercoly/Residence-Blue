@@ -152,8 +152,16 @@ export class RapportsService {
   ): Promise<RapportsResponse> {
     const window = resolveDakarPeriodWindow(periodInput || '30j', referenceDate);
 
+    const settings = await this.prisma.hotelSetting.findUnique({
+      where: { id: 'default' },
+      select: { hotelName: true, roomCount: true, vatRatePercent: true },
+    });
+    const configuredVatRate = Math.max(
+      0,
+      Math.round((settings as { vatRatePercent?: number | null } | null)?.vatRatePercent ?? 10),
+    );
+
     const [
-      settings,
       activeRoomsDb,
       allInvoices,
       allPayments,
@@ -161,10 +169,6 @@ export class RapportsService {
       sourcesRows,
       topDishRows,
     ] = await Promise.all([
-      this.prisma.hotelSetting.findUnique({
-        where: { id: 'default' },
-        select: { hotelName: true, roomCount: true },
-      }),
       this.prisma.room.count({ where: { isActive: true } }),
       this.fetchInvoicesInRange(window.prevStartDate, window.endExclusiveDate),
       this.fetchPaymentsInRange(window.prevStartDate, window.endExclusiveDate),
@@ -175,7 +179,7 @@ export class RapportsService {
         window.startDate,
         window.endExclusiveDate,
       ),
-      this.fetchTopDishes(window.startDate, window.endExclusiveDate),
+      this.fetchTopDishes(window.startDate, window.endExclusiveDate, configuredVatRate),
     ]);
 
     const hotelName = settings?.hotelName?.trim() || 'Résidence Blue';
@@ -791,6 +795,18 @@ export class RapportsService {
         FROM "invoice_lines" il
         INNER JOIN "invoices" i2 ON i2."id" = il."invoice_id"
         WHERE i2."status"::text <> 'CANCELLED'
+          AND (
+            i2."is_issued" = true
+            OR (
+              i2."reservation_id" IS NULL
+              AND i2."status"::text = 'PAID'
+              AND EXISTS (
+                SELECT 1 FROM "invoice_lines" ilr
+                WHERE ilr."invoice_id" = i2."id"
+                  AND UPPER(ilr."category") = 'RESTAURANT'
+              )
+            )
+          )
           AND i2."issued_at" >= ${rangeStart}
           AND i2."issued_at" < ${rangeEnd}
         GROUP BY il."invoice_id"
@@ -816,6 +832,18 @@ export class RapportsService {
       LEFT JOIN "rooms" r ON r."id" = COALESCE(i."room_id", res."room_id")
       LEFT JOIN "room_types" rt ON rt."id" = r."type_id"
       WHERE i."status"::text <> 'CANCELLED'
+        AND (
+          i."is_issued" = true
+          OR (
+            i."reservation_id" IS NULL
+            AND i."status"::text = 'PAID'
+            AND EXISTS (
+              SELECT 1 FROM "invoice_lines" ilr
+              WHERE ilr."invoice_id" = i."id"
+                AND UPPER(ilr."category") = 'RESTAURANT'
+            )
+          )
+        )
         AND i."issued_at" >= ${rangeStart}
         AND i."issued_at" < ${rangeEnd}
       ORDER BY i."issued_at" ASC
@@ -903,7 +931,9 @@ export class RapportsService {
   private async fetchTopDishes(
     startDate: Date,
     endExclusiveDate: Date,
+    vatRatePercent: number = 10,
   ): Promise<RawTopDishRow[]> {
+    const vatDivisor = 100 + Math.max(0, Math.round(vatRatePercent || 0));
     return this.prisma.$queryRaw<RawTopDishRow[]>`
       SELECT
         TRIM(ol."name") AS dish_name,
@@ -912,12 +942,13 @@ export class RapportsService {
           CASE
             WHEN o."total_ttc_fcfa" > 0 AND o."subtotal_ht_fcfa" >= 0
               THEN ROUND((ol."total_price_fcfa"::numeric * o."subtotal_ht_fcfa"::numeric) / o."total_ttc_fcfa"::numeric)
-            ELSE ROUND(ol."total_price_fcfa"::numeric * 100.0 / 110.0)
+            ELSE ROUND(ol."total_price_fcfa"::numeric * 100.0 / ${vatDivisor}::numeric)
           END
         )::bigint AS ht_fcfa
       FROM "order_lines" ol
       INNER JOIN "orders" o ON o."id" = ol."order_id"
       WHERE o."status"::text <> 'CANCELLED'
+        AND COALESCE(ol."is_unavailable", false) = false
         AND o."created_at" >= ${startDate}
         AND o."created_at" < ${endExclusiveDate}
         AND TRIM(COALESCE(ol."name", '')) <> ''

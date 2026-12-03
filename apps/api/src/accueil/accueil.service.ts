@@ -221,6 +221,7 @@ export class AccueilService {
         by: ['method'],
         where: {
           paidAt: { gte: bounds.startOfDay, lt: bounds.endOfDay },
+          invoice: { status: { not: InvoiceStatus.CANCELLED } },
         },
         _sum: { amountFcfa: true },
       }),
@@ -284,6 +285,7 @@ export class AccueilService {
             name: true,
             quantity: true,
             totalPriceFcfa: true,
+            isUnavailable: true,
           },
         },
       },
@@ -293,8 +295,12 @@ export class AccueilService {
     const dishMap = new Map<string, AccueilTopDishItem>();
 
     for (const order of orders) {
-      revenueFcfa += Math.round(order.totalTtcFcfa || 0);
+      let unavailableTotal = 0;
       for (const line of order.lines) {
+        if (line.isUnavailable) {
+          unavailableTotal += Math.round(line.totalPriceFcfa || 0);
+          continue;
+        }
         const key = line.name.trim();
         if (!key) continue;
         const existing = dishMap.get(key) || { name: key, quantity: 0, amountFcfa: 0 };
@@ -302,6 +308,7 @@ export class AccueilService {
         existing.amountFcfa += Math.round(line.totalPriceFcfa || 0);
         dishMap.set(key, existing);
       }
+      revenueFcfa += Math.max(0, Math.round(order.totalTtcFcfa || 0) - unavailableTotal);
     }
 
     const sortedDishes = Array.from(dishMap.values()).sort((a, b) => {

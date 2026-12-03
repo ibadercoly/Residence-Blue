@@ -493,6 +493,20 @@ export class SeminarService implements OnModuleInit, OnModuleDestroy {
 
     let pricePatch: Prisma.SeminarBookingUncheckedUpdateInput = {};
     if (pricingInputsChanged) {
+      // BUG-032 : préserver un forfait négocié par la Direction si overrideTotalFcfa n'est pas modifié explicitement
+      const preserveDirectorOverride =
+        !hasOverride && Boolean(existing.priceOverriddenByDirector);
+      const effectiveOverrideTotal = hasOverride
+        ? dto.overrideTotalFcfa
+        : preserveDirectorOverride
+          ? existing.totalFcfa
+          : null;
+      const effectiveOverrideReason = hasOverride
+        ? dto.priceOverrideReason
+        : preserveDirectorOverride
+          ? existing.priceOverrideReason || 'Forfait négocié par la direction'
+          : null;
+
       const catalogItems = await this.loadCatalogItems();
       const breakdown = calculateSeminarBookingPrice({
         startDateIso: nextStartIso,
@@ -501,8 +515,8 @@ export class SeminarService implements OnModuleInit, OnModuleDestroy {
         coffeeBreak: nextCoffee,
         lunchOption: nextLunch,
         catalogItems,
-        overrideTotalFcfa: hasOverride ? dto.overrideTotalFcfa : null,
-        priceOverrideReason: hasOverride ? dto.priceOverrideReason : null,
+        overrideTotalFcfa: effectiveOverrideTotal,
+        priceOverrideReason: effectiveOverrideReason,
       });
       pricePatch = {
         daysCount: breakdown.daysCount,
@@ -512,10 +526,22 @@ export class SeminarService implements OnModuleInit, OnModuleDestroy {
         dailyTotalFcfa: breakdown.dailyTotalFcfa!,
         totalFcfa: breakdown.totalFcfa!,
         pricingLinesJson: breakdown.lines as unknown as Prisma.InputJsonValue,
-        priceOverriddenByDirector: hasOverride,
-        priceOverrideReason: hasOverride ? dto.priceOverrideReason!.trim() : null,
-        priceOverriddenById: hasOverride ? actor.userId || null : null,
-        priceOverriddenByName: hasOverride ? actor.actorName || null : null,
+        priceOverriddenByDirector: hasOverride || preserveDirectorOverride,
+        priceOverrideReason: hasOverride
+          ? dto.priceOverrideReason!.trim()
+          : preserveDirectorOverride
+            ? existing.priceOverrideReason
+            : null,
+        priceOverriddenById: hasOverride
+          ? actor.userId || null
+          : preserveDirectorOverride
+            ? existing.priceOverriddenById
+            : null,
+        priceOverriddenByName: hasOverride
+          ? actor.actorName || null
+          : preserveDirectorOverride
+            ? existing.priceOverriddenByName
+            : null,
       };
     }
 
@@ -759,6 +785,8 @@ export class SeminarService implements OnModuleInit, OnModuleDestroy {
         actorName: actor.actorName || 'Réception',
         actorRole: actor.actorRole || 'RECEPTION',
         ip: actor.ip || undefined,
+        // BUG-031 & Décision 2 : le devis séminaire est TTC tout compris (jamais majoré par des frais de service)
+        overrideServiceRatePercent: 0,
       },
     );
 

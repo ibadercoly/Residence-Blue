@@ -577,7 +577,14 @@ interface GroupedCategoryLines {
                   </span>
                 </div>
                 <div class="flex items-center justify-between text-xs font-bold text-[#3d494a]">
-                  <span>Déjà encaissé : {{ formatFcfa(n.paidAmountFcfa) }}</span>
+                  <span data-testid="already-paid-total">
+                    Déjà encaissé : {{ formatFcfa((n.depositFcfa || 0) + (n.paidAmountFcfa || 0)) }}
+                    @if ((n.depositFcfa || 0) > 0) {
+                      <span class="font-medium text-[#5c6b6d]">
+                        (dont acompte {{ formatFcfa(n.depositFcfa) }})
+                      </span>
+                    }
+                  </span>
                   <span [class.text-[#ba1a1a]]="n.balanceFcfa > 0">
                     Reste à payer : {{ formatFcfa(n.balanceFcfa) }}
                   </span>
@@ -1197,6 +1204,7 @@ export class NoteSejourPageComponent implements OnInit {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
     return d.toLocaleString('fr-FR', {
+      timeZone: 'Africa/Dakar',
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',

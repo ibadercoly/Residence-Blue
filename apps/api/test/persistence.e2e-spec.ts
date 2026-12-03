@@ -235,15 +235,15 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
       expect(dbGuest!.idDocumentEncrypted).toBeDefined();
       expect(dbGuest!.idDocumentEncrypted).not.toContain('SN-SECRET-7741');
 
-      // 2. Création d'une réservation sur la chambre 106
+      // 2. Création d'une réservation sur la chambre 106 (dates futures hors séjours de seed)
       const resCreate = await request(app.getHttpServer())
         .post('/api/reservations')
         .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
         .send({
           guestId,
           roomNumber: '106',
-          checkInDate: '2026-12-01',
-          checkOutDate: '2026-12-05',
+          checkInDate: '2027-12-01',
+          checkOutDate: '2027-12-05',
           adultsCount: 2,
           depositFcfa: 50000,
         })
@@ -261,8 +261,8 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
         .send({
           guestId,
           roomNumber: '106',
-          checkInDate: '2026-12-03',
-          checkOutDate: '2026-12-07',
+          checkInDate: '2027-12-03',
+          checkOutDate: '2027-12-07',
           adultsCount: 1,
         })
         .expect(409);

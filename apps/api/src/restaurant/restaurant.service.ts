@@ -13,7 +13,12 @@ import { Observable, Subject, Subscription, concat, from, map } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
-import { recalculateInvoiceTotalsInTx } from '../billing/billing-totals.helper';
+import {
+  ensureStayNoteForReservationInTx,
+  lockInvoiceForUpdate,
+  recalculateInvoiceTotalsInTx,
+} from '../billing/billing-totals.helper';
+import { formatDakarDateFr, getDakarYear } from '../common/utils/dakar-format.util';
 import { NotificationOrderContext, NotificationsService } from '../notifications/notifications.service';
 import { DailyStaffService } from '../daily-staff/daily-staff.service';
 import { StaffEventsService } from '../daily-staff/staff-events.service';
@@ -1127,17 +1132,25 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       };
     });
 
+    // BUG-031 : lire le taux de TVA depuis les Paramètres de l'hôtel (jamais codé en dur à 10 %)
+    const hotelSettings = await this.prisma.hotelSetting.findUnique({
+      where: { id: 'default' },
+      select: { vatRatePercent: true },
+    });
+    const configuredVatRate = Math.max(0, Math.round(hotelSettings?.vatRatePercent ?? 0));
     const totalTtcFcfa = resolvedLines.reduce((sum, l) => sum + l.totalPriceFcfa, 0);
-    const subtotalHtFcfa = Math.round(totalTtcFcfa / 1.1);
+    const subtotalHtFcfa =
+      configuredVatRate > 0
+        ? Math.round((totalTtcFcfa * 100) / (100 + configuredVatRate))
+        : totalTtcFcfa;
     const vatAmountFcfa = totalTtcFcfa - subtotalHtFcfa;
     const ticketNumber =
       dto.ticketNumber?.trim() ||
-      `#CMD-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}-${Date.now().toString().slice(-3)}`;
+      `#CMD-${getDakarYear()}-${String(Math.floor(1000 + Math.random() * 9000))}-${Date.now().toString().slice(-3)}`;
 
     let resolvedRoomId: string | null = null;
     let resolvedRoomNumber: string | null = null;
     let resolvedReservationId: string | null = null;
-    let resolvedGuestId: string | null = null;
     let resolvedGuestName = 'Client de passage';
     let resolvedTableLabel =
       destinationType === 'TAKEAWAY' ? 'À emporter' : dto.tableLabel?.trim() || 'Table 1';
@@ -1182,7 +1195,6 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       resolvedRoomId = activeStay.roomId;
       resolvedRoomNumber = activeStay.room.number;
       resolvedReservationId = activeStay.id;
-      resolvedGuestId = activeStay.guestId;
       resolvedGuestName = activeStay.guest.fullName;
       resolvedTableLabel = `Ch. ${resolvedRoomNumber}`;
     }
@@ -1262,38 +1274,16 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
           });
 
           if (action === 'ROOM_CHARGE' && resolvedReservationId && resolvedRoomId) {
-            let openNote = await tx.invoice.findFirst({
-              where: {
-                isIssued: false,
-                documentType: InvoiceDocumentType.INVOICE,
-                status: { not: InvoiceStatus.CANCELLED },
-                reservationId: resolvedReservationId,
-              },
-              orderBy: { createdAt: 'desc' },
-            });
-
-            if (!openNote) {
-              const settings = await tx.hotelSetting.findUnique({ where: { id: 'default' } });
-              openNote = await tx.invoice.create({
-                data: {
-                  invoiceNumber: null,
-                  isIssued: false,
-                  documentType: InvoiceDocumentType.INVOICE,
-                  reservationId: resolvedReservationId,
-                  guestId: resolvedGuestId,
-                  roomId: resolvedRoomId,
-                  vatRatePercent: settings?.vatRatePercent ?? 0,
-                  serviceRatePercent: settings?.serviceRatePercent ?? 0,
-                  status: InvoiceStatus.OPEN,
-                },
-              });
-            }
+            // BUG-001 : créer ou compléter d'abord la note de séjour complète (nuitées + taxe de séjour)
+            // avant d'attacher les lignes restaurant ROOM_CHARGE.
+            const openNote = await ensureStayNoteForReservationInTx(tx, resolvedReservationId);
+            await lockInvoiceForUpdate(tx, openNote.id);
 
             const alreadyLinked = await tx.invoiceLine.count({
               where: { invoiceId: openNote.id, sourceOrderId: order.id },
             });
             if (alreadyLinked === 0) {
-              const dateLabel = new Date(order.createdAt).toLocaleDateString('fr-FR');
+              const dateLabel = formatDakarDateFr(order.createdAt);
               for (const l of order.lines) {
                 await tx.invoiceLine.create({
                   data: {
@@ -1321,7 +1311,8 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
             });
           } else if (action === 'PAY' && dto.paymentMethod) {
             const settings = await tx.hotelSetting.findUnique({ where: { id: 'default' } });
-            const dateLabel = new Date(order.createdAt).toLocaleDateString('fr-FR');
+            const dateLabel = formatDakarDateFr(order.createdAt);
+            // BUG-031 & Décision 2 : prix de la carte restaurant TTC tout compris (service 0 % sur vente comptoir)
             const walkInNote = await tx.invoice.create({
               data: {
                 invoiceNumber: null,
@@ -1329,7 +1320,7 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
                 documentType: InvoiceDocumentType.INVOICE,
                 billingCompanyName: 'Client de passage',
                 vatRatePercent: settings?.vatRatePercent ?? 0,
-                serviceRatePercent: settings?.serviceRatePercent ?? 0,
+                serviceRatePercent: 0,
                 status: InvoiceStatus.OPEN,
                 lines: {
                   create: order.lines.map((l) => ({
@@ -1360,7 +1351,7 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
               },
             });
 
-            await recalculateInvoiceTotalsInTx(tx, walkInNote.id);
+            await recalculateInvoiceTotalsInTx(tx, walkInNote.id, { overrideServiceRatePercent: 0 });
             linkedInvoiceId = walkInNote.id;
             await tx.restaurantOrder.update({
               where: { id: order.id },
@@ -1454,24 +1445,29 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    const existing = await this.prisma.restaurantOrder.findUnique({
-      where: { id },
-      include: { lines: true, room: true, reservation: { include: { guest: true } } },
-    });
-    if (!existing) throw new NotFoundException(`Commande "${id}" introuvable.`);
-    if (existing.status === 'CANCELLED') {
-      throw new BadRequestException('Impossible d’encaisser une commande annulée.');
-    }
-    if (existing.destinationType === 'ROOM') {
-      throw new BadRequestException('Les commandes chambre sont imputées sur la note de séjour.');
-    }
-    if (existing.invoiceId) {
-      return this.formatOrder(existing);
-    }
-
     const updated = await this.prisma.$transaction(async (tx) => {
+      // BUG-015 : verrou exclusif FOR UPDATE sur la commande pour empêcher le double encaissement concurrent
+      await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      const existing = await tx.restaurantOrder.findUnique({
+        where: { id },
+        include: { lines: true, room: true, reservation: { include: { guest: true } } },
+      });
+      if (!existing) throw new NotFoundException(`Commande "${id}" introuvable.`);
+      if (existing.status === 'CANCELLED') {
+        throw new BadRequestException('Impossible d’encaisser une commande annulée.');
+      }
+      if (existing.destinationType === 'ROOM') {
+        throw new BadRequestException('Les commandes chambre sont imputées sur la note de séjour.');
+      }
+      if (existing.invoiceId) {
+        if (idempotencyKey) {
+          return this.formatOrder(existing);
+        }
+        throw new ConflictException('Cette commande a déjà été encaissée.');
+      }
+
       const settings = await tx.hotelSetting.findUnique({ where: { id: 'default' } });
-      const dateLabel = new Date(existing.createdAt).toLocaleDateString('fr-FR');
+      const dateLabel = formatDakarDateFr(existing.createdAt);
       const walkInNote = await tx.invoice.create({
         data: {
           invoiceNumber: null,
@@ -1479,7 +1475,7 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
           documentType: InvoiceDocumentType.INVOICE,
           billingCompanyName: 'Client de passage',
           vatRatePercent: settings?.vatRatePercent ?? 0,
-          serviceRatePercent: settings?.serviceRatePercent ?? 0,
+          serviceRatePercent: 0,
           status: InvoiceStatus.OPEN,
           lines: {
             create: existing.lines.map((l) => ({
@@ -1510,7 +1506,7 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
-      await recalculateInvoiceTotalsInTx(tx, walkInNote.id);
+      await recalculateInvoiceTotalsInTx(tx, walkInNote.id, { overrideServiceRatePercent: 0 });
 
       const saved = await tx.restaurantOrder.update({
         where: { id },
@@ -1584,6 +1580,27 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
     const isKitchen = Boolean(actor?.kitchenOnly) || this.isKitchenRole(actor?.actorRole);
     const requestedPrepMin = dto.prepTimeMinutes ?? dto.tempsPreparationMinutes;
     const requestedAddMin = dto.addMinutes;
+
+    // Empêcher un second cuisinier de reprendre une commande déjà prise en charge
+    if (
+      isKitchen &&
+      existing.priseEnChargeById &&
+      actor?.userId &&
+      existing.priseEnChargeById !== actor.userId
+    ) {
+      if (
+        (requestedStatus === 'CONFIRMED' || requestedStatus === 'IN_PREPARATION') &&
+        requestedAddMin === undefined &&
+        !(Array.isArray(dto.unavailableLineIds) && dto.unavailableLineIds.length > 0)
+      ) {
+        throw new ConflictException(
+          'Cette commande a déjà été prise en charge par un autre cuisinier.',
+        );
+      }
+      throw new ForbiddenException(
+        'Cette commande est déjà prise en charge par un autre cuisinier.',
+      );
+    }
     const hasUnavailableUpdate =
       Array.isArray(dto.unavailableLineIds) && dto.unavailableLineIds.length > 0;
 
@@ -2066,8 +2083,17 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       };
     });
 
+    // BUG-031 : lire le taux de TVA depuis les Paramètres de l'hôtel
+    const hotelSettings = await this.prisma.hotelSetting.findUnique({
+      where: { id: 'default' },
+      select: { vatRatePercent: true },
+    });
+    const configuredVatRate = Math.max(0, Math.round(hotelSettings?.vatRatePercent ?? 0));
     const totalTtcFcfa = resolvedLines.reduce((sum, l) => sum + l.totalPriceFcfa, 0);
-    const subtotalHtFcfa = Math.round(totalTtcFcfa / 1.1);
+    const subtotalHtFcfa =
+      configuredVatRate > 0
+        ? Math.round((totalTtcFcfa * 100) / (100 + configuredVatRate))
+        : totalTtcFcfa;
     const vatAmountFcfa = totalTtcFcfa - subtotalHtFcfa;
     const now = new Date();
 
@@ -2193,7 +2219,11 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     const cancelled = await this.prisma.$transaction(async (tx) => {
       if (existing.invoiceId) {
-        const linkedInv = await tx.invoice.findUnique({ where: { id: existing.invoiceId } });
+        await lockInvoiceForUpdate(tx, existing.invoiceId);
+        const linkedInv = await tx.invoice.findUnique({
+          where: { id: existing.invoiceId },
+          include: { payments: true },
+        });
         if (linkedInv?.isIssued) {
           throw new BadRequestException(
             "Impossible d'annuler une commande déjà portée sur une facture émise. Émettez un avoir depuis Facturation.",
@@ -2203,7 +2233,68 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
           await tx.invoiceLine.deleteMany({
             where: { invoiceId: linkedInv.id, sourceOrderId: existing.id },
           });
-          await recalculateInvoiceTotalsInTx(tx, linkedInv.id);
+
+          const remainingLinesCount = await tx.invoiceLine.count({
+            where: { invoiceId: linkedInv.id },
+          });
+
+          // BUG-010 : si c'est une note comptoir / restaurant sans autre ligne, contre-passer
+          // tous les paiements actifs (remboursement) et passer la note en CANCELLED.
+          if (!linkedInv.reservationId && remainingLinesCount === 0) {
+            const alreadyReversedIds = new Set(
+              linkedInv.payments
+                .filter((p) => p.isReversal && p.reversedPaymentId)
+                .map((p) => p.reversedPaymentId!),
+            );
+            const activePayments = linkedInv.payments.filter(
+              (p) => !p.isReversal && p.amountFcfa > 0 && !alreadyReversedIds.has(p.id),
+            );
+            for (const orig of activePayments) {
+              const reversal = await tx.payment.create({
+                data: {
+                  invoiceId: linkedInv.id,
+                  method: orig.method,
+                  amountFcfa: -orig.amountFcfa,
+                  transactionRef: orig.transactionRef ? `ANNUL-${orig.transactionRef}` : null,
+                  receivedById: actor?.userId || null,
+                  receivedByName: actor?.actorName || actor?.actorRole || 'Direction',
+                  isReversal: true,
+                  reversedPaymentId: orig.id,
+                  reversalReason: `Annulation commande ${existing.ticketNumber} : ${reason}`,
+                },
+              });
+              await appendChainedAuditLog(tx, {
+                userId: actor?.userId || null,
+                action: 'PAYMENT_REVERSE',
+                entity: 'Payment',
+                entityId: reversal.id,
+                ip: actor?.ip || null,
+                before: { originalPaymentId: orig.id, amountFcfa: orig.amountFcfa },
+                after: {
+                  invoiceId: linkedInv.id,
+                  reversalAmountFcfa: reversal.amountFcfa,
+                  reason: `Annulation commande ${existing.ticketNumber} : ${reason}`,
+                },
+              });
+            }
+
+            await tx.invoice.update({
+              where: { id: linkedInv.id },
+              data: {
+                subtotalHtFcfa: 0,
+                serviceAmountFcfa: 0,
+                vatAmountFcfa: 0,
+                tourismTaxFcfa: 0,
+                totalFcfa: 0,
+                paidAmountFcfa: 0,
+                balanceFcfa: 0,
+                status: InvoiceStatus.CANCELLED,
+                settledAt: null,
+              },
+            });
+          } else {
+            await recalculateInvoiceTotalsInTx(tx, linkedInv.id);
+          }
         }
       }
 

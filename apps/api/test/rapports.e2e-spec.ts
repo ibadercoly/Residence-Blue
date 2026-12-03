@@ -492,19 +492,32 @@ describe('Rapports — GET /api/rapports (e2e sur base de test séparée)', () =
     // Requêtes SQL directes de référence sur la base de test
     const [sqlRevRow] = await prisma.$queryRaw<Array<{ rev: bigint }>>`
       SELECT COALESCE(SUM("subtotal_ht_fcfa"), 0)::bigint AS rev
-      FROM "invoices"
-      WHERE "status"::text <> 'CANCELLED'
-        AND "issued_at" >= ${window.startDate}
-        AND "issued_at" < ${window.endExclusiveDate}
+      FROM "invoices" i
+      WHERE i."status"::text <> 'CANCELLED'
+        AND (
+          i."is_issued" = true
+          OR (
+            i."reservation_id" IS NULL
+            AND i."status"::text = 'PAID'
+            AND EXISTS (
+              SELECT 1 FROM "invoice_lines" ilr
+              WHERE ilr."invoice_id" = i."id"
+                AND UPPER(ilr."category") = 'RESTAURANT'
+            )
+          )
+        )
+        AND i."issued_at" >= ${window.startDate}
+        AND i."issued_at" < ${window.endExclusiveDate}
     `;
     const [sqlRemRow] = await prisma.$queryRaw<Array<{ rem: bigint }>>`
-      SELECT COALESCE(SUM("balance_fcfa"), 0)::bigint AS rem
-      FROM "invoices"
-      WHERE "status"::text IN ('OPEN', 'PARTIAL')
-        AND "document_type"::text = 'INVOICE'
-        AND "balance_fcfa" > 0
-        AND "issued_at" >= ${window.startDate}
-        AND "issued_at" < ${window.endExclusiveDate}
+      SELECT COALESCE(SUM(i."balance_fcfa"), 0)::bigint AS rem
+      FROM "invoices" i
+      WHERE i."status"::text IN ('OPEN', 'PARTIAL')
+        AND i."document_type"::text = 'INVOICE'
+        AND i."is_issued" = true
+        AND i."balance_fcfa" > 0
+        AND i."issued_at" >= ${window.startDate}
+        AND i."issued_at" < ${window.endExclusiveDate}
     `;
     const [sqlColRow] = await prisma.$queryRaw<Array<{ col: bigint }>>`
       SELECT COALESCE(SUM(p."amount_fcfa"), 0)::bigint AS col
