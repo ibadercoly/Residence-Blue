@@ -274,35 +274,95 @@ import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-att
         <app-equipe-du-jour-card />
       }
 
-      <!-- 5. Dialogue de confirmation Modal / Action Simple -->
+      <!-- 5. Modale Arrivée / Départ reliée aux vrais séjours du jour (BUG-003) -->
       <div
         *ngIf="activeModal()"
         class="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
         data-testid="dashboard-action-modal"
       >
-        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-scaleUp">
-          <div class="flex items-center gap-3 mb-3">
-            <span class="material-symbols-outlined text-2xl text-[#135bec]">{{ activeModal()!.icon }}</span>
-            <h3 class="text-base font-bold text-stone-900" data-testid="modal-title">
-              {{ activeModal()!.title }}
-            </h3>
+        <div class="bg-white rounded-2xl max-w-lg w-full max-h-[85dvh] flex flex-col shadow-2xl border border-stone-200 animate-scaleUp overflow-hidden">
+          <div class="flex items-center justify-between gap-3 px-6 py-4 border-b border-stone-200 shrink-0">
+            <div class="flex items-center gap-3">
+              <span class="material-symbols-outlined text-2xl text-[#135bec]">{{ activeModal()!.icon }}</span>
+              <h3 class="text-base font-bold text-stone-900" data-testid="modal-title">
+                {{ activeModal()!.title }}
+              </h3>
+            </div>
+            <button
+              type="button"
+              (click)="activeModal.set(null)"
+              class="h-9 w-9 rounded-lg text-stone-500 hover:bg-stone-100 flex items-center justify-center cursor-pointer"
+              aria-label="Fermer"
+              data-testid="btn-modal-close"
+            >
+              ✕
+            </button>
           </div>
-          <p class="text-sm text-stone-600 mb-6" data-testid="modal-message">
-            {{ activeModal()!.message }}
-          </p>
 
-          <div class="flex items-center justify-end gap-2">
+          <div class="p-6 overflow-y-auto space-y-4">
+            <p class="text-sm text-stone-600" data-testid="modal-message">
+              {{ activeModal()!.message }}
+            </p>
+
+            @if (activeModal()!.error) {
+              <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium" role="alert" data-testid="modal-error">
+                {{ activeModal()!.error }}
+              </div>
+            }
+
+            @if (activeModal()!.items.length > 0) {
+              <div class="space-y-2.5" data-testid="dashboard-stay-list">
+                @for (item of activeModal()!.items; track item.id) {
+                  <div class="p-3.5 rounded-xl border border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <p class="text-sm font-bold text-stone-900 truncate">{{ item.guestName }}</p>
+                      <p class="text-xs text-stone-600">
+                        Chambre {{ item.roomNumber }} · {{ item.checkInDate }} → {{ item.checkOutDate }}
+                        @if (canViewAmounts() && item.remainingFcfa > 0) {
+                          <span class="ml-1 font-semibold text-amber-800">
+                            · Solde : {{ item.remainingFcfa.toLocaleString('fr-FR') }} FCFA
+                          </span>
+                        }
+                      </p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      @if (activeModal()!.mode === 'departure' && canAccessFacturation()) {
+                        <button
+                          type="button"
+                          (click)="goToFacturation()"
+                          class="h-10 px-3 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-800 text-xs font-semibold cursor-pointer"
+                        >
+                          Facturation
+                        </button>
+                      }
+                      <button
+                        type="button"
+                        [disabled]="modalBusy()"
+                        (click)="executeStayAction(activeModal()!.mode, item.id, item.guestName, item.roomNumber)"
+                        class="h-10 px-4 rounded-lg bg-[#135bec] hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                        [attr.data-testid]="'btn-stay-action-' + item.id"
+                      >
+                        {{ activeModal()!.mode === 'arrival' ? 'Enregistrer check-in' : 'Valider check-out' }}
+                      </button>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+
+          <div class="flex items-center justify-end gap-2 px-6 py-4 border-t border-stone-200 bg-stone-50 shrink-0">
             <button
               type="button"
               (click)="activeModal.set(null)"
               class="h-11 min-h-[44px] px-4 rounded-xl text-stone-600 hover:text-stone-900 text-xs font-semibold cursor-pointer"
               data-testid="btn-modal-cancel"
             >
-              Annuler
+              Fermer
             </button>
             <button
               type="button"
-              (click)="activeModal()!.onConfirm()"
+              (click)="goToPlanning()"
               class="h-11 min-h-[44px] px-5 rounded-xl bg-[#135bec] hover:bg-blue-700 text-white font-bold text-xs shadow-sm cursor-pointer"
               data-testid="btn-modal-confirm"
             >
@@ -328,10 +388,17 @@ export class DashboardPageComponent {
   constructor() {
     effect(() => {
       if (this.authService?.isAuthenticated()) {
-        void this.facturationService?.loadCounter();
-        void this.seminarService?.fetchAccueilToday().then((info) => {
-          this.seminarAccueilToday.set(info);
-        });
+        if (this.canAccessFacturation()) {
+          void this.facturationService?.loadCounter();
+        }
+        if (this.canAccessPlanning()) {
+          void this.planningService?.fetchFromServer();
+        }
+        if (this.authService?.hasScreen('accueil', 'LECTURE')) {
+          void this.seminarService?.fetchAccueilToday().then((info) => {
+            this.seminarAccueilToday.set(info);
+          });
+        }
       }
     });
   }
@@ -372,13 +439,23 @@ export class DashboardPageComponent {
   private readonly reservationModal = inject(ReservationModalService);
 
   readonly toastMessage = signal<string | null>(null);
+  readonly modalBusy = signal<boolean>(false);
 
   readonly activeModal = signal<{
+    mode: 'arrival' | 'departure';
     title: string;
     message: string;
     icon: string;
     confirmText: string;
-    onConfirm: () => void;
+    error?: string | null;
+    items: Array<{
+      id: string;
+      guestName: string;
+      roomNumber: string;
+      checkInDate: string;
+      checkOutDate: string;
+      remainingFcfa: number;
+    }>;
   } | null>(null);
 
   todayDateFormatted = computed(() => {
@@ -395,42 +472,138 @@ export class DashboardPageComponent {
     this.reservationModal.open();
   }
 
-  // Action 2 : Arrivée (Check-in)
+  // Action 2 : Arrivée (Check-in) — reliée aux vrais séjours attendus (BUG-003)
   openArrivalModal(): void {
+    void this.planningService?.fetchFromServer();
+    const today = this.planningService?.todayIso() || new Date().toISOString().slice(0, 10);
+    const all = this.planningService?.allReservations() ?? [];
+    const expected = all.filter(
+      (r) =>
+        (r.status === 'CONFIRME' || r.status === 'ARRIVEE_AUJ') &&
+        r.checkInDate <= today &&
+        r.checkOutDate >= today,
+    );
+    const fallbackUpcoming =
+      expected.length > 0
+        ? expected
+        : all.filter((r) => r.status === 'CONFIRME' || r.status === 'ARRIVEE_AUJ').slice(0, 5);
+
     this.activeModal.set({
+      mode: 'arrival',
       title: 'Enregistrer une arrivée (Check-in)',
-      message: 'Confirmer l’arrivée de M. Mamadou Diop pour la Suite 301 et remettre la clé ?',
+      message:
+        fallbackUpcoming.length > 0
+          ? 'Sélectionnez une réservation confirmée pour enregistrer le check-in et remettre la clé.'
+          : 'Aucune arrivée attendue pour le moment. Consultez le planning pour gérer les réservations.',
       icon: 'key',
-      confirmText: 'Confirmer l’arrivée',
-      onConfirm: () => {
-        this.activeModal.set(null);
-        this.showToast('Arrivée confirmée : M. Mamadou Diop est installé dans la Suite 301.');
-      }
+      confirmText: 'Ouvrir le Planning',
+      error: null,
+      items: fallbackUpcoming.map((r) => ({
+        id: r.id,
+        guestName: r.guestName,
+        roomNumber: r.roomNumber,
+        checkInDate: r.checkInDate,
+        checkOutDate: r.checkOutDate,
+        remainingFcfa: r.remainingFcfa ?? 0,
+      })),
     });
   }
 
-  // Action 3 : Départ (Check-out)
+  // Action 3 : Départ (Check-out) — reliée aux vrais séjours en cours (BUG-003)
   openDepartureModal(): void {
+    void this.planningService?.fetchFromServer();
+    const all = this.planningService?.allReservations() ?? [];
+    const activeStays = all.filter((r) => r.status === 'EN_SEJOUR' || r.status === 'DEPART_AUJ');
+
     this.activeModal.set({
+      mode: 'departure',
       title: 'Enregistrer un départ (Check-out)',
-      message: 'Confirmer la libération de la Chambre 101 (Jean-Paul Mercier) avec solde réglé ?',
+      message:
+        activeStays.length > 0
+          ? 'Sélectionnez un séjour en cours pour procéder au check-out ou ouvrir la facturation.'
+          : 'Aucun séjour en cours à clôturer pour le moment.',
       icon: 'meeting_room',
-      confirmText: 'Confirmer le départ',
-      onConfirm: () => {
-        this.activeModal.set(null);
-        this.showToast('Départ confirmé : Chambre 101 libérée et passée en statut recouche.');
-      }
+      confirmText: 'Ouvrir le Planning',
+      error: null,
+      items: activeStays.map((r) => ({
+        id: r.id,
+        guestName: r.guestName,
+        roomNumber: r.roomNumber,
+        checkInDate: r.checkInDate,
+        checkOutDate: r.checkOutDate,
+        remainingFcfa: r.remainingFcfa ?? 0,
+      })),
     });
+  }
+
+  async executeStayAction(
+    mode: 'arrival' | 'departure',
+    reservationId: string,
+    guestName: string,
+    roomNumber: string,
+  ): Promise<void> {
+    if (this.modalBusy()) return;
+    this.modalBusy.set(true);
+    this.activeModal.update((m) => (m ? { ...m, error: null } : null));
+
+    const endpoint =
+      mode === 'arrival'
+        ? `/api/reservations/${encodeURIComponent(reservationId)}/check-in`
+        : `/api/reservations/${encodeURIComponent(reservationId)}/check-out`;
+
+    try {
+      const headers = this.authService ? this.authService.getAuthHeaders() : {};
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const msg =
+          (Array.isArray(body?.message) ? body.message.join(' • ') : body?.message) ||
+          (mode === 'arrival'
+            ? 'Impossible d’enregistrer le check-in.'
+            : 'Impossible de valider le check-out (vérifiez le règlement en Facturation).');
+        this.activeModal.update((m) => (m ? { ...m, error: msg } : null));
+        return;
+      }
+
+      this.activeModal.set(null);
+      await Promise.all([
+        this.planningService?.fetchFromServer(),
+        this.roomsService?.fetchFromServer(),
+        this.canAccessFacturation() ? this.facturationService?.loadCounter() : Promise.resolve(),
+      ]);
+      this.showToast(
+        mode === 'arrival'
+          ? `Check-in confirmé : ${guestName} installé(e) en chambre ${roomNumber}.`
+          : `Check-out confirmé : Chambre ${roomNumber} (${guestName}) libérée et passée en nettoyage.`,
+      );
+    } catch {
+      this.activeModal.update((m) =>
+        m ? { ...m, error: 'Connexion serveur indisponible. Ouvrez le Planning pour réessayer.' } : null,
+      );
+    } finally {
+      this.modalBusy.set(false);
+    }
+  }
+
+  goToPlanning(): void {
+    this.activeModal.set(null);
+    void this.router.navigate(['/planning']);
   }
 
   // Action 4 : Commande en chambre
   goToRoomService(): void {
-    this.router.navigate(['/restaurant']);
+    void this.router.navigate(['/restaurant']);
   }
 
   // Action 5 : Encaisser
   goToFacturation(): void {
-    this.router.navigate(['/facturation']);
+    this.activeModal.set(null);
+    void this.router.navigate(['/facturation']);
   }
 
   showToast(msg: string): void {

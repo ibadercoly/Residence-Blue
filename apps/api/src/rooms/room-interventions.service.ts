@@ -4,16 +4,19 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { RoomInterventionStatus as PrismaInterventionStatus, RoomStatus } from '@prisma/client';
 import {
   Role,
   RoomInterventionRequestDto,
   RoomInterventionStatus,
+  RoomStatus as SharedRoomStatus,
 } from '@residence-blue/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RoomEventsService } from './room-events.service';
 import { CreateRoomInterventionDto } from './dto/create-room-intervention.dto';
 import { RejectRoomInterventionDto } from './dto/reject-room-intervention.dto';
 import { ApproveRoomInterventionDto } from './dto/approve-room-intervention.dto';
@@ -31,6 +34,7 @@ export class RoomInterventionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: NotificationsService,
+    @Optional() private readonly roomEvents?: RoomEventsService,
   ) {}
 
   public formatIntervention(record: any): RoomInterventionRequestDto {
@@ -396,6 +400,14 @@ export class RoomInterventionsService {
       return req;
     });
 
+    this.roomEvents?.emitRoomStatus({
+      roomId: existing.roomId,
+      roomNumber: existing.room.number,
+      status: RoomStatus.MAINTENANCE as unknown as SharedRoomStatus,
+      previousStatus: existing.room.status as unknown as SharedRoomStatus,
+      reason: existing.issueDescription,
+    });
+
     // Notifier l'équipe Technique, et en priorité la personne ciblée.
     await this.notificationsService.createInterventionNotification({
       targetRoles: [Role.MAINTENANCE],
@@ -576,10 +588,20 @@ export class RoomInterventionsService {
         ip: ip || null,
       });
 
-      return req;
+      return { req, switchedToCleaning: remainingApproved === 0 };
     });
 
-    return this.formatIntervention(updated);
+    if (updated.switchedToCleaning) {
+      this.roomEvents?.emitRoomStatus({
+        roomId: existing.roomId,
+        roomNumber: existing.room.number,
+        status: RoomStatus.CLEANING as unknown as SharedRoomStatus,
+        previousStatus: existing.room.status as unknown as SharedRoomStatus,
+        reason: 'Intervention technique terminée — ménage requis',
+      });
+    }
+
+    return this.formatIntervention(updated.req);
   }
 
   /** Vérifie que la personne ciblée est bien un technicien en service actuellement. */

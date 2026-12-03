@@ -123,11 +123,12 @@ export class RoomsController {
 
   /**
    * Flux temps réel SSE des changements de statut des chambres.
-   * Réservé strictement à RECEPTION, DIRECTION et MAINTENANCE (Technique).
+   * BUG-022 : autorise DIRECTION, RECEPTION, HOUSEKEEPING (Ménage) et MAINTENANCE (Technique).
    */
   @Get('stream')
   @Sse()
-  @Roles(Role.DIRECTION, Role.RECEPTION, Role.MAINTENANCE)
+  @AllowDeferredRoles()
+  @Roles(Role.DIRECTION, Role.RECEPTION, Role.HOUSEKEEPING, Role.MAINTENANCE)
   streamRoomStatus(@Req() req: Request): Observable<MessageEvent> {
     const user = (req as any)?.user;
     const rawLastId =
@@ -169,16 +170,7 @@ export class RoomsController {
   }
 
   /**
-   * Détail d'une demande d'intervention technique par identifiant (403 si hors cible Technique).
-   */
-  @AllowDeferredRoles()
-  @Roles(Role.DIRECTION, Role.RECEPTION, Role.HOUSEKEEPING, Role.MAINTENANCE)
-  @Get('interventions/:id')
-  async getIntervention(@Param('id') id: string, @Req() req: Request) {
-    return this.roomInterventionsService.getRequestById(id, (req as any).user);
-  }
-
-  /**
+   * BUG-026 : route fixe déclarée AVANT la route dynamique @Get('interventions/:id').
    * Notifications d'intervention destinées au rôle connecté (DIRECTION, RECEPTION, HOUSEKEEPING, MAINTENANCE).
    */
   @AllowDeferredRoles()
@@ -186,6 +178,16 @@ export class RoomsController {
   @Get('interventions/notifications')
   async listInterventionNotifications(@Req() req: Request) {
     return this.roomInterventionsService.listNotificationsForUser((req as any).user);
+  }
+
+  /**
+   * Détail d'une demande d'intervention technique par identifiant (403 si hors cible Technique).
+   */
+  @AllowDeferredRoles()
+  @Roles(Role.DIRECTION, Role.RECEPTION, Role.HOUSEKEEPING, Role.MAINTENANCE)
+  @Get('interventions/:id')
+  async getIntervention(@Param('id') id: string, @Req() req: Request) {
+    return this.roomInterventionsService.getRequestById(id, (req as any).user);
   }
 
   /**

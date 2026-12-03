@@ -78,7 +78,7 @@ function getTodayIso(): string {
         <header class="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-white">
           <div class="min-w-0">
             <h2 id="rb-res-title" class="text-lg font-extrabold text-slate-900 leading-tight">
-              Nouvelle réservation
+              {{ editReservationId() ? 'Modifier la réservation' : 'Nouvelle réservation' }}
             </h2>
             <p class="text-xs text-slate-600 mt-0.5" data-testid="reservation-modal-subtitle">
               {{ headerSubtitle() }}
@@ -796,7 +796,13 @@ function getTodayIso(): string {
             class="rb-res-btn px-5 rounded-lg bg-teal-800 text-white hover:bg-teal-900 disabled:opacity-45 disabled:cursor-not-allowed text-sm font-bold whitespace-nowrap"
             data-testid="reservation-confirm-btn"
           >
-            {{ modalService.isSubmitting() ? 'Enregistrement…' : 'Confirmer la réservation' }}
+            {{
+              modalService.isSubmitting()
+                ? 'Enregistrement…'
+                : editReservationId()
+                  ? 'Enregistrer les modifications'
+                  : 'Confirmer la réservation'
+            }}
           </button>
         </footer>
       </div>
@@ -824,6 +830,7 @@ export class ReservationModalComponent implements OnInit, AfterViewInit, OnDestr
 
   readonly checkInDate = signal<string>(this.todayIso);
   readonly checkOutDate = signal<string>(addDaysIso(this.todayIso, 2));
+  readonly editReservationId = signal<string | null>(null);
   readonly adultsCount = signal<number>(1);
   readonly childrenCount = signal<number>(0);
   readonly roomsUsed = signal<number>(1);
@@ -1115,14 +1122,35 @@ export class ReservationModalComponent implements OnInit, AfterViewInit, OnDestr
     }
 
     const params = this.modalService.currentParams();
+    const isEditMode = Boolean(params?.editReservationId);
+    if (params?.editReservationId) {
+      this.editReservationId.set(params.editReservationId);
+    }
     if (params?.checkInDate) {
-      const normalizedIn = params.checkInDate >= this.todayIso ? params.checkInDate : this.todayIso;
+      // En mode édition (BUG-016), conserver la date d'arrivée réelle même si déjà en cours
+      const normalizedIn = isEditMode
+        ? params.checkInDate
+        : params.checkInDate >= this.todayIso
+          ? params.checkInDate
+          : this.todayIso;
       this.checkInDate.set(normalizedIn);
       const nextOut =
         params.checkOutDate && params.checkOutDate > normalizedIn
           ? params.checkOutDate
           : addDaysIso(normalizedIn, 2);
       this.checkOutDate.set(nextOut);
+    }
+    if (typeof params?.adultsCount === 'number' && params.adultsCount >= 1) {
+      this.adultsCount.set(Math.min(6, Math.max(1, Math.round(params.adultsCount))));
+    }
+    if (typeof params?.childrenCount === 'number' && params.childrenCount >= 0) {
+      this.childrenCount.set(Math.min(4, Math.max(0, Math.round(params.childrenCount))));
+    }
+    if (typeof params?.depositFcfa === 'number' && params.depositFcfa >= 0) {
+      this.depositFcfa.set(Math.round(params.depositFcfa));
+    }
+    if (typeof params?.notes === 'string') {
+      this.notes.set(params.notes);
     }
     if (params?.category) {
       this.categoryFilter.set(params.category);
@@ -1140,6 +1168,12 @@ export class ReservationModalComponent implements OnInit, AfterViewInit, OnDestr
       } else {
         void this.preloadGuest(params.guestId);
       }
+    } else if (isEditMode && params?.guestName) {
+      this.selectedGuest.set({
+        id: 'existing-guest',
+        fullName: params.guestName,
+        phone: params.guestPhone || '',
+      });
     }
 
     void this.tariffsService?.fetchGrid();
@@ -1387,6 +1421,24 @@ export class ReservationModalComponent implements OnInit, AfterViewInit, OnDestr
     if (!room) return;
 
     this.localError.set(null);
+    const editId = this.editReservationId();
+    if (editId) {
+      const result = await this.modalService.updateReservation(editId, {
+        roomNumber: room.number,
+        checkInDate: this.checkInDate(),
+        checkOutDate: this.checkOutDate(),
+        adultsCount: this.adultsCount(),
+        childrenCount: this.childrenCount(),
+        depositFcfa: Math.max(0, Math.round(this.depositFcfa())),
+        notes: this.notes().trim(),
+      });
+      if (!result.ok && result.conflict) {
+        this.selectedRoom.set(null);
+        void this.loadAvailableRooms();
+      }
+      return;
+    }
+
     const payload: CreateReservationPayload = {
       roomId: room.id,
       roomNumber: room.number,
@@ -1458,6 +1510,8 @@ export class ReservationModalComponent implements OnInit, AfterViewInit, OnDestr
       const resp = await this.modalService.fetchAvailableRooms(
         this.checkInDate(),
         this.checkOutDate(),
+        undefined,
+        this.editReservationId() ?? undefined,
       );
       if (resp.rates) {
         this.rates.set(resp.rates);

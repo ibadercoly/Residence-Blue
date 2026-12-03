@@ -103,20 +103,55 @@ export class RoomsService {
     this.interventions().filter((i) => i.status === RoomInterventionStatus.APPROVED),
   );
 
-  /** Alertes temps réel d'état des chambres (RECEPTION, DIRECTION, TECHNIQUE) */
+  /** Alertes temps réel d'état des chambres (RECEPTION, DIRECTION, HOUSEKEEPING, TECHNIQUE) */
   private readonly alertSoundStorageKey = 'residence_blue_room_alerts_sound';
   readonly roomAlerts = signal<RoomAlertItem[]>([]);
   readonly unreadAlertsCount = computed(() => this.roomAlerts().filter((a) => !a.read).length);
   readonly soundEnabled = signal<boolean>(this.readSoundPreference());
   readonly sseConnected = signal<boolean>(false);
   readonly latestLiveAlert = computed(() => this.roomAlerts()[0] ?? null);
-  readonly canReceiveRoomAlerts = computed<boolean>(() => {
+
+  /** BUG-002 : vérifie le droit écran chambres avant tout appel réseau */
+  readonly canAccessRooms = computed<boolean>(() => {
+    if (!this.authService) return true;
+    if (!this.authService.isAuthenticated()) return false;
+    if (typeof this.authService.hasScreen === 'function') {
+      return this.authService.hasScreen('chambres', 'LECTURE');
+    }
+    return true;
+  });
+
+  readonly canAccessInterventions = computed<boolean>(() => {
+    if (!this.canAccessRooms()) return false;
+    if (!this.authService) return true;
     const auth = this.authService as unknown as {
       currentUser?: () => { role?: Role } | null;
       currentRole?: () => Role | null;
     } | undefined;
     const role = auth?.currentUser?.()?.role ?? auth?.currentRole?.() ?? null;
-    return role === Role.RECEPTION || role === Role.DIRECTION || role === Role.MAINTENANCE;
+    if (!role) return false;
+    return (
+      role === Role.RECEPTION ||
+      role === Role.DIRECTION ||
+      role === Role.HOUSEKEEPING ||
+      role === Role.MAINTENANCE
+    );
+  });
+
+  /** BUG-022 : inclut HOUSEKEEPING (Ménage) pour la synchro SSE temps réel (< 2s) */
+  readonly canReceiveRoomAlerts = computed<boolean>(() => {
+    if (!this.canAccessRooms()) return false;
+    const auth = this.authService as unknown as {
+      currentUser?: () => { role?: Role } | null;
+      currentRole?: () => Role | null;
+    } | undefined;
+    const role = auth?.currentUser?.()?.role ?? auth?.currentRole?.() ?? null;
+    return (
+      role === Role.RECEPTION ||
+      role === Role.DIRECTION ||
+      role === Role.HOUSEKEEPING ||
+      role === Role.MAINTENANCE
+    );
   });
 
   private roomSseAbort: AbortController | null = null;
@@ -124,6 +159,7 @@ export class RoomsService {
   private roomSseStartTimer: ReturnType<typeof setTimeout> | null = null;
   private roomPollingTimer: ReturnType<typeof setInterval> | null = null;
   private lastRoomEventId: number | null = null;
+  private forbiddenStatusCheckedForUserId: string | null = null;
   private readonly recentAlertTimestamps = new Map<string, number>();
 
   /** Chambres actives (exclut les chambres inactives) */
@@ -242,22 +278,35 @@ export class RoomsService {
     try {
       effect(() => {
         const authenticated = Boolean(this.authService?.isAuthenticated());
+        const currentUserId = this.authService?.currentUser?.()?.id ?? null;
+        if (!authenticated) {
+          this.forbiddenStatusCheckedForUserId = null;
+        } else if (
+          this.forbiddenStatusCheckedForUserId &&
+          this.forbiddenStatusCheckedForUserId !== currentUserId
+        ) {
+          this.forbiddenStatusCheckedForUserId = null;
+        }
+        const canRooms = this.canAccessRooms();
+        const canInterventions = this.canAccessInterventions();
         const myDay = this.dailyStaff?.myStatus();
         const offDuty = Boolean(myDay?.trade && !myDay.inService);
         const allowed = this.canReceiveRoomAlerts() && !offDuty;
-        if (authenticated && !offDuty) {
+        if (authenticated && !offDuty && canRooms) {
           void this.fetchFromServer();
+        }
+        if (authenticated && !offDuty && canInterventions) {
           void this.fetchInterventions();
         }
         if (authenticated && allowed) {
           this.startLiveAlerts();
         } else {
           this.stopLiveAlerts();
-          if (!authenticated || offDuty) {
+          if (!authenticated || offDuty || !canRooms) {
             this.roomAlerts.set([]);
             this.recentAlertTimestamps.clear();
             this.lastRoomEventId = null;
-            if (offDuty) {
+            if (offDuty || !canRooms) {
               this.rooms.set([]);
               this.interventions.set([]);
             }
@@ -294,7 +343,7 @@ export class RoomsService {
         }
       } catch {}
 
-      if (this.network.isOnline()) {
+      if (this.network.isOnline() && this.canAccessRooms()) {
         await this.fetchFromServer();
       }
     } catch {
@@ -312,8 +361,25 @@ export class RoomsService {
     };
   }
 
+  private handleForbiddenOnce(): void {
+    this.rooms.set([]);
+    this.interventions.set([]);
+    this.roomAlerts.set([]);
+    this.stopLiveAlerts();
+    // BUG-002 : ne jamais relancer getMyStatus() en boucle sur un 403
+    const userId = this.authService?.currentUser?.()?.id ?? 'anon';
+    if (this.forbiddenStatusCheckedForUserId === userId) {
+      return;
+    }
+    this.forbiddenStatusCheckedForUserId = userId;
+    const role = String(this.authService?.currentRole?.() ?? '').toUpperCase();
+    if (role === 'HOUSEKEEPING' || role === 'MAINTENANCE' || role === 'CUISINIER' || role === 'CUISINE') {
+      void this.dailyStaff?.getMyStatus().catch(() => undefined);
+    }
+  }
+
   async fetchFromServer(): Promise<boolean> {
-    if (this.authService && !this.authService.isAuthenticated()) {
+    if (!this.canAccessRooms()) {
       return false;
     }
     try {
@@ -323,11 +389,7 @@ export class RoomsService {
       });
 
       if (response.status === 403) {
-        this.rooms.set([]);
-        this.interventions.set([]);
-        this.roomAlerts.set([]);
-        this.stopLiveAlerts();
-        void this.dailyStaff?.getMyStatus().catch(() => undefined);
+        this.handleForbiddenOnce();
         return false;
       }
 
@@ -1004,7 +1066,7 @@ export class RoomsService {
    * Charge les demandes d'intervention technique visibles pour le rôle connecté.
    */
   async fetchInterventions(): Promise<RoomInterventionRequestDto[]> {
-    if (this.authService && !this.authService.isAuthenticated()) {
+    if (!this.canAccessInterventions()) {
       return [];
     }
     try {
@@ -1013,11 +1075,7 @@ export class RoomsService {
         headers: this.getAuthHeaders(),
       });
       if (response.status === 403) {
-        this.interventions.set([]);
-        this.rooms.set([]);
-        this.roomAlerts.set([]);
-        this.stopLiveAlerts();
-        void this.dailyStaff?.getMyStatus().catch(() => undefined);
+        this.handleForbiddenOnce();
         return [];
       }
       if (!response.ok) {
@@ -1339,18 +1397,26 @@ export class RoomsService {
   startLiveAlerts(): void {
     if (!this.canReceiveRoomAlerts()) return;
     if (!this.roomSseAbort && !this.roomSseStartTimer && typeof window !== 'undefined') {
+      // BUG-022 : connexion SSE rapide (250 ms) pour Ménage ; 4 s pour les autres rôles
+      // afin de ne pas bloquer l'état networkidle lors des navigations initiales.
+      const role = this.authService?.currentRole?.() ?? null;
+      const delayMs = role === Role.HOUSEKEEPING ? 250 : 4000;
       this.roomSseStartTimer = setTimeout(() => {
         this.roomSseStartTimer = null;
         if (this.canReceiveRoomAlerts() && this.authService?.isAuthenticated()) {
           this.connectRoomStream();
         }
-      }, 4000);
+      }, delayMs);
     }
     if (!this.roomPollingTimer && typeof window !== 'undefined') {
       this.roomPollingTimer = setInterval(() => {
         if (this.network.isOnline() && this.authService?.isAuthenticated()) {
-          void this.fetchFromServer();
-          void this.fetchInterventions();
+          if (this.canAccessRooms()) {
+            void this.fetchFromServer();
+          }
+          if (this.canAccessInterventions()) {
+            void this.fetchInterventions();
+          }
         }
       }, 10000);
     }
@@ -1394,11 +1460,7 @@ export class RoomsService {
         if (res.status === 401 || res.status === 403) {
           this.sseConnected.set(false);
           if (res.status === 403) {
-            this.rooms.set([]);
-            this.interventions.set([]);
-            this.roomAlerts.set([]);
-            this.stopLiveAlerts();
-            void this.dailyStaff?.getMyStatus().catch(() => undefined);
+            this.handleForbiddenOnce();
           }
           return;
         }

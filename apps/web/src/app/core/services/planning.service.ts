@@ -121,13 +121,23 @@ export class PlanningService implements OnDestroy {
     void this.fetchFromServer().catch(() => {});
     try {
       effect(() => {
-        if (this.authService?.isAuthenticated()) {
+        if (this.authService?.isAuthenticated() && this.canAccessPlanning()) {
           void this.fetchFromServer();
         }
       });
     } catch {
       // Hors contexte d'injection Angular
     }
+  }
+
+  /** BUG-002 : vérifie le droit écran planning avant tout appel réseau vers /api/reservations */
+  private canAccessPlanning(): boolean {
+    if (!this.authService) return true;
+    if (!this.authService.isAuthenticated()) return false;
+    if (typeof this.authService.hasScreen === 'function') {
+      return this.authService.hasScreen('planning', 'LECTURE');
+    }
+    return true;
   }
 
   private readonly handleOnline = (): void => {
@@ -214,7 +224,7 @@ export class PlanningService implements OnDestroy {
       return;
     }
 
-    if (this.authService && !this.authService.isAuthenticated()) {
+    if (this.authService && !this.canAccessPlanning()) {
       return;
     }
 
@@ -223,6 +233,9 @@ export class PlanningService implements OnDestroy {
         credentials: 'include',
         headers: this.getAuthHeaders(),
       });
+      if (res.status === 403) {
+        return;
+      }
       if (res.ok) {
         const list: PlanningReservation[] = await res.json();
         this.serverSynced.set(true);
@@ -543,18 +556,15 @@ export class PlanningService implements OnDestroy {
     return this.allReservations().find(r => r.id === id);
   }
 
-  /** 2. Prolonger : ajoute 1 nuit si la chambre est disponible */
+  /** 2. Prolonger : ajoute N nuit(s) et persiste réellement via PATCH /api/reservations/:id (BUG-016) */
   extendReservation(id: string, additionalNights = 1): { success: boolean; message: string } {
     const res = this.allReservations().find(r => r.id === id);
     if (!res) {
       return { success: false, message: 'Réservation introuvable.' };
     }
 
-    // Calculer la nouvelle date de départ
-    const currentEnd = new Date(res.checkOutDate);
-    const newEnd = new Date(currentEnd);
-    newEnd.setDate(currentEnd.getDate() + additionalNights);
-    const newEndIso = newEnd.toISOString().split('T')[0];
+    // Calculer la nouvelle date de départ (en UTC pour éviter tout décalage de fuseau)
+    const newEndIso = addDaysToIso(res.checkOutDate, additionalNights);
 
     // Vérifier si la prolongation chevauche une autre réservation sur la même chambre
     const hasOverlap = this.hasConflict(res.roomNumber, res.checkOutDate, newEndIso, res.id);
@@ -564,28 +574,107 @@ export class PlanningService implements OnDestroy {
       return { success: false, message: msg };
     }
 
-    // Appliquer la prolongation
+    // Sauvegarder l'état avant prolongation pour rollback en cas de rejet serveur
+    this.rollbackMap.set(id, { ...res });
+
+    // Mise à jour optimiste immédiate
     const newNights = res.nights + additionalNights;
     const nightRate = res.nights > 0 ? Math.round(res.totalFcfa / res.nights) : 85000;
     const additionalTotal = nightRate * additionalNights;
+    const optimisticUpdated: PlanningReservation = {
+      ...res,
+      checkOutDate: newEndIso,
+      nights: newNights,
+      durationDays: res.durationDays + additionalNights,
+      totalFcfa: res.totalFcfa + additionalTotal,
+      remainingFcfa: res.remainingFcfa + additionalTotal,
+      syncPending: true,
+    };
 
     this.allReservations.update(list =>
-      list.map(r => {
-        if (r.id !== id) return r;
-        return {
-          ...r,
-          checkOutDate: newEndIso,
-          nights: newNights,
-          durationDays: r.durationDays + additionalNights,
-          totalFcfa: r.totalFcfa + additionalTotal,
-          remainingFcfa: r.remainingFcfa + additionalTotal
-        };
-      })
+      list.map(r => (r.id === id ? optimisticUpdated : r))
     );
+
+    if (this.idbService) {
+      void this.idbService.put('reservations', optimisticUpdated).catch(() => {});
+    }
 
     const successMsg = `Séjour de ${res.guestName} prolongé de ${additionalNights} nuit(s) jusqu'au ${newEndIso}.`;
     this.feedbackMessage.set(successMsg);
+
+    // Persistance serveur réelle (ou file hors ligne en cas d'indisponibilité réseau)
+    void this.persistReservationPatch(id, { checkOutDate: newEndIso }, successMsg).catch(() => undefined);
+
     return { success: true, message: successMsg };
+  }
+
+  /** Persiste une modification de réservation via PATCH /api/reservations/:id (BUG-016) */
+  async persistReservationPatch(
+    id: string,
+    patch: Record<string, unknown>,
+    successMsg?: string,
+  ): Promise<boolean> {
+    const endpoint = `/api/reservations/${id}`;
+    const isOffline = this.networkService ? !this.networkService.isOnline() : false;
+
+    if (isOffline || typeof fetch === 'undefined') {
+      if (this.outboxService) {
+        await this.outboxService
+          .enqueue('RESERVATION_UPDATE', endpoint, { id, ...patch })
+          .catch(() => undefined);
+      }
+      return true;
+    }
+
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `res-patch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: this.getAuthHeaders({
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        }),
+        body: JSON.stringify(patch),
+      });
+
+      if (resp.ok) {
+        const saved = (await resp.json().catch(() => null)) as PlanningReservation | null;
+        if (saved && saved.id) {
+          const cleanSaved: PlanningReservation = { ...saved, syncPending: false };
+          this.upsertReservationFromApi(cleanSaved);
+          if (this.idbService) {
+            void this.idbService.put('reservations', cleanSaved).catch(() => {});
+          }
+        } else {
+          this.allReservations.update((list) =>
+            list.map((r) => (r.id === id ? { ...r, syncPending: false } : r)),
+          );
+        }
+        if (successMsg) {
+          this.feedbackMessage.set(successMsg);
+        }
+        return true;
+      }
+
+      const body = await resp.json().catch(() => null);
+      const errMsg = Array.isArray(body?.message)
+        ? body.message.join(' • ')
+        : body?.message || 'Impossible de modifier cette réservation.';
+      this.handleConflict(id, errMsg);
+      return false;
+    } catch {
+      if (this.outboxService) {
+        await this.outboxService
+          .enqueue('RESERVATION_UPDATE', endpoint, { id, ...patch })
+          .catch(() => undefined);
+      }
+      return false;
+    }
   }
 
   /** 3. Check-in ou Check-out selon l'état actuel avec support hors ligne via Outbox */

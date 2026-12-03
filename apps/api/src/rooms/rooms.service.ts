@@ -4,6 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
@@ -15,7 +18,7 @@ import {
   RoomStatusStreamEvent,
   UNCLASSIFIED_ROOM_CATEGORY,
 } from '@residence-blue/shared';
-import { Observable, Subject, concat, from } from 'rxjs';
+import { Observable, Subject, Subscription, concat, from } from 'rxjs';
 import { ReservationStatus, RoomStatus } from '@prisma/client';
 import { UpdateRoomStatusDto } from './dto/update-room-status.dto';
 import { AvailableRoomsQueryDto } from './dto/available-rooms-query.dto';
@@ -23,17 +26,70 @@ import { CreateRoomDto } from './dto/create-room.dto';
 import { UpdateRoomDto } from './dto/update-room.dto';
 import { CreateRoomTypeDto, UpdateRoomTypeDto } from './dto/create-room-type.dto';
 import { saveRoomImageFile, deleteRoomImageFile, UploadedImageFile } from './rooms-image.util';
+import { RoomEventsService } from './room-events.service';
+import { StaffEventsService } from '../daily-staff/staff-events.service';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
-export class RoomsService {
+export class RoomsService implements OnModuleInit, OnModuleDestroy {
   private readonly roomEvents$ = new Subject<RoomStatusStreamEvent>();
   private readonly recentRoomEventsBuffer: RoomStatusStreamEvent[] = [];
   private nextEventId = 1;
+  private readonly subscriptions: Subscription[] = [];
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly roomEventsBus?: RoomEventsService,
+    @Optional() private readonly staffEvents?: StaffEventsService,
+  ) {}
+
+  onModuleInit(): void {
+    // BUG-022 : relayer vers le flux SSE /api/rooms/stream tout changement d'état émis par d'autres modules
+    if (this.roomEventsBus) {
+      this.subscriptions.push(
+        this.roomEventsBus.statusChanged$.subscribe((evt) => {
+          this.emitRoomStatusEvent(evt);
+        }),
+      );
+    }
+    if (this.staffEvents) {
+      this.subscriptions.push(
+        this.staffEvents.roomsReleased$.subscribe((roomIds) => {
+          void this.broadcastReleasedRooms(roomIds);
+        }),
+      );
+    }
+  }
+
+  onModuleDestroy(): void {
+    for (const s of this.subscriptions) {
+      s.unsubscribe();
+    }
+    this.subscriptions.length = 0;
+  }
+
+  private async broadcastReleasedRooms(roomIds: string[]): Promise<void> {
+    if (!roomIds.length || !this.prisma?.room?.findMany) return;
+    try {
+      const rooms = await this.prisma.room.findMany({
+        where: { id: { in: roomIds } },
+        select: { id: true, number: true, status: true },
+      });
+      for (const r of rooms) {
+        this.emitRoomStatusEvent({
+          roomId: r.id,
+          roomNumber: r.number,
+          status: r.status as unknown as SharedRoomStatus,
+          previousStatus: r.status as unknown as SharedRoomStatus,
+          reason: 'Chambre libérée suite à absence/désactivation',
+        });
+      }
+    } catch {
+      // Ne jamais faire planter le bus SSE sur une erreur transitoire
+    }
+  }
 
   /**
    * Retourne le flux SSE des changements de statut de chambre avec reprise par Last-Event-ID.
@@ -210,6 +266,9 @@ export class RoomsService {
             : {}),
           reservations: {
             none: {
+              ...(query.excludeReservationId
+                ? { id: { not: query.excludeReservationId } }
+                : {}),
               status: {
                 notIn: [ReservationStatus.CANCELLED, ReservationStatus.NO_SHOW],
               },
@@ -363,44 +422,34 @@ export class RoomsService {
   }
 
   /**
-   * Vérifie l'historique d'exploitation d'une chambre (réservations, factures, commandes).
-   * Les 12 chambres initiales de l'hôtel ont un historique réel, tandis qu'une chambre
-   * nouvellement créée ou vierge a 0 historique.
+   * BUG-021 : Vérifie l'historique RÉEL d'exploitation d'une chambre en base Prisma
+   * (réservations, factures, commandes restaurant, demandes d'intervention technique).
    */
-  getRoomHistory(roomNumber: string, _roomId: string): {
+  async getRoomHistory(_roomNumber: string, roomId: string): Promise<{
     reservationsCount: number;
     invoicesCount: number;
     ordersCount: number;
-  } {
-    const cleanNum = roomNumber.trim();
-    const seedHistory: Record<string, { reservations: number; invoices: number; orders: number }> = {
-      '101': { reservations: 12, invoices: 4, orders: 3 },
-      '102': { reservations: 8, invoices: 3, orders: 1 },
-      '103': { reservations: 6, invoices: 2, orders: 0 },
-      '104': { reservations: 5, invoices: 2, orders: 2 },
-      '105': { reservations: 4, invoices: 1, orders: 0 },
-      '106': { reservations: 7, invoices: 3, orders: 1 },
-      '201': { reservations: 9, invoices: 4, orders: 2 },
-      '202': { reservations: 11, invoices: 5, orders: 4 },
-      '203': { reservations: 3, invoices: 1, orders: 0 },
-      '204': { reservations: 6, invoices: 2, orders: 1 },
-      '301': { reservations: 14, invoices: 6, orders: 5 },
-      '302': { reservations: 10, invoices: 4, orders: 3 },
-    };
-
-    if (seedHistory[cleanNum]) {
-      const h = seedHistory[cleanNum];
-      return {
-        reservationsCount: h.reservations,
-        invoicesCount: h.invoices,
-        ordersCount: h.orders,
-      };
+    interventionsCount: number;
+  }> {
+    if (!roomId || !UUID_REGEX.test(roomId)) {
+      return { reservationsCount: 0, invoicesCount: 0, ordersCount: 0, interventionsCount: 0 };
     }
+    const [reservationsCount, invoicesCount, ordersCount, interventionsCount] = await Promise.all([
+      this.prisma.reservation?.count ? this.prisma.reservation.count({ where: { roomId } }) : 0,
+      this.prisma.invoice?.count ? this.prisma.invoice.count({ where: { roomId } }) : 0,
+      this.prisma.restaurantOrder?.count
+        ? this.prisma.restaurantOrder.count({ where: { roomId } })
+        : 0,
+      this.prisma.roomInterventionRequest?.count
+        ? this.prisma.roomInterventionRequest.count({ where: { roomId } })
+        : 0,
+    ]);
 
     return {
-      reservationsCount: 0,
-      invoicesCount: 0,
-      ordersCount: 0,
+      reservationsCount,
+      invoicesCount,
+      ordersCount,
+      interventionsCount,
     };
   }
 
@@ -750,14 +799,30 @@ export class RoomsService {
   async deleteRoom(id: string, userId?: string, ip?: string) {
     const room = await this.findOne(id);
 
-    // Contrôle d'historique
-    const history = this.getRoomHistory(room.number, room.id);
-    if (history.reservationsCount > 0 || history.invoicesCount > 0 || history.ordersCount > 0) {
-      const resText = `${history.reservationsCount} réservation${history.reservationsCount > 1 ? 's' : ''}`;
-      const invText = `${history.invoicesCount} facture${history.invoicesCount > 1 ? 's' : ''}`;
+    // BUG-021 : contrôle d'historique réel en base (réservations, factures, commandes, interventions)
+    const history = await this.getRoomHistory(room.number, room.id);
+    if (
+      history.reservationsCount > 0 ||
+      history.invoicesCount > 0 ||
+      history.ordersCount > 0 ||
+      history.interventionsCount > 0
+    ) {
+      const parts: string[] = [];
+      if (history.reservationsCount > 0) {
+        parts.push(`${history.reservationsCount} réservation${history.reservationsCount > 1 ? 's' : ''}`);
+      }
+      if (history.invoicesCount > 0) {
+        parts.push(`${history.invoicesCount} facture${history.invoicesCount > 1 ? 's' : ''}`);
+      }
+      if (history.ordersCount > 0) {
+        parts.push(`${history.ordersCount} commande${history.ordersCount > 1 ? 's' : ''}`);
+      }
+      if (history.interventionsCount > 0) {
+        parts.push(`${history.interventionsCount} intervention${history.interventionsCount > 1 ? 's' : ''}`);
+      }
       throw new ConflictException({
         statusCode: 409,
-        message: `Cette chambre a ${resText} et ${invText}. Utilisez Désactiver pour la retirer sans perdre l'historique.`,
+        message: `Cette chambre a ${parts.join(', ')}. Utilisez Désactiver pour la retirer sans perdre l'historique.`,
         error: 'Conflict',
         history,
         canDeactivate: true,

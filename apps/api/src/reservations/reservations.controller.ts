@@ -72,8 +72,13 @@ export class ReservationsController {
   @Post(':id/check-out')
   @Acces('planning', 'ECRITURE')
   @HttpCode(HttpStatus.OK)
-  async checkOut(@Param('id') id: string) {
-    return this.reservationsService.checkOut(id);
+  async checkOut(@Param('id') id: string, @Req() req: Request) {
+    const user = (req as any)?.user;
+    return this.reservationsService.checkOut(id, {
+      role: user?.role,
+      isPrimaryAdmin: Boolean(user?.isPrimaryAdmin),
+      specialPermissions: user?.specialPermissions ?? null,
+    });
   }
 
   @Post(':id/cancel')

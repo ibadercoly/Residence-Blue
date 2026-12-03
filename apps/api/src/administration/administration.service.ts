@@ -29,6 +29,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/security/crypto.service';
 import { AuditService, appendChainedAuditLog } from '../common/audit/audit.service';
 import { SessionRevocationService } from '../auth/session-revocation.service';
+import { StaffEventsService } from '../daily-staff/staff-events.service';
+import {
+  cancelFutureShiftsForEmployeeInTx,
+  releaseUserAssignmentsInTx,
+} from '../daily-staff/release-user-assignments.util';
+import { getDakarDateKey } from '@residence-blue/shared';
 import {
   hashPassword,
   validatePasswordPolicy,
@@ -67,6 +73,7 @@ export class AdministrationService {
     private readonly cryptoService: CryptoService,
     private readonly sessionRevocation: SessionRevocationService,
     @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly staffEvents?: StaffEventsService,
   ) {}
 
   private checkRateLimit(
@@ -634,21 +641,39 @@ export class AdministrationService {
         data: { revokedAt: new Date(), revokedReason: 'ACCOUNT_DEACTIVATED' },
       });
 
+      // BUG-029 : libérer immédiatement les tâches en cours et annuler les shifts futurs
+      const released = await releaseUserAssignmentsInTx(tx, id);
+      const cancelledShiftsCount = await cancelFutureShiftsForEmployeeInTx(
+        tx,
+        id,
+        'Compte désactivé par la Direction',
+      );
+
       await this.logAudit(
         actorId,
         'ADMIN_COMPTE_DESACTIVE',
         id,
-        { email: user.email, isActive: false },
+        {
+          email: user.email,
+          isActive: false,
+          releasedOrders: released.releasedOrderIds.length,
+          releasedInterventions: released.releasedInterventionIds.length,
+          releasedRooms: released.releasedRoomIds.length,
+          cancelledShiftsCount,
+        },
         ip,
         tx,
       );
 
-      return user;
+      return { user, released };
     });
 
     this.sessionRevocation.notifyUserRevoked(id);
+    this.staffEvents?.emitOrdersReleased(updated.released.releasedOrderIds);
+    this.staffEvents?.emitRoomsReleased(updated.released.releasedRoomIds);
+    this.staffEvents?.emitOverviewChanged('account_deactivated', getDakarDateKey());
 
-    return this.formatManagedUser(updated);
+    return this.formatManagedUser(updated.user);
   }
 
   async reactivateAccount(id: string, actorId: string, ip?: string) {
@@ -744,11 +769,20 @@ export class AdministrationService {
     const anonymizedEmail = `deleted.${existing.id}@supprime.residence-blue.local`;
     const now = new Date();
 
-    await this.prisma.$transaction(async (tx) => {
+    const deletionResult = await this.prisma.$transaction(async (tx) => {
       await tx.refreshToken.updateMany({
         where: { userId: id, revokedAt: null },
         data: { revokedAt: now, revokedReason: 'ACCOUNT_DELETED' },
       });
+
+      // BUG-029 : libérer immédiatement toutes les tâches actives et annuler les shifts futurs
+      const released = await releaseUserAssignmentsInTx(tx, id);
+      const cancelledShiftsCount = await cancelFutureShiftsForEmployeeInTx(
+        tx,
+        id,
+        'Compte supprimé par la Direction',
+        now,
+      );
 
       await tx.payment.updateMany({
         where: { receivedById: id },
@@ -803,13 +837,22 @@ export class AdministrationService {
         {
           deletedDisplayName,
           freedEmail: originalEmail,
+          releasedOrders: released.releasedOrderIds.length,
+          releasedInterventions: released.releasedInterventionIds.length,
+          releasedRooms: released.releasedRoomIds.length,
+          cancelledShiftsCount,
         },
         ip,
         tx,
       );
+
+      return { released };
     });
 
     this.sessionRevocation.notifyUserRevoked(id);
+    this.staffEvents?.emitOrdersReleased(deletionResult.released.releasedOrderIds);
+    this.staffEvents?.emitRoomsReleased(deletionResult.released.releasedRoomIds);
+    this.staffEvents?.emitOverviewChanged('account_deleted', getDakarDateKey());
 
     return {
       deleted: true,

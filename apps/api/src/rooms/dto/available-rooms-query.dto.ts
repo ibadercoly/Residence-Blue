@@ -40,4 +40,9 @@ export class AvailableRoomsQueryDto {
   @Min(0)
   @Max(4)
   children?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  excludeReservationId?: string;
 }

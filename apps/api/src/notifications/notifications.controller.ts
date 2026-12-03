@@ -13,6 +13,7 @@ import {
 import { Request } from 'express';
 import { map, merge, Observable, takeUntil, timer } from 'rxjs';
 import { Acces } from '../common/decorators/acces.decorator';
+import { AllowDeferredRoles } from '../common/decorators/roles.decorator';
 import { SessionRevocationService } from '../auth/session-revocation.service';
 import { NotificationsService } from './notifications.service';
 
@@ -24,14 +25,16 @@ export class NotificationsController {
   ) {}
 
   @Get()
-  @Acces('restaurant', 'LECTURE')
+  @AllowDeferredRoles()
+  @Acces({ allowAuthenticated: true })
   async list(@Req() req: Request) {
     return this.notificationsService.listForUser((req as any)?.user);
   }
 
   @Get('stream')
   @Sse()
-  @Acces('restaurant', 'LECTURE')
+  @AllowDeferredRoles()
+  @Acces({ allowAuthenticated: true })
   stream(@Req() req: Request): Observable<MessageEvent> {
     const user = (req as any)?.user;
     const rawLastId =
@@ -63,14 +66,16 @@ export class NotificationsController {
   }
 
   @Post('read-all')
-  @Acces('restaurant', 'LECTURE')
+  @AllowDeferredRoles()
+  @Acces({ allowAuthenticated: true })
   @HttpCode(HttpStatus.OK)
   async markAllRead(@Req() req: Request) {
     return this.notificationsService.markAllRead((req as any)?.user);
   }
 
   @Post(':id/read')
-  @Acces('restaurant', 'LECTURE')
+  @AllowDeferredRoles()
+  @Acces({ allowAuthenticated: true })
   @HttpCode(HttpStatus.OK)
   async markRead(
     @Param('id', new ParseUUIDPipe()) id: string,

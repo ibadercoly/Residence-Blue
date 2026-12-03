@@ -84,6 +84,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  isFieldStaffAccount(user: any): boolean {
+    if (!user) return false;
+    return resolveStaffTrade(user) !== null;
+  }
+
   canReceiveOrderNotifications(user: any): boolean {
     if (!user || isKitchenAccount(user)) return false;
     if (!hasScreenAccess(user, 'restaurant', 'LECTURE')) return false;
@@ -96,6 +101,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /**
+   * BUG-025 : autorise aussi le personnel de terrain (Cuisine, Ménage, Technique)
+   * à consulter et marquer lues ses propres notifications (sans jamais voir les alertes Restaurant ni les noms clients).
+   */
+  canAccessNotifications(user: any): boolean {
+    return this.canReceiveOrderNotifications(user) || this.isFieldStaffAccount(user);
+  }
+
   canSeeRoomGuestName(user: any): boolean {
     if (!this.canReceiveOrderNotifications(user)) return false;
     if (isDirectorAccount(user)) return true;
@@ -106,9 +119,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   assertCanAccessNotifications(user: any): void {
-    if (!this.canReceiveOrderNotifications(user)) {
+    if (!this.canAccessNotifications(user)) {
       throw new ForbiddenException(
-        'Les notifications du service sont réservées aux comptes autorisés sur Restaurant.',
+        'Les notifications du service ne sont pas accessibles pour ce profil.',
       );
     }
   }
@@ -211,7 +224,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
               ? 'SEMINAR'
               : raw.category === 'STAFF'
                 ? 'STAFF'
-                : 'RESTAURANT',
+                : raw.category === 'SHIFT_PLANNING'
+                  ? 'SHIFT_PLANNING'
+                  : 'RESTAURANT',
       type: raw.type,
       severity: (raw.severity as NotificationSeverity) || 'INFO',
       title: raw.title,
@@ -641,6 +656,61 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return loadStaffDayState(this.prisma, user.id, getStaffClockNow());
   }
 
+  private buildVisibleWhere(
+    user: any,
+    since: Date,
+    staffState: Awaited<ReturnType<typeof loadStaffDayState>>,
+  ): any {
+    const userRole = String(normalizeLegacyRole(user?.role || '')).toUpperCase();
+    const isFieldStaff = this.isFieldStaffAccount(user);
+
+    if (isFieldStaff) {
+      // Personnel de terrain (CUISINIER, HOUSEKEEPING, MAINTENANCE) :
+      // ne voit JAMAIS les notifications Restaurant ni les autres métiers.
+      if (staffState && !staffState.inService) {
+        // Hors service : uniquement les notifications personnelles de planning (SHIFT_PLANNING)
+        return {
+          createdAt: { gte: since },
+          category: 'SHIFT_PLANNING',
+          targetUserIds: { has: user.id },
+        };
+      }
+      return {
+        createdAt: { gte: since },
+        category: { not: 'RESTAURANT' },
+        OR: [
+          { targetUserIds: { has: user.id } },
+          { targetUserIds: { isEmpty: true }, targetRoles: { has: userRole } },
+        ],
+      };
+    }
+
+    if (userRole === 'DIRECTION' || userRole === 'RECEPTION') {
+      return {
+        createdAt: { gte: since },
+        OR: [
+          { category: 'RESTAURANT' },
+          { category: 'MAINTENANCE', targetRoles: { has: userRole } },
+          { category: 'HOUSEKEEPING', targetRoles: { has: userRole } },
+          { category: 'SEMINAR', targetRoles: { has: userRole } },
+          { category: 'STAFF', targetRoles: { has: userRole } },
+          { category: 'SHIFT_PLANNING', targetRoles: { has: userRole } },
+          { category: 'SHIFT_PLANNING', targetUserIds: { has: user.id } },
+        ],
+      };
+    }
+
+    // RESTAURANT (serveurs) : alertes restaurant + notifications personnelles de planning
+    return {
+      createdAt: { gte: since },
+      OR: [
+        { category: 'RESTAURANT' },
+        { category: 'SHIFT_PLANNING', targetUserIds: { has: user.id } },
+        { category: 'SHIFT_PLANNING', targetRoles: { has: userRole } },
+      ],
+    };
+  }
+
   async listForUser(user: any): Promise<NotificationsListResponse> {
     this.assertCanAccessNotifications(user);
 
@@ -651,35 +721,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const since = new Date(nowMs - ONE_DAY_MS);
-    const userRole = String(normalizeLegacyRole(user?.role || '')).toUpperCase();
     const staffState = await this.resolveStaffState(user);
-    if (staffState && !staffState.inService) {
-      return { items: [], unreadCount: 0, totalLast24h: 0 };
-    }
-    const whereVisible: any = staffState
-      ? {
-          createdAt: { gte: since },
-          OR: [
-            { targetUserIds: { has: user.id } },
-            { targetUserIds: { isEmpty: true }, targetRoles: { has: userRole } },
-          ],
-        }
-      : userRole === 'DIRECTION' || userRole === 'RECEPTION'
-        ? {
-            createdAt: { gte: since },
-            OR: [
-              { category: 'RESTAURANT' },
-              { category: 'MAINTENANCE', targetRoles: { has: userRole } },
-              { category: 'SEMINAR', targetRoles: { has: userRole } },
-              { category: 'STAFF', targetRoles: { has: userRole } },
-              { category: 'SHIFT_PLANNING', targetRoles: { has: userRole } },
-              { category: 'SHIFT_PLANNING', targetUserIds: { has: user.id } },
-            ],
-          }
-        : {
-            category: 'RESTAURANT',
-            createdAt: { gte: since },
-          };
+    const whereVisible = this.buildVisibleWhere(user, since, staffState);
 
     const [rows, totalLast24h, unreadCount] = await Promise.all([
       this.prisma.notificationMessage.findMany({
@@ -754,10 +797,13 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     this.assertCanAccessNotifications(user);
     const now = new Date();
     const since = new Date(now.getTime() - ONE_DAY_MS);
+    const staffState = await this.resolveStaffState(user);
+    const whereVisible = this.buildVisibleWhere(user, since, staffState);
+
+    // BUG-025 : marquer toutes les notifications visibles de l'utilisateur (toutes catégories confondues)
     const unread = await this.prisma.notificationMessage.findMany({
       where: {
-        category: 'RESTAURANT',
-        createdAt: { gte: since },
+        ...whereVisible,
         reads: { none: { userId: user.id } },
       },
       select: { id: true },
@@ -789,24 +835,29 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     const normalizedRole = String(normalizeLegacyRole(user?.role || '')).toUpperCase();
     const isDirectionOrReception = normalizedRole === 'DIRECTION' || normalizedRole === 'RECEPTION';
+    const isFieldStaff = this.isFieldStaffAccount(user);
 
     const isRelevantForUser = (state: Awaited<ReturnType<typeof loadStaffDayState>>) => (
       evt: BufferedNotificationEvent,
     ): boolean => {
-      if (state && !state.inService) return false;
       if (evt.type === 'NOTIFICATION_CREATED') {
         const message = evt.rawMessage;
         if (!message) return false;
         const targetUserIds: string[] = Array.isArray(message.targetUserIds)
           ? message.targetUserIds
           : [];
-        if (state) {
+        if (isFieldStaff) {
+          if (message.category === 'RESTAURANT') return false;
+          if (state && !state.inService) {
+            return message.category === 'SHIFT_PLANNING' && targetUserIds.includes(user.id);
+          }
           if (targetUserIds.includes(user.id)) return true;
           const targets: string[] = Array.isArray(message.targetRoles) ? message.targetRoles : [];
           return targetUserIds.length === 0 && targets.includes(normalizedRole);
         }
         if (
           message.category === 'MAINTENANCE' ||
+          message.category === 'HOUSEKEEPING' ||
           message.category === 'SEMINAR' ||
           message.category === 'STAFF' ||
           message.category === 'SHIFT_PLANNING'
