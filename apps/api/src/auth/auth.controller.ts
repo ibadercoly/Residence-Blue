@@ -15,7 +15,7 @@ import { Request, Response } from 'express';
 import { AuthService, IssuedAuthResult, RequestMeta } from './auth.service';
 import { ChangeInitialPasswordDto, LoginDto } from './dto/auth.dto';
 import { Acces } from '../common/decorators/acces.decorator';
-import { Public, Roles } from '../common/decorators/roles.decorator';
+import { AllowDeferredRoles, Public, Roles } from '../common/decorators/roles.decorator';
 import { AlwaysAvailable } from '../common/decorators/always-available.decorator';
 import { ALL_ROLES, Role } from '@residence-blue/shared';
 import { parseCookieHeader, REFRESH_COOKIE_NAME } from './jwt.util';
@@ -109,6 +109,7 @@ export class AuthController {
   }
 
   @Get('auth/me')
+  @AllowDeferredRoles()
   @Roles(...ALL_ROLES)
   async getMe(@Req() req: Request) {
     const actor = (req as any).user as { id: string; sid?: string };
@@ -139,6 +140,7 @@ export class AuthController {
   }
 
   @Get('auth/my-sessions')
+  @AllowDeferredRoles()
   @Roles(...ALL_ROLES)
   async listMySessions(@Req() req: Request) {
     const actor = (req as any).user as { id: string; sid?: string };

@@ -926,7 +926,8 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
     if (!existing) throw new NotFoundException(`Commande "${id}" introuvable.`);
 
     const normalized = this.normalizeOrderStatus(existing.status);
-    if (normalized !== 'PENDING' && normalized !== 'IN_PREPARATION') {
+    // BUG-043 : autoriser également la clôture des commandes bloquées au statut CONFIRMED
+    if (normalized !== 'PENDING' && normalized !== 'CONFIRMED' && normalized !== 'IN_PREPARATION') {
       throw new ConflictException('Seules les commandes non terminées peuvent être clôturées.');
     }
 
@@ -1223,12 +1224,10 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Mode de paiement invalide ou manquant pour l’encaissement.');
     }
 
-    // Ciblage par personne : seul un cuisinier réellement en service aujourd'hui
-    // peut être choisi.
-    const targetUserId =
-      action === 'SEND_TO_KITCHEN' && dto.targetUserId
-        ? await this.assertTargetCookInService(dto.targetUserId)
-        : null;
+    // BUG-045 : appliquer le ciblage cuisinier à SEND_TO_KITCHEN, ROOM_CHARGE et PAY
+    const targetUserId = dto.targetUserId
+      ? await this.assertTargetCookInService(dto.targetUserId)
+      : null;
 
     try {
       const now = new Date();
@@ -1401,7 +1400,11 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       );
 
       this.emitOrderEvent('ORDER_CREATED', formatted.id, full);
-      if (action === 'SEND_TO_KITCHEN' && this.dailyStaffService) {
+      // BUG-045 : alerter si aucun cuisinier n'est en service pour SEND_TO_KITCHEN, ROOM_CHARGE et PAY
+      if (
+        (action === 'SEND_TO_KITCHEN' || action === 'ROOM_CHARGE' || action === 'PAY') &&
+        this.dailyStaffService
+      ) {
         const cooks = await this.dailyStaffService.getCooksInService().catch(() => []);
         if (cooks.length === 0) {
           await this.dailyStaffService
@@ -1725,10 +1728,14 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       }
 
       if (currentStatus === 'PENDING' && requestedStatus === 'CONFIRMED') {
+        // BUG-008 : verrouillage atomique sur priseEnChargeById pour bloquer toute double prise en charge
         const claim = await tx.restaurantOrder.updateMany({
           where: {
             id,
             status: { in: ['PENDING', 'SENT_TO_KITCHEN', 'ENVOYEE'] },
+            ...(actor?.userId
+              ? { OR: [{ priseEnChargeById: null }, { priseEnChargeById: actor.userId }] }
+              : { priseEnChargeById: null }),
           },
           data: {
             status: 'CONFIRMED',
@@ -1767,6 +1774,9 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
           where: {
             id,
             status: { in: allowedFrom },
+            ...(actor?.userId
+              ? { OR: [{ priseEnChargeById: null }, { priseEnChargeById: actor.userId }] }
+              : { priseEnChargeById: null }),
           },
           data: {
             status: 'IN_PREPARATION',
@@ -1853,6 +1863,14 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
           },
         });
       } else if (currentStatus === 'IN_PREPARATION' && requestedStatus === 'READY') {
+        // BUG-043 : refuser de marquer une commande READY si 0 plat disponible reste
+        const activeLines = existing.lines.filter((l) => !l.isUnavailable);
+        if (activeLines.length === 0) {
+          throw new BadRequestException(
+            'Impossible de marquer prête une commande sans aucun plat disponible.',
+          );
+        }
+
         const readyRes = await tx.restaurantOrder.updateMany({
           where: { id, status: { in: ['IN_PREPARATION', 'EN_PREPARATION'] } },
           data: {
@@ -1867,8 +1885,7 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
           throw new ConflictException('Cette commande n’est plus en préparation.');
         }
 
-        const activeLines = existing.lines.filter((l) => !l.isUnavailable);
-        const linesForMsg = activeLines.length > 0 ? activeLines : existing.lines;
+        const linesForMsg = activeLines;
         const totalQty = linesForMsg.reduce((s, l) => s + (l.quantity || 1), 0);
         const dishesStr = linesForMsg.map((l) => `${l.quantity} ${l.name}`).join(', ');
         const destFull = this.resolveDestinationLabel(existing, true);
@@ -2054,6 +2071,12 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       const qty = Math.max(1, Math.round(it.quantity));
       if (pid && prodMap.has(pid)) {
         const dbProd = prodMap.get(pid)!;
+        // BUG-043 : bloquer l'ajout de plats SOLD_OUT ou ARCHIVED en modification de commande
+        if (dbProd.status === 'SOLD_OUT' || dbProd.status === 'ARCHIVED') {
+          throw new BadRequestException(
+            `Le plat « ${dbProd.name} » est épuisé ou archivé et ne peut pas être ajouté à la commande.`,
+          );
+        }
         return {
           productId: dbProd.id,
           name: dbProd.name,

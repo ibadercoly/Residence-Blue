@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
+import { RoomEventsModule } from './rooms/room-events.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { HealthModule } from './health/health.module';
 import { GuestsModule } from './guests/guests.module';
@@ -36,6 +37,7 @@ const securityTestControllers = process.env.NODE_ENV === 'test' ? [SecurityTestC
     PrismaModule,
     AuditModule,
     AuthModule,
+    RoomEventsModule,
     HealthModule,
     RoomsModule,
     GuestsModule,

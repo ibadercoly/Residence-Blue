@@ -10,10 +10,13 @@ import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { TariffsService } from '../tariffs/tariffs.service';
+import { RoomEventsService } from '../rooms/room-events.service';
 import { ensureStayNoteForReservationInTx } from '../billing/billing-totals.helper';
 import { getDakarYear } from '../common/utils/dakar-format.util';
 import {
   UNCLASSIFIED_ROOM_CATEGORY,
+  RoomStatus as SharedRoomStatus,
+  isDirectorAccount,
   normalizeTariffCategoryCode,
 } from '@residence-blue/shared';
 import { CreateReservationDto, UpdateReservationDto } from './dto/reservation.dto';
@@ -38,6 +41,7 @@ export class ReservationsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly tariffsService?: TariffsService,
+    @Optional() private readonly roomEvents?: RoomEventsService,
   ) {}
 
   private toUiStatus(status: ReservationStatus, checkOutDate: Date): { status: string; statusLabel: string } {
@@ -802,8 +806,41 @@ export class ReservationsService {
   }
 
   async checkIn(id: string) {
-    const existing = await this.prisma.reservation.findUnique({ where: { id } });
+    const existing = await this.prisma.reservation.findUnique({
+      where: { id },
+      include: { room: true },
+    });
     if (!existing) throw new NotFoundException(`Réservation "${id}" introuvable.`);
+
+    // BUG-021 : vérifier que la réservation est éligible au check-in et que la chambre est réellement libre
+    if (
+      existing.status !== ReservationStatus.CONFIRMED &&
+      existing.status !== ReservationStatus.PENDING
+    ) {
+      throw new ConflictException(
+        `Check-in impossible : la réservation est actuellement au statut ${existing.status}.`,
+      );
+    }
+
+    if (!existing.room.isActive) {
+      throw new ConflictException(
+        `Check-in impossible : la chambre ${existing.room.number} est désactivée.`,
+      );
+    }
+
+    if (existing.room.status !== RoomStatus.FREE) {
+      const reasonByStatus: Record<string, string> = {
+        CLEANING: 'en cours de nettoyage',
+        MAINTENANCE: 'en maintenance / panne technique',
+        OCCUPIED: 'déjà occupée',
+      };
+      const label = reasonByStatus[existing.room.status] ?? existing.room.status;
+      throw new ConflictException(
+        `Check-in impossible : la chambre ${existing.room.number} est actuellement ${label}.`,
+      );
+    }
+
+    const previousRoomStatus = existing.room.status;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const res = await tx.reservation.update({
@@ -833,12 +870,82 @@ export class ReservationsService {
       return res;
     });
 
+    // BUG-022 : diffuser en temps réel le passage de la chambre en OCCUPIED
+    this.roomEvents?.emitRoomStatus({
+      roomId: existing.roomId,
+      roomNumber: existing.room.number,
+      status: RoomStatus.OCCUPIED as unknown as SharedRoomStatus,
+      previousStatus: previousRoomStatus as unknown as SharedRoomStatus,
+      reason: 'Check-in enregistré',
+    });
+
     return this.formatReservation(updated);
   }
 
-  async checkOut(id: string) {
-    const existing = await this.prisma.reservation.findUnique({ where: { id } });
+  async checkOut(
+    id: string,
+    actor?: { role?: string; isPrimaryAdmin?: boolean; specialPermissions?: any },
+  ) {
+    const existing = await this.prisma.reservation.findUnique({
+      where: { id },
+      include: { room: true },
+    });
     if (!existing) throw new NotFoundException(`Réservation "${id}" introuvable.`);
+
+    if (
+      existing.status === ReservationStatus.CHECKED_OUT ||
+      existing.status === ReservationStatus.CANCELLED
+    ) {
+      throw new ConflictException(
+        `Check-out impossible : la réservation est déjà au statut ${existing.status}.`,
+      );
+    }
+
+    // BUG-006 (volet check-out) : bloquer le départ hors Direction si une commande cuisine est en cours ou si la note n'est pas soldée
+    const isDirection = actor ? isDirectorAccount(actor) : false;
+    if (!isDirection) {
+      const openOrdersCount = await this.prisma.restaurantOrder.count({
+        where: {
+          reservationId: id,
+          status: { notIn: ['CANCELLED', 'SERVED'] },
+        },
+      });
+      if (openOrdersCount > 0) {
+        throw new ConflictException(
+          `Check-out impossible : ${openOrdersCount} commande(s) restaurant/cuisine en cours sur ce séjour. Clôturez-les ou demandez une validation Direction.`,
+        );
+      }
+
+      const activeInvoices = await this.prisma.invoice.findMany({
+        where: {
+          reservationId: id,
+          documentType: 'INVOICE',
+          status: { not: InvoiceStatus.CANCELLED },
+        },
+        select: { id: true, balanceFcfa: true, totalFcfa: true },
+      });
+
+      const unpaidBalance = activeInvoices.reduce(
+        (sum, inv) => sum + Math.max(0, inv.balanceFcfa ?? 0),
+        0,
+      );
+      if (unpaidBalance > 0) {
+        throw new ConflictException(
+          `Check-out impossible : il reste ${unpaidBalance} FCFA à régler sur la note de séjour (seule la Direction peut autoriser un départ avec solde dû).`,
+        );
+      }
+
+      if (activeInvoices.length === 0) {
+        const estimatedUnpaid = Math.max(0, (existing.totalFcfa ?? 0) - (existing.depositFcfa ?? 0));
+        if (estimatedUnpaid > 0) {
+          throw new ConflictException(
+            `Check-out impossible : solde estimé non réglé (${estimatedUnpaid} FCFA). Émettez et encaissez la facture d'abord.`,
+          );
+        }
+      }
+    }
+
+    const previousRoomStatus = existing.room.status;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const res = await tx.reservation.update({
@@ -865,12 +972,39 @@ export class ReservationsService {
       return res;
     });
 
+    // BUG-022 : diffuser en temps réel le passage de la chambre en CLEANING pour Ménage / Réception
+    this.roomEvents?.emitRoomStatus({
+      roomId: existing.roomId,
+      roomNumber: existing.room.number,
+      status: RoomStatus.CLEANING as unknown as SharedRoomStatus,
+      previousStatus: previousRoomStatus as unknown as SharedRoomStatus,
+      reason: 'Check-out — chambre à nettoyer',
+    });
+
     return this.formatReservation(updated);
   }
 
   async cancel(id: string) {
-    const existing = await this.prisma.reservation.findUnique({ where: { id } });
+    const existing = await this.prisma.reservation.findUnique({
+      where: { id },
+      include: { room: true },
+    });
     if (!existing) throw new NotFoundException(`Réservation "${id}" introuvable.`);
+
+    // BUG-007 : refuser l'annulation si déjà terminée (CHECKED_OUT) ou déjà annulée
+    if (existing.status === ReservationStatus.CHECKED_OUT) {
+      throw new ConflictException(
+        'Annulation impossible : cette réservation a déjà fait l’objet d’un check-out.',
+      );
+    }
+    if (existing.status === ReservationStatus.CANCELLED) {
+      throw new ConflictException('Cette réservation est déjà annulée.');
+    }
+
+    const shouldReleaseRoom =
+      existing.status === ReservationStatus.CHECKED_IN ||
+      existing.room.status === RoomStatus.OCCUPIED;
+    const previousRoomStatus = existing.room.status;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const res = await tx.reservation.update({
@@ -879,16 +1013,63 @@ export class ReservationsService {
         include: { guest: true, room: true },
       });
 
+      // BUG-007 : libérer la chambre en CLEANING si le client était déjà arrivé/occupait la chambre
+      if (shouldReleaseRoom) {
+        await tx.room.update({
+          where: { id: existing.roomId },
+          data: { status: RoomStatus.CLEANING },
+        });
+      }
+
+      // BUG-007 : annuler la note de séjour non émise associée dans la même transaction
+      const openInvoices = await tx.invoice.findMany({
+        where: {
+          reservationId: id,
+          isIssued: false,
+          documentType: 'INVOICE',
+          status: { not: InvoiceStatus.CANCELLED },
+        },
+        select: { id: true },
+      });
+      if (openInvoices.length > 0) {
+        await tx.invoice.updateMany({
+          where: { id: { in: openInvoices.map((inv) => inv.id) } },
+          data: {
+            status: InvoiceStatus.CANCELLED,
+            subtotalHtFcfa: 0,
+            vatAmountFcfa: 0,
+            serviceAmountFcfa: 0,
+            tourismTaxFcfa: 0,
+            totalFcfa: 0,
+            balanceFcfa: 0,
+          },
+        });
+      }
+
       await appendChainedAuditLog(tx, {
         action: 'RESERVATION_CANCEL',
         entity: 'Reservation',
         entityId: res.id,
-        before: { status: existing.status },
-        after: { status: res.status },
+        before: { status: existing.status, roomStatus: previousRoomStatus },
+        after: {
+          status: res.status,
+          roomReleasedToCleaning: shouldReleaseRoom,
+          cancelledUnissuedInvoices: openInvoices.length,
+        },
       });
 
       return res;
     });
+
+    if (shouldReleaseRoom) {
+      this.roomEvents?.emitRoomStatus({
+        roomId: existing.roomId,
+        roomNumber: existing.room.number,
+        status: RoomStatus.CLEANING as unknown as SharedRoomStatus,
+        previousStatus: previousRoomStatus as unknown as SharedRoomStatus,
+        reason: 'Réservation annulée — remise en état requise',
+      });
+    }
 
     return this.formatReservation(updated);
   }

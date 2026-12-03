@@ -5,7 +5,7 @@ test.describe('Accueil V1 Minimale & Actions Rapides', () => {
   test.beforeEach(async ({ page }) => {
     await loginViaUi(page, 'fatou.ndiaye@residenceblue.sn', 'ThiesTeranga2024!');
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('[data-testid="kpis-section"]')).toBeVisible({ timeout: 15000 });
   });
 
   test('affiche les 4 chiffres clés et exclut météo, graphiques et indicateurs avancés', async ({ page }) => {
@@ -46,35 +46,35 @@ test.describe('Accueil V1 Minimale & Actions Rapides', () => {
     await btn.click();
 
     // La modale doit s'ouvrir
-    const modal = page.locator('[data-testid="modal-nouvelle-reservation"]');
+    const modal = page.locator('[data-testid="reservation-modal-dialog"]');
     await expect(modal).toBeVisible();
   });
 
-  test('action « Arrivée » ouvre le dialogue d\'arrivée et confirme le check-in', async ({ page }) => {
+  test('action « Arrivée » ouvre la modale réelle (sans texte fictif Suite 301) et permet d’ouvrir le Planning', async ({ page }) => {
     const btn = page.locator('[data-testid="btn-action-arrival"]');
     await btn.click();
 
     const actionModal = page.locator('[data-testid="dashboard-action-modal"]');
     await expect(actionModal).toBeVisible();
     await expect(page.locator('[data-testid="modal-title"]')).toContainText('Enregistrer une arrivée');
+    const modalText = (await actionModal.textContent()) ?? '';
+    expect(modalText).not.toContain('Suite 301 et remettre la clé');
 
-    // Valider le check-in
+    // Le bouton principal renvoie vers le Planning
     await page.locator('[data-testid="btn-modal-confirm"]').click();
-    await expect(actionModal).not.toBeVisible();
-
-    // Toast de confirmation affiché
-    const toast = page.locator('[data-testid="dashboard-toast"]');
-    await expect(toast).toBeVisible();
-    await expect(toast).toContainText('Arrivée confirmée');
+    await page.waitForURL('**/planning');
+    expect(page.url()).toContain('planning');
   });
 
-  test('action « Départ » ouvre le dialogue de départ et confirme le check-out', async ({ page }) => {
+  test('action « Départ » ouvre la modale réelle (sans Jean-Paul Mercier) et se ferme proprement', async ({ page }) => {
     const btn = page.locator('[data-testid="btn-action-departure"]');
     await btn.click();
 
     const actionModal = page.locator('[data-testid="dashboard-action-modal"]');
     await expect(actionModal).toBeVisible();
     await expect(page.locator('[data-testid="modal-title"]')).toContainText('Enregistrer un départ');
+    const modalText = (await actionModal.textContent()) ?? '';
+    expect(modalText).not.toContain('Jean-Paul Mercier');
 
     // Fermeture propre par annulation
     await page.locator('[data-testid="btn-modal-cancel"]').click();

@@ -39,6 +39,12 @@ export interface PlanningReservation {
   subtitle?: string;
   isConflict?: boolean;
   isSelected?: boolean;
+  guestId?: string;
+  adultsCount?: number;
+  childrenCount?: number;
+  depositFcfa?: number;
+  notes?: string;
+  syncPending?: boolean;
 }
 
 export interface FreeSlot {

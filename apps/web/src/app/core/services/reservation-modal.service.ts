@@ -8,6 +8,7 @@ import {
   GuestQuickSearchItem,
   HotelRatesConfig,
   ReservationModalParams,
+  UpdateReservationPayload,
 } from '../models/reservation-modal.model';
 
 export interface SubmitReservationResult {
@@ -131,6 +132,7 @@ export class ReservationModalService {
     checkIn: string,
     checkOut: string,
     category?: string,
+    excludeReservationId?: string,
   ): Promise<AvailableRoomsResponse> {
     if (this.roomsAbort) {
       this.roomsAbort.abort();
@@ -141,6 +143,9 @@ export class ReservationModalService {
     const params = new URLSearchParams({ checkIn, checkOut });
     if (category && category !== 'ALL') {
       params.set('category', category);
+    }
+    if (excludeReservationId) {
+      params.set('excludeReservationId', excludeReservationId);
     }
 
     try {
@@ -351,6 +356,64 @@ export class ReservationModalService {
         }
       }
       const msg = 'Erreur réseau lors de l’enregistrement de la réservation.';
+      this.errorMessage.set(msg);
+      return { ok: false, message: msg };
+    } finally {
+      this.isSubmitting.set(false);
+    }
+  }
+
+  async updateReservation(
+    reservationId: string,
+    payload: UpdateReservationPayload,
+  ): Promise<SubmitReservationResult> {
+    this.isSubmitting.set(true);
+    this.errorMessage.set(null);
+
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `res-upd-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+    try {
+      const res = await fetch(`/api/reservations/${encodeURIComponent(reservationId)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: this.buildHeaders({
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        }),
+        body: JSON.stringify(payload),
+      });
+
+      const body = await res.json().catch(() => null);
+
+      if (res.status === 409) {
+        const msg =
+          body?.message ||
+          'Cette chambre est déjà réservée sur ces dates, choisissez-en une autre.';
+        this.errorMessage.set(msg);
+        return { ok: false, conflict: true, message: msg };
+      }
+
+      if (!res.ok) {
+        const rawMsg = body?.message;
+        const msg = Array.isArray(rawMsg)
+          ? rawMsg.join(' • ')
+          : rawMsg || 'Impossible de modifier la réservation.';
+        this.errorMessage.set(msg);
+        return { ok: false, message: msg };
+      }
+
+      const updated: CreatedReservationResponse = body;
+      this.lastCreatedReservation.set(updated);
+      void this.syncRelatedStores(updated, false);
+
+      this.close();
+      this.showFeedback('Réservation modifiée');
+      return { ok: true, reservation: updated };
+    } catch {
+      const msg = 'Erreur réseau lors de la modification de la réservation.';
       this.errorMessage.set(msg);
       return { ok: false, message: msg };
     } finally {

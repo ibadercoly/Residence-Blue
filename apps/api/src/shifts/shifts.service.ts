@@ -22,6 +22,8 @@ import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { StaffEventsService } from '../daily-staff/staff-events.service';
 import { DailyStaffService } from '../daily-staff/daily-staff.service';
+import { releaseUserAssignmentsInTx } from '../daily-staff/release-user-assignments.util';
+import { SessionRevocationService } from '../auth/session-revocation.service';
 import {
   CreateReplacementDto,
   CreateShiftDto,
@@ -147,6 +149,7 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     @Optional() private readonly staffEvents?: StaffEventsService,
     @Optional() private readonly dailyStaffService?: DailyStaffService,
+    @Optional() private readonly sessionRevocation?: SessionRevocationService,
   ) {}
 
   onModuleInit(): void {
@@ -280,7 +283,12 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
           gte: toDateOnlyUtc(dateFrom),
           lte: toDateOnlyUtc(dateTo),
         },
-        ...(roles ? { employee: { role: { in: roles } } } : {}),
+        // BUG-029 : exclure les employés désactivés ou supprimés du planning
+        employee: {
+          isActive: true,
+          deletedAt: null,
+          ...(roles ? { role: { in: roles } } : {}),
+        },
       },
       include: {
         employee: { select: EMPLOYEE_SELECT },
@@ -305,14 +313,16 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
 
   async listMyShifts(actor: ShiftActor) {
     const todayKey = getDakarDateKey();
+    const yesterdayKey = addDaysToDateKey(todayKey, -1);
     const endKey = addDaysToDateKey(todayKey, 7);
 
-    const [shifts, incomingRequests, outgoingRequests] = await Promise.all([
+    const [rawShifts, incomingRequests, outgoingRequests] = await Promise.all([
       this.prisma.workShift.findMany({
         where: {
           employeeId: actor.id,
           date: {
-            gte: toDateOnlyUtc(todayKey),
+            // BUG-028 : inclure la veille pour capturer les services de nuit (ex. 23:00–07:00) qui passent minuit
+            gte: toDateOnlyUtc(yesterdayKey),
             lte: toDateOnlyUtc(endKey),
           },
         },
@@ -358,6 +368,13 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
         take: 25,
       }),
     ]);
+
+    // BUG-028 : ne conserver les services de la veille que s'ils passent minuit (ex. 23:00–07:00)
+    const shifts = rawShifts.filter((s) => {
+      const shiftDateKey = toDateKeyFromDb(s.date);
+      if (shiftDateKey >= todayKey) return true;
+      return s.heureFin <= s.heureDebut;
+    });
 
     return {
       today: todayKey,
@@ -629,32 +646,50 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
+      // BUG-028 : libérer immédiatement les tâches en cours (commandes, pannes, chambres) de l'employé absent
+      const released = await releaseUserAssignmentsInTx(tx, existing.employeeId);
+
       await appendChainedAuditLog(tx, {
         userId: actor.id,
         action: 'SHIFT_MARK_ABSENT',
         entity: 'WorkShift',
         entityId: shiftId,
         before: { statut: existing.statut },
-        after: { statut: WorkShiftStatus.ABSENT, employeeId: existing.employeeId },
+        after: {
+          statut: WorkShiftStatus.ABSENT,
+          employeeId: existing.employeeId,
+          releasedOrders: released.releasedOrderIds.length,
+          releasedInterventions: released.releasedInterventionIds.length,
+          releasedRooms: released.releasedRoomIds.length,
+        },
         ip: ip ?? null,
       });
 
-      return saved;
+      return { saved, released };
     });
 
-    const dateKey = toDateKeyFromDb(updated.date);
+    const dateKey = toDateKeyFromDb(updated.saved.date);
+    const todayKey = getDakarDateKey();
+    const yesterdayKey = addDaysToDateKey(todayKey, -1);
+
+    this.staffEvents?.emitOrdersReleased(updated.released.releasedOrderIds);
+    this.staffEvents?.emitRoomsReleased(updated.released.releasedRoomIds);
+    if (dateKey === todayKey || (dateKey === yesterdayKey && updated.saved.heureFin <= updated.saved.heureDebut)) {
+      this.sessionRevocation?.notifyUserRevoked(updated.saved.employeeId);
+    }
+
     await this.notifications.createShiftNotification({
       type: 'SHIFT_ABSENT',
       severity: 'WARNING',
-      title: `Absence enregistrée (${updated.employee?.fullName || 'Employé'})`,
-      detail: `Service du ${dateKey} (${updated.heureDebut}–${updated.heureFin}) marqué absent.`,
+      title: `Absence enregistrée (${updated.saved.employee?.fullName || 'Employé'})`,
+      detail: `Service du ${dateKey} (${updated.saved.heureDebut}–${updated.saved.heureFin}) marqué absent.`,
       targetRoles: ['DIRECTION'],
-      targetUserIds: [updated.employeeId],
+      targetUserIds: [updated.saved.employeeId],
       importantAlert: true,
     });
 
     this.staffEvents?.emitOverviewChanged('shift_absent', dateKey);
-    return formatShiftResponse(updated);
+    return formatShiftResponse(updated.saved);
   }
 
   async requestReplacement(

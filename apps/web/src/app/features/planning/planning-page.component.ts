@@ -847,10 +847,18 @@ export class PlanningPageComponent {
 
     this.planningService.closeDetail();
     this.modalService.open({
+      editReservationId: res.id,
       roomNumber: res.roomNumber,
       category: this.getCategoryForRoom(res.roomNumber),
       checkInDate: res.checkInDate,
-      checkOutDate: res.checkOutDate
+      checkOutDate: res.checkOutDate,
+      guestId: res.guestId,
+      guestName: res.guestName,
+      guestPhone: res.contactPhone,
+      adultsCount: res.adultsCount,
+      childrenCount: res.childrenCount,
+      depositFcfa: res.depositFcfa,
+      notes: res.notes,
     });
   }
 

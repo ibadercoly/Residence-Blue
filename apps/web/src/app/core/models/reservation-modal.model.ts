@@ -51,6 +51,7 @@ export interface GuestQuickSearchItem {
 }
 
 export interface ReservationModalParams {
+  editReservationId?: string;
   roomId?: string;
   roomNumber?: string;
   category?: RoomCategoryType;
@@ -59,6 +60,20 @@ export interface ReservationModalParams {
   guestId?: string;
   guestName?: string;
   guestPhone?: string;
+  adultsCount?: number;
+  childrenCount?: number;
+  depositFcfa?: number;
+  notes?: string;
+}
+
+export interface UpdateReservationPayload {
+  roomNumber?: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  adultsCount?: number;
+  childrenCount?: number;
+  depositFcfa?: number;
+  notes?: string;
 }
 
 export interface CreateReservationPayload {

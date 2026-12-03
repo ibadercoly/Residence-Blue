@@ -3,7 +3,8 @@ export type NotificationCategory =
   | 'HOUSEKEEPING'
   | 'MAINTENANCE'
   | 'SEMINAR'
-  | 'STAFF';
+  | 'STAFF'
+  | 'SHIFT_PLANNING';
 
 export type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
 

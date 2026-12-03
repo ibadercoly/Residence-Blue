@@ -4,11 +4,13 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
 import * as ExcelJS from 'exceljs';
 import { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
+import { RoomEventsService } from '../rooms/room-events.service';
 import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { drawCircularOfficialLogo } from '../common/pdf-logo.helper';
 import {
@@ -88,7 +90,10 @@ const CATEGORY_LABELS: Record<BillingLineCategory, string> = {
 
 @Injectable()
 export class BillingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly roomEvents?: RoomEventsService,
+  ) {}
 
   private isUuid(val?: string | null): boolean {
     return !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
@@ -1545,11 +1550,27 @@ export class BillingService {
           });
         }
 
+        let roomBroadcast: {
+          roomId: string;
+          roomNumber: string;
+          previousStatus: RoomStatus;
+        } | null = null;
         if (inv.roomId) {
+          const roomBefore = await tx.room.findUnique({
+            where: { id: inv.roomId },
+            select: { id: true, number: true, status: true },
+          });
           await tx.room.update({
             where: { id: inv.roomId },
             data: { status: RoomStatus.CLEANING },
           });
+          if (roomBefore) {
+            roomBroadcast = {
+              roomId: roomBefore.id,
+              roomNumber: roomBefore.number,
+              previousStatus: roomBefore.status,
+            };
+          }
         }
 
         await appendChainedAuditLog(tx, {
@@ -1569,12 +1590,23 @@ export class BillingService {
           },
         });
 
-        return tx.invoice.findUnique({ where: { id }, include: this.detailInclude });
+        const detail = await tx.invoice.findUnique({ where: { id }, include: this.detailInclude });
+        return { detail, roomBroadcast };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 10000, timeout: 15000 },
     );
 
-    return this.formatDetail(updated);
+    if (updated.roomBroadcast) {
+      this.roomEvents?.emitRoomStatus({
+        roomId: updated.roomBroadcast.roomId,
+        roomNumber: updated.roomBroadcast.roomNumber,
+        status: RoomStatus.CLEANING as any,
+        previousStatus: updated.roomBroadcast.previousStatus as any,
+        reason: 'Check-out facturation — ménage requis',
+      });
+    }
+
+    return this.formatDetail(updated.detail);
   }
 
   async createCreditNote(

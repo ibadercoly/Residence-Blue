@@ -21,6 +21,7 @@ import {
   computeShiftWindowMs,
   computeUserStaffDayStateFromShifts,
   deriveShiftTeamLabel,
+  doShiftWindowsOverlap,
   evaluateShiftPresence,
   formatDakarTimeHhMm,
   isValidHhMm,
@@ -39,6 +40,7 @@ import {
   toDateOnlyUtc,
 } from './staff-day.util';
 import { StaffEventsService } from './staff-events.service';
+import { releaseUserAssignmentsInTx } from './release-user-assignments.util';
 import {
   DashboardReplacementDto,
   StaffTargetUserDto,
@@ -50,15 +52,6 @@ export interface ServiceActor {
   fullName?: string | null;
   role?: string | null;
 }
-
-const ACTIVE_ORDER_STATUSES = [
-  'PENDING',
-  'SENT_TO_KITCHEN',
-  'CONFIRMED',
-  'CONFIRMEE',
-  'IN_PREPARATION',
-  'EN_PREPARATION',
-];
 
 const TRADE_LOCATIVE: Record<StaffTrade, string> = {
   CUISINE: 'en cuisine',
@@ -779,6 +772,30 @@ export class DailyStaffService {
       orderBy: { heureDebut: 'asc' },
     });
 
+    // BUG-028 : empêcher tout chevauchement horaire réel pour le même employé (y compris sur services de nuit)
+    const adjacentShifts = await this.prisma.workShift.findMany({
+      where: {
+        employeeId: target.id,
+        date: {
+          gte: toDateOnlyUtc(addDaysToDateKey(targetDate, -1)),
+          lte: toDateOnlyUtc(addDaysToDateKey(targetDate, 1)),
+        },
+        statut: { in: [WorkShiftStatus.PLANIFIE, WorkShiftStatus.EN_COURS] },
+      },
+    });
+    for (const other of adjacentShifts) {
+      if (
+        doShiftWindowsOverlap(
+          { date: formatDbDateKey(other.date), heureDebut: other.heureDebut, heureFin: other.heureFin },
+          { date: targetDate, heureDebut, heureFin },
+        )
+      ) {
+        throw new ConflictException(
+          `${target.fullName || target.email} a déjà un service qui chevauche ${heureDebut}–${heureFin} (${other.heureDebut}–${other.heureFin}).`,
+        );
+      }
+    }
+
     if (existingSameDayShifts.length > 0 && !dto.confirmDoubleShift) {
       const personName = target.fullName || target.email;
       const hasEvening = existingSameDayShifts.some((s) => s.heureDebut >= '14:00');
@@ -851,9 +868,10 @@ export class DailyStaffService {
     });
 
     if (replacedShift && targetDate === todayDate) {
-      await this.prisma.$transaction((tx) =>
+      const released = await this.prisma.$transaction((tx) =>
         this.releaseUserAssignments(tx, replacedShift.employeeId),
       );
+      this.afterRelease(released);
       this.sessionRevocation?.notifyUserRevoked(replacedShift.employeeId);
     }
 
@@ -915,6 +933,32 @@ export class DailyStaffService {
     }
 
     const shiftDateKey = formatDbDateKey(existing.date);
+
+    // BUG-028 : vérifier qu'aucun autre service actif de cet employé ne chevauche les nouveaux horaires
+    const adjacentShifts = await this.prisma.workShift.findMany({
+      where: {
+        employeeId: existing.employeeId,
+        id: { not: shiftId },
+        date: {
+          gte: toDateOnlyUtc(addDaysToDateKey(shiftDateKey, -1)),
+          lte: toDateOnlyUtc(addDaysToDateKey(shiftDateKey, 1)),
+        },
+        statut: { in: [WorkShiftStatus.PLANIFIE, WorkShiftStatus.EN_COURS] },
+      },
+    });
+    for (const other of adjacentShifts) {
+      if (
+        doShiftWindowsOverlap(
+          { date: formatDbDateKey(other.date), heureDebut: other.heureDebut, heureFin: other.heureFin },
+          { date: shiftDateKey, heureDebut: dto.heureDebut, heureFin: dto.heureFin },
+        )
+      ) {
+        throw new ConflictException(
+          `Chevauchement horaire détecté avec le service ${other.heureDebut}–${other.heureFin} du ${formatDbDateKey(other.date)}.`,
+        );
+      }
+    }
+
     const updated = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.workShift.update({
         where: { id: shiftId },
@@ -1245,56 +1289,7 @@ export class DailyStaffService {
 
   /** Libère les commandes, pannes et chambres d'une personne qui n'est plus en service. */
   private async releaseUserAssignments(tx: any, userId: string) {
-    const orders = await tx.restaurantOrder.findMany({
-      where: {
-        OR: [{ targetUserId: userId }, { priseEnChargeById: userId }],
-        status: { in: ACTIVE_ORDER_STATUSES },
-      },
-      select: { id: true },
-    });
-    if (orders.length > 0) {
-      await tx.restaurantOrder.updateMany({
-        where: { id: { in: orders.map((o: any) => o.id) } },
-        data: {
-          targetUserId: null,
-          priseEnChargeById: null,
-          priseEnChargeByName: null,
-          priseEnChargeAt: null,
-          preparingAt: null,
-          tempsPreparationMinutes: null,
-          heureFinPrevue: null,
-          status: 'PENDING',
-          statut: 'ENVOYEE',
-        },
-      });
-    }
-
-    const interventions = await tx.roomInterventionRequest.findMany({
-      where: { targetUserId: userId, status: 'APPROVED' },
-      select: { id: true, roomId: true },
-    });
-    if (interventions.length > 0) {
-      await tx.roomInterventionRequest.updateMany({
-        where: { id: { in: interventions.map((i: any) => i.id) } },
-        data: { targetUserId: null },
-      });
-    }
-
-    const rooms = await tx.room.findMany({
-      where: { assignedHousekeeperId: userId },
-      select: { id: true },
-    });
-    if (rooms.length > 0) {
-      await tx.room.updateMany({
-        where: { id: { in: rooms.map((r: any) => r.id) } },
-        data: { assignedHousekeeperId: null },
-      });
-    }
-
-    return {
-      releasedOrderIds: orders.map((o: any) => o.id),
-      releasedRoomIds: rooms.map((r: any) => r.id),
-    };
+    return releaseUserAssignmentsInTx(tx, userId);
   }
 
   private afterRelease(released: {

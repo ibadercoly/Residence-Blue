@@ -285,12 +285,12 @@ describe('RoomsService', () => {
       );
     });
 
-    it("n'autorise les alertes que pour RECEPTION, DIRECTION et Technique (MAINTENANCE)", () => {
-      for (const allowed of [Role.RECEPTION, Role.DIRECTION, Role.MAINTENANCE]) {
+    it("n'autorise les alertes que pour RECEPTION, DIRECTION, HOUSEKEEPING et Technique (MAINTENANCE) (BUG-022)", () => {
+      for (const allowed of [Role.RECEPTION, Role.DIRECTION, Role.HOUSEKEEPING, Role.MAINTENANCE]) {
         mockRoleSig.set(allowed);
         expect(service.canReceiveRoomAlerts()).toBe(true);
       }
-      for (const denied of [Role.HOUSEKEEPING, Role.RESTAURANT, Role.CUISINIER, Role.COMPTABLE]) {
+      for (const denied of [Role.RESTAURANT, Role.CUISINIER, Role.COMPTABLE]) {
         mockRoleSig.set(denied);
         expect(service.canReceiveRoomAlerts()).toBe(false);
       }

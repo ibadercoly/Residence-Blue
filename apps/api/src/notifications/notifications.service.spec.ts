@@ -135,20 +135,31 @@ describe('NotificationsService (Tests Unitaires)', () => {
     expect(cancelled?.importantAlert).toBe(false);
   });
 
-  it('refuse le cuisinier et les comptes sans accès Restaurant, et filtre le nom client selon les droits', async () => {
+  it('bloque COMPTABLE, cloisonne le personnel de terrain hors alertes Restaurant et filtre le nom client selon les droits (BUG-025)', async () => {
+    const accountant = {
+      id: 'u-acct',
+      role: Role.COMPTABLE,
+      screenAccess: { restaurant: 'AUCUN', facturation: 'LECTURE', rapports: 'LECTURE' },
+    };
+    expect(() => service.assertCanAccessNotifications(accountant)).toThrow(ForbiddenException);
+
     const cook = {
       id: 'u-cook',
       role: Role.CUISINIER,
       screenAccess: { restaurant: 'AUCUN', cuisine: 'ECRITURE' },
     };
-    expect(() => service.assertCanAccessNotifications(cook)).toThrow(ForbiddenException);
+    expect(() => service.assertCanAccessNotifications(cook)).not.toThrow();
+    expect(service.canReceiveOrderNotifications(cook)).toBe(false);
+    expect(service.canSeeRoomGuestName(cook)).toBe(false);
 
     const housekeeping = {
       id: 'u-hk',
       role: Role.HOUSEKEEPING,
       screenAccess: { restaurant: 'AUCUN', chambres: 'LECTURE' },
     };
-    expect(() => service.assertCanAccessNotifications(housekeeping)).toThrow(ForbiddenException);
+    expect(() => service.assertCanAccessNotifications(housekeeping)).not.toThrow();
+    expect(service.canReceiveOrderNotifications(housekeeping)).toBe(false);
+    expect(service.canSeeRoomGuestName(housekeeping)).toBe(false);
 
     createdRows.push({
       id: '00000000-0000-4000-8000-000000000009',

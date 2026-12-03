@@ -75,27 +75,43 @@ describe('Notifications dans la cloche — API, Sécurité & Temps Réel (e2e)',
     await app.close();
   });
 
-  it('refuse sans jeton (401) et bloque CUISINIER, HOUSEKEEPING, MAINTENANCE et COMPTABLE (403)', async () => {
+  it('refuse sans jeton (401), bloque COMPTABLE (403) et cloisonne les notifications du personnel de terrain (BUG-025)', async () => {
     await request(app.getHttpServer()).get('/api/notifications').expect(401);
     await request(app.getHttpServer()).post('/api/notifications/read-all').expect(401);
 
-    for (const deniedRole of ['CUISINIER', 'HOUSEKEEPING', 'MAINTENANCE', 'COMPTABLE']) {
-      await request(app.getHttpServer())
+    // COMPTABLE reste strictement bloqué (403)
+    await request(app.getHttpServer())
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${roleTokens['COMPTABLE'].token}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/notifications/read-all')
+      .set('Authorization', `Bearer ${roleTokens['COMPTABLE'].token}`)
+      .expect(403);
+
+    expect(() =>
+      notificationsService.getUserStream({
+        id: roleTokens['COMPTABLE'].userId,
+        role: 'COMPTABLE',
+      }),
+    ).toThrow();
+
+    // Personnel de terrain (CUISINIER, HOUSEKEEPING, MAINTENANCE) : accès 200 autorisé à ses propres notifications,
+    // sans jamais exposer de notification RESTAURANT ni de nom client.
+    for (const fieldRole of ['CUISINIER', 'HOUSEKEEPING', 'MAINTENANCE']) {
+      const listRes = await request(app.getHttpServer())
         .get('/api/notifications')
-        .set('Authorization', `Bearer ${roleTokens[deniedRole].token}`)
-        .expect(403);
+        .set('Authorization', `Bearer ${roleTokens[fieldRole].token}`)
+        .expect(200);
+
+      expect(Array.isArray(listRes.body.items)).toBe(true);
+      expect(listRes.body.items.every((m: any) => m.category !== 'RESTAURANT')).toBe(true);
 
       await request(app.getHttpServer())
         .post('/api/notifications/read-all')
-        .set('Authorization', `Bearer ${roleTokens[deniedRole].token}`)
-        .expect(403);
-
-      expect(() =>
-        notificationsService.getUserStream({
-          id: roleTokens[deniedRole].userId,
-          role: deniedRole,
-        }),
-      ).toThrow();
+        .set('Authorization', `Bearer ${roleTokens[fieldRole].token}`)
+        .expect(200);
     }
   });
 

@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { Acces } from '../common/decorators/acces.decorator';
+import { AllowDeferredRoles } from '../common/decorators/roles.decorator';
 import { SeminarService } from './seminar.service';
 import {
   CancelSeminarBookingDto,
@@ -50,6 +51,7 @@ export class SeminarController {
   }
 
   @Get('accueil/today')
+  @AllowDeferredRoles()
   @Acces('accueil', 'LECTURE')
   getAccueilToday(@Req() req: Request) {
     return this.seminarService.getAccueilToday((req as any)?.user);

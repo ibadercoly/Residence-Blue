@@ -277,10 +277,15 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
       const room106AfterCheckIn = await prisma.room.findUnique({ where: { number: '106' } });
       expect(room106AfterCheckIn!.status).toBe('OCCUPIED');
 
-      // 5. Check-out -> passe en CHECKED_OUT et chambre CLEANING
+      // 5. Check-out : bloqué (409) pour RECEPTION si la note n'est pas soldée (BUG-006), autorisé pour DIRECTION
       await request(app.getHttpServer())
         .post(`/api/reservations/${reservationId}/check-out`)
         .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
+        .expect(409);
+
+      await request(app.getHttpServer())
+        .post(`/api/reservations/${reservationId}/check-out`)
+        .set('Authorization', `Bearer ${roleTokens['DIRECTION']}`)
         .expect(200);
 
       // Remettre la chambre 106 en FREE et nettoyer la facture auto-créée, la réservation et le client de test

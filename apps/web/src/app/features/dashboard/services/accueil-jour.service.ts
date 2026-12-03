@@ -89,6 +89,15 @@ export class AccueilJourService {
   }
 
   async loadTodayStats(): Promise<void> {
+    if (
+      this.authService &&
+      typeof this.authService.hasScreen === 'function' &&
+      !this.authService.hasScreen('accueil', 'LECTURE')
+    ) {
+      this.stats.set(null);
+      this.loading.set(false);
+      return;
+    }
     const key = this.cacheKeyForRole();
     this.loading.set(true);
 
