@@ -1248,7 +1248,7 @@ export class NoteSejourPageComponent implements OnInit {
         'Content-Type': 'application/json',
         ...(this.service.authHeaderMap ? this.service.authHeaderMap() : {}),
       };
-      const res = await fetch(
+      const res = await this.service.apiFetch(
         `/api/invoices/${encodeURIComponent(n.id)}/lines/${encodeURIComponent(lineId)}`,
         { method: 'DELETE', headers },
       );

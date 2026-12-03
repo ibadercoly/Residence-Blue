@@ -109,12 +109,19 @@ export class DailyStaffService {
           Accept: 'text/event-stream',
           ...(this.authService?.getAuthHeaders() ?? {}),
         };
-        const res = await fetch('/api/equipe-du-jour/stream', {
-          method: 'GET',
-          credentials: 'include',
-          headers,
-          signal: controller.signal,
-        });
+        const res =
+          this.authService && typeof this.authService.authenticatedFetch === 'function'
+            ? await this.authService.authenticatedFetch('/api/equipe-du-jour/stream', {
+                method: 'GET',
+                headers: { Accept: 'text/event-stream' },
+                signal: controller.signal,
+              })
+            : await fetch('/api/equipe-du-jour/stream', {
+                method: 'GET',
+                credentials: 'include',
+                headers,
+                signal: controller.signal,
+              });
         if (res.status === 401 || res.status === 403 || !res.ok || !res.body) {
           this.sseConnected.set(false);
           if (res.status !== 401 && res.status !== 403) {

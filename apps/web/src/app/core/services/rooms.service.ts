@@ -20,6 +20,7 @@ import {
 import { PlanningService } from './planning.service';
 import { AuthService } from './auth.service';
 import { DailyStaffService } from './daily-staff.service';
+import { getSharedAudioContext } from '../utils/alert-audio.util';
 
 export interface RoomUiItem extends RoomDto {
   syncPending?: boolean;
@@ -361,6 +362,17 @@ export class RoomsService {
     };
   }
 
+  /** BUG-037 : passe par authService.authenticatedFetch (rafraîchissement transparent sur 401) */
+  private async apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    if (this.authService && typeof this.authService.authenticatedFetch === 'function') {
+      return this.authService.authenticatedFetch(input, init);
+    }
+    return fetch(input, {
+      credentials: 'include',
+      ...init,
+    });
+  }
+
   private handleForbiddenOnce(): void {
     this.rooms.set([]);
     this.interventions.set([]);
@@ -383,7 +395,7 @@ export class RoomsService {
       return false;
     }
     try {
-      const response = await fetch('/api/rooms', {
+      const response = await this.apiFetch('/api/rooms', {
         credentials: 'include',
         headers: this.getAuthHeaders(),
       });
@@ -589,14 +601,14 @@ export class RoomsService {
           if (dto.description) formData.append('description', dto.description);
           if (dto.internalNote) formData.append('internalNote', dto.internalNote);
 
-          response = await fetch('/api/rooms', {
+          response = await this.apiFetch('/api/rooms', {
             method: 'POST',
             credentials: 'include',
             headers: this.getAuthHeaders(),
             body: formData,
           });
         } else {
-          response = await fetch('/api/rooms', {
+          response = await this.apiFetch('/api/rooms', {
             method: 'POST',
             credentials: 'include',
             headers: this.getAuthHeaders({
@@ -741,14 +753,14 @@ export class RoomsService {
           if (dto.description !== undefined) formData.append('description', dto.description);
           if (dto.internalNote !== undefined) formData.append('internalNote', dto.internalNote);
 
-          response = await fetch(`/api/rooms/${roomId}`, {
+          response = await this.apiFetch(`/api/rooms/${roomId}`, {
             method: 'PATCH',
             credentials: 'include',
             headers: this.getAuthHeaders(),
             body: formData,
           });
         } else {
-          response = await fetch(`/api/rooms/${roomId}`, {
+          response = await this.apiFetch(`/api/rooms/${roomId}`, {
             method: 'PATCH',
             credentials: 'include',
             headers: this.getAuthHeaders({
@@ -826,7 +838,7 @@ export class RoomsService {
 
     if (this.network.isOnline()) {
       try {
-        const response = await fetch(`/api/rooms/${roomId}`, {
+        const response = await this.apiFetch(`/api/rooms/${roomId}`, {
           method: 'DELETE',
           credentials: 'include',
           headers: this.getAuthHeaders(),
@@ -997,11 +1009,21 @@ export class RoomsService {
     const updatedRoom = this.rooms().find((r) => r.id === roomId)!;
     await this.idb.put('rooms', updatedRoom);
 
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `room-status-${Date.now()}`;
+
     if (!this.network.isOnline()) {
-      await this.outbox.enqueue('PATCH_ROOM_STATUS', `/api/rooms/${roomId}/status`, {
-        status: targetStatus,
-        reason,
-      });
+      await this.outbox.enqueue(
+        'PATCH_ROOM_STATUS',
+        `/api/rooms/${roomId}/status`,
+        {
+          status: targetStatus,
+          reason,
+        },
+        idempotencyKey,
+      );
       this.successMessage.set(
         `Statut changé vers ${targetStatus} (enregistré hors-ligne, en attente de synchronisation).`
       );
@@ -1009,11 +1031,12 @@ export class RoomsService {
     }
 
     try {
-      const response = await fetch(`/api/rooms/${roomId}/status`, {
+      const response = await this.apiFetch(`/api/rooms/${roomId}/status`, {
         method: 'PATCH',
         credentials: 'include',
         headers: this.getAuthHeaders({
           'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
         }),
         body: JSON.stringify({ status: targetStatus, reason }),
       });
@@ -1047,10 +1070,15 @@ export class RoomsService {
       this.successMessage.set(`Chambre ${room.number} : ${statusLabels[targetStatus] || targetStatus}.`);
       return true;
     } catch {
-      await this.outbox.enqueue('PATCH_ROOM_STATUS', `/api/rooms/${roomId}/status`, {
-        status: targetStatus,
-        reason,
-      });
+      await this.outbox.enqueue(
+        'PATCH_ROOM_STATUS',
+        `/api/rooms/${roomId}/status`,
+        {
+          status: targetStatus,
+          reason,
+        },
+        idempotencyKey,
+      );
       this.successMessage.set(`Connexion perturbée : action enregistrée dans la file hors-ligne.`);
       return true;
     }
@@ -1070,7 +1098,7 @@ export class RoomsService {
       return [];
     }
     try {
-      const response = await fetch('/api/rooms/interventions', {
+      const response = await this.apiFetch('/api/rooms/interventions', {
         credentials: 'include',
         headers: this.getAuthHeaders(),
       });
@@ -1159,7 +1187,7 @@ export class RoomsService {
     }
 
     try {
-      const response = await fetch(`/api/rooms/${roomId}/intervention`, {
+      const response = await this.apiFetch(`/api/rooms/${roomId}/intervention`, {
         method: 'POST',
         credentials: 'include',
         headers: this.getAuthHeaders({
@@ -1205,7 +1233,7 @@ export class RoomsService {
     try {
       const payload =
         targetUserId !== undefined ? { targetUserId: targetUserId || null } : {};
-      const response = await fetch(`/api/rooms/interventions/${interventionId}/approve`, {
+      const response = await this.apiFetch(`/api/rooms/interventions/${interventionId}/approve`, {
         method: 'POST',
         credentials: 'include',
         headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -1235,7 +1263,7 @@ export class RoomsService {
     this.successMessage.set(null);
 
     try {
-      const response = await fetch(`/api/rooms/interventions/${interventionId}/reject`, {
+      const response = await this.apiFetch(`/api/rooms/interventions/${interventionId}/reject`, {
         method: 'POST',
         credentials: 'include',
         headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -1265,7 +1293,7 @@ export class RoomsService {
     this.successMessage.set(null);
 
     try {
-      const response = await fetch(`/api/rooms/interventions/${interventionId}/complete`, {
+      const response = await this.apiFetch(`/api/rooms/interventions/${interventionId}/complete`, {
         method: 'POST',
         credentials: 'include',
         headers: this.getAuthHeaders(),
@@ -1409,7 +1437,9 @@ export class RoomsService {
       }, delayMs);
     }
     if (!this.roomPollingTimer && typeof window !== 'undefined') {
+      // BUG-046 : désactiver le polling de secours 10 s tant que le flux SSE est connecté
       this.roomPollingTimer = setInterval(() => {
+        if (this.sseConnected()) return;
         if (this.network.isOnline() && this.authService?.isAuthenticated()) {
           if (this.canAccessRooms()) {
             void this.fetchFromServer();
@@ -1450,7 +1480,7 @@ export class RoomsService {
         if (this.lastRoomEventId !== null) {
           extraHeaders['Last-Event-ID'] = String(this.lastRoomEventId);
         }
-        const res = await fetch('/api/rooms/stream', {
+        const res = await this.apiFetch('/api/rooms/stream', {
           method: 'GET',
           credentials: 'include',
           headers: this.getAuthHeaders(extraHeaders),
@@ -1614,9 +1644,8 @@ export class RoomsService {
   private playRoomAlertTone(): void {
     if (!this.soundEnabled() || typeof window === 'undefined') return;
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();

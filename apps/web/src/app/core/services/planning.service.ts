@@ -116,6 +116,7 @@ export class PlanningService implements OnDestroy {
     if (typeof window !== 'undefined') {
       window.addEventListener('online', this.handleOnline);
       window.addEventListener('outbox-conflict', this.handleOutboxConflict);
+      window.addEventListener('outbox-synced', this.handleOutboxSynced);
     }
 
     void this.fetchFromServer().catch(() => {});
@@ -144,6 +145,10 @@ export class PlanningService implements OnDestroy {
     void this.syncOutbox();
   };
 
+  private readonly handleOutboxSynced = (): void => {
+    void this.fetchFromServer();
+  };
+
   private readonly handleOutboxConflict = (event: Event): void => {
     const customEvent = event as CustomEvent<{ item: OutboxItem; message?: string }>;
     const item = customEvent?.detail?.item;
@@ -167,6 +172,7 @@ export class PlanningService implements OnDestroy {
       window.removeEventListener('focus', this.handleWindowFocus);
       window.removeEventListener('online', this.handleOnline);
       window.removeEventListener('outbox-conflict', this.handleOutboxConflict);
+      window.removeEventListener('outbox-synced', this.handleOutboxSynced);
     }
   }
 
@@ -229,10 +235,13 @@ export class PlanningService implements OnDestroy {
     }
 
     try {
-      const res = await fetch('/api/reservations', {
-        credentials: 'include',
-        headers: this.getAuthHeaders(),
-      });
+      const res =
+        this.authService && typeof this.authService.authenticatedFetch === 'function'
+          ? await this.authService.authenticatedFetch('/api/reservations', { method: 'GET' })
+          : await fetch('/api/reservations', {
+              credentials: 'include',
+              headers: this.getAuthHeaders(),
+            });
       if (res.status === 403) {
         return;
       }
@@ -617,30 +626,39 @@ export class PlanningService implements OnDestroy {
     const endpoint = `/api/reservations/${id}`;
     const isOffline = this.networkService ? !this.networkService.isOnline() : false;
 
-    if (isOffline || typeof fetch === 'undefined') {
-      if (this.outboxService) {
-        await this.outboxService
-          .enqueue('RESERVATION_UPDATE', endpoint, { id, ...patch })
-          .catch(() => undefined);
-      }
-      return true;
-    }
-
     const idempotencyKey =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : `res-patch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+    if (isOffline || typeof fetch === 'undefined') {
+      if (this.outboxService) {
+        await this.outboxService
+          .enqueue('RESERVATION_UPDATE', endpoint, patch, idempotencyKey)
+          .catch(() => undefined);
+      }
+      return true;
+    }
+
     try {
-      const resp = await fetch(endpoint, {
-        method: 'PATCH',
-        credentials: 'include',
-        headers: this.getAuthHeaders({
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKey,
-        }),
-        body: JSON.stringify(patch),
-      });
+      const resp = this.authService
+        ? await this.authService.authenticatedFetch(endpoint, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': idempotencyKey,
+            },
+            body: JSON.stringify(patch),
+          })
+        : await fetch(endpoint, {
+            method: 'PATCH',
+            credentials: 'include',
+            headers: this.getAuthHeaders({
+              'Content-Type': 'application/json',
+              'Idempotency-Key': idempotencyKey,
+            }),
+            body: JSON.stringify(patch),
+          });
 
       if (resp.ok) {
         const saved = (await resp.json().catch(() => null)) as PlanningReservation | null;
@@ -670,7 +688,7 @@ export class PlanningService implements OnDestroy {
     } catch {
       if (this.outboxService) {
         await this.outboxService
-          .enqueue('RESERVATION_UPDATE', endpoint, { id, ...patch })
+          .enqueue('RESERVATION_UPDATE', endpoint, patch, idempotencyKey)
           .catch(() => undefined);
       }
       return false;

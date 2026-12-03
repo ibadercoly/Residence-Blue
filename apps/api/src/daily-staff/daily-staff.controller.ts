@@ -14,11 +14,12 @@ import {
   Sse,
 } from '@nestjs/common';
 import { Request } from 'express';
-import { Observable, map, merge, timer } from 'rxjs';
+import { Observable, map, merge, takeUntil, timer } from 'rxjs';
 import { Role } from '@residence-blue/shared';
 import { Acces } from '../common/decorators/acces.decorator';
 import { AlwaysAvailable } from '../common/decorators/always-available.decorator';
 import { AllowDeferredRoles, Roles } from '../common/decorators/roles.decorator';
+import { SessionRevocationService } from '../auth/session-revocation.service';
 import { DailyStaffService } from './daily-staff.service';
 import { StaffEventsService } from './staff-events.service';
 import { getDakarServiceDateKey, getStaffClockNow } from './staff-day.util';
@@ -35,6 +36,7 @@ export class DailyStaffController {
   constructor(
     private readonly dailyStaffService: DailyStaffService,
     private readonly staffEvents: StaffEventsService,
+    private readonly sessionRevocation: SessionRevocationService,
   ) {}
 
   /** État de service du compte connecté (tous les métiers, calculé côté serveur). */
@@ -57,7 +59,8 @@ export class DailyStaffController {
   @Sse()
   @AlwaysAvailable()
   @Roles(Role.RECEPTION, Role.DIRECTION)
-  streamOverview(): Observable<MessageEvent> {
+  streamOverview(@Req() req: Request): Observable<MessageEvent> {
+    const user = (req as any)?.user;
     const updates$ = this.staffEvents.overviewChanged$.pipe(
       map(
         (evt) =>
@@ -74,7 +77,11 @@ export class DailyStaffController {
           }) as MessageEvent,
       ),
     );
-    return merge(updates$, heartbeat$);
+    const stream$ = merge(updates$, heartbeat$);
+    // BUG-037 : couper immédiatement le flux SSE si la Directrice désactive ou révoque le compte
+    return user?.id
+      ? stream$.pipe(takeUntil(this.sessionRevocation.onUserRevoked(user.id)))
+      : stream$;
   }
 
   /** Cuisiniers actuellement en service (pour le choix « Pour : » à la prise de commande). */

@@ -36,15 +36,30 @@ export class OutboxService {
 
   /**
    * Ajoute une opération dans la file d'attente (outbox) locale.
-   * RÈGLE AGENTS.MD : UUID généré côté client + Idempotency-Key.
+   * RÈGLE AGENTS.MD : UUID généré côté client + Idempotency-Key (conservée sur réessai, BUG-018).
    */
-  async enqueue<T>(type: string, endpoint: string, payload: T): Promise<OutboxItem<T>> {
+  async enqueue<T>(
+    type: string,
+    endpoint: string,
+    payload: T,
+    existingIdempotencyKey?: string,
+  ): Promise<OutboxItem<T>> {
+    // BUG-018 : ne jamais embarquer idempotencyKey dans le corps JSON (header HTTP uniquement)
+    const sanitizedPayload =
+      payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (Object.fromEntries(
+            Object.entries(payload as Record<string, unknown>).filter(
+              ([k]) => k !== 'idempotencyKey',
+            ),
+          ) as T)
+        : payload;
+
     const item: OutboxItem<T> = {
       id: crypto.randomUUID(),
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: existingIdempotencyKey?.trim() || crypto.randomUUID(),
       type,
       endpoint,
-      payload,
+      payload: sanitizedPayload,
       createdAt: Date.now(),
       status: SyncStatus.PENDING,
       retryCount: 0,
@@ -101,35 +116,53 @@ export class OutboxService {
 
     this.isSyncing.set(true);
     try {
+      // Si l'utilisateur revient d'une session hors ligne, rafraîchir le JWT avant de rejouer l'outbox
+      if (this.authService && !this.authService.getAccessToken()) {
+        await this.authService.refreshToken().catch(() => false);
+      }
+
       const items = await this.idbService.getAll<OutboxItem>('outbox');
-      const pendingItems = items.filter(
-        (i) => i.status === SyncStatus.PENDING || i.status === SyncStatus.FAILED,
-      );
+      // BUG-018 : trier la file d'attente par ordre chronologique (createdAt FIFO), jamais par UUID
+      const pendingItems = items
+        .filter((i) => i.status === SyncStatus.PENDING || i.status === SyncStatus.FAILED)
+        .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 
       for (const item of pendingItems) {
         try {
-          const method = item.type.startsWith('PATCH') ? 'PATCH' : 'POST';
+          const method =
+            item.type.startsWith('PATCH') || item.type.endsWith('_UPDATE') ? 'PATCH' : 'POST';
           const reqHeaders: Record<string, string> = {
             'Content-Type': 'application/json',
             'Idempotency-Key': item.idempotencyKey,
             ...(this.authService ? this.authService.getAuthHeaders() : {}),
           };
+          const cleanBody =
+            item.payload && typeof item.payload === 'object' && !Array.isArray(item.payload)
+              ? Object.fromEntries(
+                  Object.entries(item.payload as Record<string, unknown>).filter(
+                    ([k]) => k !== 'idempotencyKey',
+                  ),
+                )
+              : item.payload;
           const response = this.authService
             ? await this.authService.authenticatedFetch(item.endpoint, {
                 method,
                 headers: reqHeaders,
-                body: JSON.stringify(item.payload),
+                body: JSON.stringify(cleanBody),
               })
             : await fetch(item.endpoint, {
                 method,
                 credentials: 'include',
                 headers: reqHeaders,
-                body: JSON.stringify(item.payload),
+                body: JSON.stringify(cleanBody),
               });
 
           if (response.ok) {
             // Succès côté serveur
             await this.idbService.delete('outbox', item.id);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('outbox-synced', { detail: { item } }));
+            }
           } else if (response.status === 409) {
             // Conflit côté serveur : rejet définitif, suppression de l'outbox et notification
             await this.idbService.delete('outbox', item.id);

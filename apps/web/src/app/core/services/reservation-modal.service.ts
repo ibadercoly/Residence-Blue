@@ -128,6 +128,17 @@ export class ReservationModalService {
     }, 5000);
   }
 
+  private async apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+    if (this.authService && typeof this.authService.authenticatedFetch === 'function') {
+      return this.authService.authenticatedFetch(url, init);
+    }
+    return fetch(url, {
+      ...init,
+      credentials: 'include',
+      headers: this.buildHeaders(init.headers as Record<string, string> | undefined),
+    });
+  }
+
   async fetchAvailableRooms(
     checkIn: string,
     checkOut: string,
@@ -149,9 +160,7 @@ export class ReservationModalService {
     }
 
     try {
-      const res = await fetch(`/api/rooms/available?${params.toString()}`, {
-        credentials: 'include',
-        headers: this.buildHeaders(),
+      const res = await this.apiFetch(`/api/rooms/available?${params.toString()}`, {
         signal: controller.signal,
       });
       if (!res.ok) {
@@ -255,9 +264,7 @@ export class ReservationModalService {
     }
 
     try {
-      const res = await fetch(`/api/guests/search?${params.toString()}`, {
-        credentials: 'include',
-        headers: this.buildHeaders(),
+      const res = await this.apiFetch(`/api/guests/search?${params.toString()}`, {
         signal: controller.signal,
       });
       if (!res.ok) return [];
@@ -277,10 +284,7 @@ export class ReservationModalService {
 
   async fetchGuestById(guestId: string): Promise<GuestQuickSearchItem | null> {
     try {
-      const res = await fetch(`/api/guests/${encodeURIComponent(guestId)}`, {
-        credentials: 'include',
-        headers: this.buildHeaders(),
-      });
+      const res = await this.apiFetch(`/api/guests/${encodeURIComponent(guestId)}`);
       if (!res.ok) return null;
       const g = await res.json();
       return g?.id ? { id: g.id, fullName: g.fullName, phone: g.phone } : null;
@@ -301,15 +305,24 @@ export class ReservationModalService {
         : `res-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
     try {
-      const res = await fetch('/api/reservations', {
-        method: 'POST',
-        credentials: 'include',
-        headers: this.buildHeaders({
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKey,
-        }),
-        body: JSON.stringify(payload),
-      });
+      const res = this.authService
+        ? await this.authService.authenticatedFetch('/api/reservations', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': idempotencyKey,
+            },
+            body: JSON.stringify(payload),
+          })
+        : await fetch('/api/reservations', {
+            method: 'POST',
+            credentials: 'include',
+            headers: this.buildHeaders({
+              'Content-Type': 'application/json',
+              'Idempotency-Key': idempotencyKey,
+            }),
+            body: JSON.stringify(payload),
+          });
 
       const body = await res.json().catch(() => null);
 
@@ -338,15 +351,55 @@ export class ReservationModalService {
       this.showFeedback('Réservation enregistrée');
       return { ok: true, reservation: created };
     } catch {
-      if (typeof navigator !== 'undefined' && !navigator.onLine && this.injector) {
+      if (this.injector) {
         try {
-          const { OutboxService } = await import('../offline/outbox.service');
+          const [{ OutboxService }, { PlanningService }, { IdbService }] = await Promise.all([
+            import('../offline/outbox.service'),
+            import('./planning.service'),
+            import('../offline/idb.service'),
+          ]);
           const outboxService = this.injector.get(OutboxService, null);
           if (outboxService) {
-            await outboxService.enqueue('RESERVATION_CREATE', '/api/reservations', {
-              ...payload,
+            // BUG-018 : transmettre idempotencyKey uniquement en header HTTP (jamais dans le JSON)
+            await outboxService.enqueue(
+              'RESERVATION_CREATE',
+              '/api/reservations',
+              payload,
               idempotencyKey,
-            });
+            );
+
+            // Afficher immédiatement la réservation en attente de synchronisation et la conserver dans IndexedDB
+            const planningService = this.injector.get(PlanningService, null);
+            const idbService = this.injector.get(IdbService, null);
+            const startMs = Date.parse(`${payload.checkInDate}T00:00:00Z`);
+            const endMs = Date.parse(`${payload.checkOutDate}T00:00:00Z`);
+            const nights = Math.max(1, Math.round((endMs - startMs) / 86400000) || 1);
+            const optimisticRes = {
+              id: `offline-${idempotencyKey}`,
+              guestId: payload.guestId,
+              guestName: payload.newGuest?.fullName?.trim() || 'Client (hors ligne)',
+              roomNumber: payload.roomNumber || '',
+              startDayIndex: 0,
+              durationDays: nights,
+              status: 'CONFIRME' as const,
+              statusLabel: 'En attente de synchronisation',
+              nights,
+              checkInDate: payload.checkInDate,
+              checkOutDate: payload.checkOutDate,
+              totalFcfa: 0,
+              remainingFcfa: 0,
+              adultsCount: payload.adultsCount,
+              childrenCount: payload.childrenCount,
+              depositFcfa: payload.depositFcfa,
+              contactPhone: payload.newGuest?.phone || '',
+              notes: payload.notes || '',
+              syncPending: true,
+            };
+            planningService?.upsertReservationFromApi(optimisticRes);
+            if (idbService) {
+              await idbService.put('reservations', optimisticRes).catch(() => undefined);
+            }
+
             this.close();
             this.showFeedback('Réservation mise en attente de synchronisation');
             return { ok: true, offlineQueued: true };
@@ -376,13 +429,12 @@ export class ReservationModalService {
         : `res-upd-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
     try {
-      const res = await fetch(`/api/reservations/${encodeURIComponent(reservationId)}`, {
+      const res = await this.apiFetch(`/api/reservations/${encodeURIComponent(reservationId)}`, {
         method: 'PATCH',
-        credentials: 'include',
-        headers: this.buildHeaders({
+        headers: {
           'Content-Type': 'application/json',
           'Idempotency-Key': idempotencyKey,
-        }),
+        },
         body: JSON.stringify(payload),
       });
 

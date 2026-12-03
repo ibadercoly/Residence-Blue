@@ -13,6 +13,7 @@ import { DailyStaffService } from './daily-staff.service';
 import { RoomsService } from './rooms.service';
 import { NetworkService } from '../offline/network.service';
 import { OutboxService } from '../offline/outbox.service';
+import { getSharedAudioContext } from '../utils/alert-audio.util';
 
 const SOUND_PREF_KEY = 'rb_room_alert_sound_enabled';
 const NOTIFICATIONS_CACHE_DB = 'residence_blue_notifications_cache';
@@ -502,9 +503,8 @@ export class NotificationsService {
 
     if (typeof window === 'undefined') return;
     try {
-      const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();

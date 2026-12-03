@@ -13,6 +13,7 @@ import {
   isKitchenOnlyRole,
 } from '@residence-blue/shared';
 import { AuthService } from '../../core/services/auth.service';
+import { getSharedAudioContext } from '../../core/utils/alert-audio.util';
 import { DailyStaffService, StaffPersonOption } from '../../core/services/daily-staff.service';
 import { IdbService } from '../../core/offline/idb.service';
 import { NetworkService } from '../../core/offline/network.service';
@@ -188,9 +189,8 @@ export class RestaurantV3Service {
   playNotificationTone(kind: 'NEW_ORDER' | 'ORDER_READY' = 'NEW_ORDER'): void {
     if (!this.soundEnabled() || !this.userInteracted || typeof window === 'undefined') return;
     try {
-      const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';

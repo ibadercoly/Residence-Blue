@@ -106,6 +106,17 @@ export class ClientsService {
     };
   }
 
+  /** BUG-037 : passe par authService.authenticatedFetch (credentials: include + refresh sur 401) */
+  private async apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    if (this.authService && typeof this.authService.authenticatedFetch === 'function') {
+      return this.authService.authenticatedFetch(input, init);
+    }
+    return fetch(input, {
+      credentials: 'include',
+      ...init,
+    });
+  }
+
   private flashSaved(msg = 'Enregistré'): void {
     this.saveFeedback.set(msg);
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
@@ -182,7 +193,7 @@ export class ClientsService {
         qs.set('cursor', this.nextCursor()!);
       }
 
-      const res = await fetch(`/api/guests?${qs.toString()}`, {
+      const res = await this.apiFetch(`/api/guests?${qs.toString()}`, {
         headers: this.headers(),
         signal,
       });
@@ -235,7 +246,7 @@ export class ClientsService {
     if (cached && Date.now() - cached.ts < 15000) return;
 
     try {
-      const res = await fetch(`/api/guests/${id}`, { headers: this.headers() });
+      const res = await this.apiFetch(`/api/guests/${id}`, { headers: this.headers() });
       if (res.ok) {
         const detail: GuestDetail = await res.json();
         this.prefetchCache.set(id, { data: detail, ts: Date.now() });
@@ -278,7 +289,7 @@ export class ClientsService {
     this.isLoadingDetail.set(true);
 
     try {
-      const res = await fetch(`/api/guests/${id}`, {
+      const res = await this.apiFetch(`/api/guests/${id}`, {
         headers: this.headers(),
         signal: this.detailAbort.signal,
       });
@@ -303,7 +314,7 @@ export class ClientsService {
     this.isLoadingMoreStays.set(true);
     try {
       const qs = new URLSearchParams({ cursor: current.staysNextCursor, limit: '10' });
-      const res = await fetch(`/api/guests/${id}/stays?${qs.toString()}`, {
+      const res = await this.apiFetch(`/api/guests/${id}/stays?${qs.toString()}`, {
         headers: this.headers(),
       });
       if (!res.ok) return;
@@ -368,7 +379,7 @@ export class ClientsService {
     this.conflictError.set(null);
 
     try {
-      const res = await fetch(`/api/guests/${id}`, {
+      const res = await this.apiFetch(`/api/guests/${id}`, {
         method: 'PATCH',
         headers: this.headers(),
         body: JSON.stringify({
@@ -420,7 +431,7 @@ export class ClientsService {
     this.isSaving.set(true);
     this.errorMessage.set(null);
     try {
-      const res = await fetch('/api/guests', {
+      const res = await this.apiFetch('/api/guests', {
         method: 'POST',
         headers: this.headers(),
         body: JSON.stringify(payload),
@@ -456,7 +467,7 @@ export class ClientsService {
     if (!qs.toString()) return null;
 
     try {
-      const res = await fetch(`/api/guests/check-duplicate?${qs.toString()}`, {
+      const res = await this.apiFetch(`/api/guests/check-duplicate?${qs.toString()}`, {
         headers: this.headers(),
       });
       if (!res.ok) return null;
@@ -469,7 +480,7 @@ export class ClientsService {
 
   async revealDocument(id: string): Promise<string | null> {
     try {
-      const res = await fetch(`/api/guests/${id}/reveal-document`, {
+      const res = await this.apiFetch(`/api/guests/${id}/reveal-document`, {
         method: 'POST',
         headers: this.headers(),
       });
@@ -488,7 +499,7 @@ export class ClientsService {
   async deleteGuest(id: string): Promise<{ ok: boolean; error?: string }> {
     this.isSaving.set(true);
     try {
-      const res = await fetch(`/api/guests/${id}`, {
+      const res = await this.apiFetch(`/api/guests/${id}`, {
         method: 'DELETE',
         headers: this.headers(),
       });
