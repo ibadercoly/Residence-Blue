@@ -1580,6 +1580,27 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
     const isKitchen = Boolean(actor?.kitchenOnly) || this.isKitchenRole(actor?.actorRole);
     const requestedPrepMin = dto.prepTimeMinutes ?? dto.tempsPreparationMinutes;
     const requestedAddMin = dto.addMinutes;
+
+    // Empêcher un second cuisinier de reprendre une commande déjà prise en charge
+    if (
+      isKitchen &&
+      existing.priseEnChargeById &&
+      actor?.userId &&
+      existing.priseEnChargeById !== actor.userId
+    ) {
+      if (
+        (requestedStatus === 'CONFIRMED' || requestedStatus === 'IN_PREPARATION') &&
+        requestedAddMin === undefined &&
+        !(Array.isArray(dto.unavailableLineIds) && dto.unavailableLineIds.length > 0)
+      ) {
+        throw new ConflictException(
+          'Cette commande a déjà été prise en charge par un autre cuisinier.',
+        );
+      }
+      throw new ForbiddenException(
+        'Cette commande est déjà prise en charge par un autre cuisinier.',
+      );
+    }
     const hasUnavailableUpdate =
       Array.isArray(dto.unavailableLineIds) && dto.unavailableLineIds.length > 0;
 

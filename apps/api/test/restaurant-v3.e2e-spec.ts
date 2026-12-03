@@ -563,11 +563,13 @@ describe('Restaurant V3 — Règles métier, Atomicité, RBAC, Photos & Historiq
     ]);
     const statuses = [claim1.status, claim2.status].sort();
     expect(statuses).toEqual([200, 409]);
+    const winnerCookToken =
+      claim1.status === 200 ? roleTokens['CUISINIER'] : roleTokens['CUISINE'];
 
     // 6. Ajustement +5 min en cours de préparation
     const adjusted = await request(app.getHttpServer())
       .patch(`/api/restaurant/orders/${orderId}/status`)
-      .set('Authorization', `Bearer ${roleTokens['CUISINIER']}`)
+      .set('Authorization', `Bearer ${winnerCookToken}`)
       .send({ status: 'IN_PREPARATION', addMinutes: 5 })
       .expect(200);
     expect([20, 25]).toContain(adjusted.body.tempsPreparationMinutes);
@@ -576,7 +578,7 @@ describe('Restaurant V3 — Règles métier, Atomicité, RBAC, Photos & Historiq
     // 7. CUISINIER marque Prête (200), mais ne peut pas autoriser (403), marquer Servie (403) ni Annuler (403)
     const readyRes = await request(app.getHttpServer())
       .patch(`/api/restaurant/orders/${orderId}/status`)
-      .set('Authorization', `Bearer ${roleTokens['CUISINIER']}`)
+      .set('Authorization', `Bearer ${winnerCookToken}`)
       .send({ status: 'READY' })
       .expect(200);
     expect(readyRes.body.statut).toBe('PRETE');
