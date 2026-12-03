@@ -489,6 +489,29 @@ export class AuthService {
     return body as AuthUser;
   }
 
+  /** BUG-004 : changement volontaire exigeant l'ancien mot de passe (+2FA si active). */
+  async changePassword(
+    currentPassword: string,
+    newPassword: string,
+    totpCode?: string,
+  ): Promise<AuthUser> {
+    const res = await this.authenticatedFetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        currentPassword,
+        newPassword,
+        ...(totpCode ? { totpCode } : {}),
+      }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(body?.message || 'Impossible de modifier le mot de passe.');
+    }
+    this._user.set(body as AuthUser);
+    return body as AuthUser;
+  }
+
   async listConnectedSessions(): Promise<ConnectedSessionItem[]> {
     const endpoint =
       this.currentRole() === Role.DIRECTION ? '/api/auth/sessions' : '/api/auth/my-sessions';

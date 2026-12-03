@@ -17,6 +17,7 @@ import { recalculateInvoiceTotalsInTx } from '../billing/billing-totals.helper';
 import { NotificationOrderContext, NotificationsService } from '../notifications/notifications.service';
 import { DailyStaffService } from '../daily-staff/daily-staff.service';
 import { StaffEventsService } from '../daily-staff/staff-events.service';
+import { hasSpecialPermission, isDirectorAccount, SpecialPermissionsMap } from '@residence-blue/shared';
 import {
   getStaffClockNow,
   loadStaffDayState,
@@ -41,6 +42,9 @@ export interface RestaurantActorContext {
   userId?: string;
   actorName?: string;
   actorRole?: string;
+  /** BUG-012 : contexte d'habilitation pour contrôler les droits spéciaux côté service. */
+  isPrimaryAdmin?: boolean;
+  specialPermissions?: SpecialPermissionsMap | null;
   hideAmounts?: boolean;
   kitchenOnly?: boolean;
   ip?: string;
@@ -106,6 +110,31 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
 
   private isKitchenRole(role?: string | null): boolean {
     return role === 'CUISINIER' || role === 'CUISINE';
+  }
+
+  /** BUG-012 : contexte utilisateur pour les contrôles de droits partagés. */
+  private actorUser(actor?: RestaurantActorContext): {
+    role?: string;
+    isPrimaryAdmin?: boolean;
+    specialPermissions?: SpecialPermissionsMap | null;
+  } {
+    return {
+      role: actor?.actorRole,
+      isPrimaryAdmin: actor?.isPrimaryAdmin,
+      specialPermissions: actor?.specialPermissions ?? null,
+    };
+  }
+
+  private isDirectorActor(actor?: RestaurantActorContext): boolean {
+    return isDirectorAccount(this.actorUser(actor));
+  }
+
+  private canCollectPayment(actor?: RestaurantActorContext): boolean {
+    return hasSpecialPermission(this.actorUser(actor), 'encaisser_paiement');
+  }
+
+  private canCancelOrder(actor?: RestaurantActorContext): boolean {
+    return hasSpecialPermission(this.actorUser(actor), 'annuler_commande_ou_reservation');
   }
 
   getOrderEventStream(): Observable<RestaurantOrderStreamEvent> {
@@ -1110,11 +1139,17 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
           prepStation: dbProd.prepStation || 'CUISINE',
         };
       }
+      // BUG-012 : tout article doit provenir de la carte (productId enregistré) hors Direction.
+      if (!this.isDirectorActor(ctx)) {
+        throw new BadRequestException(
+          'Chaque article doit correspondre à un plat enregistré dans la carte (productId obligatoire).',
+        );
+      }
       const cleanName = it.name?.trim();
+      const unit = Math.max(0, Math.round(it.unitPriceFcfa ?? 0));
       if (!cleanName) {
         throw new BadRequestException('Chaque ligne doit préciser un produit ou un libellé.');
       }
-      const unit = Math.max(0, Math.round(it.unitPriceFcfa ?? 0));
       return {
         productId: null,
         name: cleanName,
@@ -1209,6 +1244,12 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
         !['CASH', 'ORANGE_MONEY', 'WAVE', 'CARD', 'BANK_TRANSFER'].includes(dto.paymentMethod))
     ) {
       throw new BadRequestException('Mode de paiement invalide ou manquant pour l’encaissement.');
+    }
+    // BUG-012 : encaissement à la création réservé aux comptes avec droit d'encaissement.
+    if (action === 'PAY' && !this.canCollectPayment(ctx)) {
+      throw new ForbiddenException(
+        'Droit d’encaissement requis (encaisser_paiement).',
+      );
     }
 
     // Ciblage par personne : seul un cuisinier réellement en service aujourd'hui
@@ -1582,6 +1623,28 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
     const rawRequested = dto.status || dto.statut;
     const requestedStatus = rawRequested ? this.normalizeOrderStatus(rawRequested) : undefined;
     const isKitchen = Boolean(actor?.kitchenOnly) || this.isKitchenRole(actor?.actorRole);
+
+    // Contrôle de propriété cuisine : une commande déjà prise en charge ne peut être modifiée
+    // que par le cuisinier qui l'a prise en charge (évite tout IDOR inter-cuisiniers).
+    if (
+      isKitchen &&
+      existing.priseEnChargeById &&
+      actor?.userId &&
+      existing.priseEnChargeById !== actor.userId
+    ) {
+      if (
+        (requestedStatus === 'CONFIRMED' || requestedStatus === 'IN_PREPARATION') &&
+        dto.addMinutes === undefined &&
+        dto.unavailableLineIds === undefined
+      ) {
+        throw new ConflictException(
+          'Cette commande a déjà été prise en charge par un autre cuisinier.',
+        );
+      }
+      throw new ForbiddenException(
+        'Cette commande est déjà prise en charge par un autre cuisinier.',
+      );
+    }
     const requestedPrepMin = dto.prepTimeMinutes ?? dto.tempsPreparationMinutes;
     const requestedAddMin = dto.addMinutes;
     const hasUnavailableUpdate =
@@ -1603,6 +1666,12 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       if (isKitchen) {
         throw new ForbiddenException(
           "Le rôle cuisinier n'est pas autorisé à annuler une commande.",
+        );
+      }
+      // BUG-012 : annulation réservée aux comptes avec droit d'annulation.
+      if (!this.canCancelOrder(actor)) {
+        throw new ForbiddenException(
+          'Droit d’annulation requis (annuler_commande_ou_reservation).',
         );
       }
       return this.cancelOrder(
@@ -1961,7 +2030,7 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       return saved;
     });
 
-    const formatted = this.formatOrder(updated, isKitchen);
+    const formatted = this.formatOrder(updated, Boolean(actor?.hideAmounts) || isKitchen);
     this.emitOrderEvent('ORDER_UPDATED', id, updated);
     const notifCtx = this.toNotificationOrderContext(updated);
     if (notifState.unavailable) {
@@ -2049,6 +2118,12 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
           isUnavailable: false,
           unavailableReason: null,
         };
+      }
+      // BUG-012 : empêcher l'injection de plats libres hors Direction lors de la modification d'une commande.
+      if (!this.isDirectorActor(actor)) {
+        throw new BadRequestException(
+          'Chaque article doit correspondre à un plat enregistré dans la carte (productId obligatoire).',
+        );
       }
       const cleanName = it.name?.trim() || 'Article';
       const unit = Math.max(0, Math.round(it.unitPriceFcfa ?? 0));
@@ -2142,7 +2217,7 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
     });
 
     this.emitOrderEvent('ORDER_UPDATED', id, updated);
-    return this.formatOrder(updated, false);
+    return this.formatOrder(updated, Boolean(actor?.hideAmounts));
   }
 
   async cancelOrder(
@@ -2155,12 +2230,31 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
         "L'annulation d'une commande n'est pas autorisée pour ce rôle.",
       );
     }
+    // BUG-012 : annulation réservée aux comptes avec droit d'annulation.
+    if (!this.canCancelOrder(actor)) {
+      throw new ForbiddenException(
+        'Droit d’annulation requis (annuler_commande_ou_reservation).',
+      );
+    }
 
     const existing = await this.prisma.restaurantOrder.findUnique({
       where: { id },
       include: { lines: true },
     });
     if (!existing) throw new NotFoundException(`Commande "${id}" introuvable.`);
+
+    // Décision 7 de la Direction : seule la Direction peut annuler une commande déjà payée.
+    if (!this.isDirectorActor(actor) && existing.invoiceId) {
+      const linkedInvCheck = await this.prisma.invoice.findUnique({
+        where: { id: existing.invoiceId },
+        select: { paidAmountFcfa: true },
+      });
+      if (linkedInvCheck && (linkedInvCheck.paidAmountFcfa || 0) > 0) {
+        throw new ForbiddenException(
+          'Seule la direction peut annuler une commande déjà payée.',
+        );
+      }
+    }
 
     const currentStatus = this.normalizeOrderStatus(existing.status);
     if (currentStatus === 'CANCELLED') {
@@ -2260,6 +2354,6 @@ export class RestaurantService implements OnModuleInit, OnModuleDestroy {
       this.toNotificationOrderContext(cancelled),
       reason,
     );
-    return this.formatOrder(cancelled);
+    return this.formatOrder(cancelled, Boolean(actor?.hideAmounts));
   }
 }

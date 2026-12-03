@@ -12,7 +12,9 @@ import {
   Req,
 } from '@nestjs/common';
 import { Request } from 'express';
+import { hasSpecialPermission } from '@residence-blue/shared';
 import { Acces } from '../common/decorators/acces.decorator';
+import { maskAmountsInPayload } from '../common/utils/mask-amounts.util';
 import { SeminarService } from './seminar.service';
 import {
   CancelSeminarBookingDto,
@@ -97,7 +99,11 @@ export class SeminarController {
   }
 
   @Post(':id/cancel')
-  @Acces('planning', 'ECRITURE')
+  @Acces({
+    screen: 'planning',
+    level: 'ECRITURE',
+    specialPermission: 'annuler_commande_ou_reservation',
+  })
   @HttpCode(HttpStatus.OK)
   cancel(
     @Param('id', ParseUUIDPipe) id: string,
@@ -108,9 +114,16 @@ export class SeminarController {
   }
 
   @Post(':id/invoice')
-  @Acces('planning', 'ECRITURE')
+  @Acces({
+    allScreens: [
+      { screen: 'planning', level: 'ECRITURE' },
+      { screen: 'facturation', level: 'ECRITURE' },
+    ],
+  })
   @HttpCode(HttpStatus.CREATED)
-  createInvoice(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
-    return this.seminarService.invoiceBooking(id, this.extractActor(req));
+  async createInvoice(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
+    const user = (req as any)?.user;
+    const res = await this.seminarService.invoiceBooking(id, this.extractActor(req));
+    return hasSpecialPermission(user, 'voir_montants') ? res : maskAmountsInPayload(res);
   }
 }

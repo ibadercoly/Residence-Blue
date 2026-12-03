@@ -31,10 +31,8 @@ export class TariffsController {
     const user = (req as any)?.user as
       | { id?: string; fullName?: string; role?: string }
       | undefined;
-    const ip =
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      req.ip ||
-      undefined;
+    // BUG-039 : ignorer X-Forwarded-For falsifiable, utiliser req.ip uniquement.
+    const ip = req.ip || undefined;
     return {
       userId: user?.id ?? null,
       actorName: user?.fullName ?? null,
@@ -72,6 +70,8 @@ export class TariffsController {
       { screen: 'planning', level: 'LECTURE' },
       { screen: 'chambres', level: 'LECTURE' },
     ],
+    // BUG-011 : simulateur de devis réservé aux comptes avec droit voir_montants.
+    specialPermission: 'voir_montants',
   })
   async quote(@Query() query: TariffQuoteQueryDto, @Req() req: Request) {
     const quote = await this.tariffsService.quoteStay(query);

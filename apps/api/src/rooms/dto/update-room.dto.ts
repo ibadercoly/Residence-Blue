@@ -1,14 +1,12 @@
 import {
   IsArray,
   IsBoolean,
-  IsEnum,
   IsInt,
   IsOptional,
   IsString,
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { RoomStatus } from '@residence-blue/shared';
 
 export class UpdateRoomDto {
   @IsOptional()
@@ -27,10 +25,6 @@ export class UpdateRoomDto {
   @IsOptional()
   @IsString()
   tariffCategoryId?: string | null;
-
-  @IsOptional()
-  @IsEnum(RoomStatus, { message: 'Le statut doit être valide (FREE, OCCUPIED, CLEANING, MAINTENANCE).' })
-  status?: RoomStatus;
 
   @IsOptional()
   @Transform(({ value }) => (value !== undefined && value !== null && value !== '' ? Number(value) : undefined))

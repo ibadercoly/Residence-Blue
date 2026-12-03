@@ -76,3 +76,21 @@ export class ChangeInitialPasswordDto {
   @MaxLength(200)
   newPassword!: string;
 }
+
+/** BUG-004 : changement de mot de passe volontaire exigeant le mot de passe actuel. */
+export class ChangePasswordDto {
+  @IsString({ message: 'Le mot de passe actuel est requis.' })
+  @IsNotEmpty({ message: 'Le mot de passe actuel est requis.' })
+  @MaxLength(200)
+  currentPassword!: string;
+
+  @IsString()
+  @MinLength(10, { message: 'Le nouveau mot de passe doit contenir au moins 10 caractères.' })
+  @MaxLength(200)
+  newPassword!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  totpCode?: string;
+}

@@ -29,7 +29,7 @@ import {
 } from './dto/billing.dto';
 import { ForbiddenException } from '@nestjs/common';
 import { Acces } from '../common/decorators/acces.decorator';
-import { Role, hasSpecialPermission, isDirectorAccount } from '@residence-blue/shared';
+import { hasSpecialPermission, isDirectorAccount } from '@residence-blue/shared';
 import { maskAmountsInPayload } from '../common/utils/mask-amounts.util';
 
 @Controller('invoices')
@@ -48,13 +48,13 @@ export class BillingController {
           ? 'RECEPTION'
           : rawRole === 'RESTAURANT_STAFF'
             ? 'RESTAURANT'
-            : rawRole;
+            : rawRole === 'SERVEUR'
+              ? 'RESTAURANT'
+              : rawRole;
     const actorName = user?.fullName || `Opérateur (${actorRole || 'Inconnu'})`;
     const actorId = user?.id || undefined;
-    const ip =
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      req.ip ||
-      undefined;
+    // BUG-039 : ignorer l'en-tête X-Forwarded-For falsifiable, utiliser req.ip uniquement.
+    const ip = req.ip || undefined;
 
     return {
       actorRole,
@@ -65,12 +65,18 @@ export class BillingController {
     };
   }
 
+  private maybeMask<T>(req: Request, payload: T): T {
+    const user = (req as any)?.user;
+    return hasSpecialPermission(user, 'voir_montants')
+      ? payload
+      : maskAmountsInPayload(payload);
+  }
+
   @Get('counter')
   @Acces('facturation', 'LECTURE')
   async getCounter(@Query() query: CounterQueryDto, @Req() req: Request) {
     const res = await this.billingService.getCounterSummary(query);
-    const user = (req as any)?.user;
-    return hasSpecialPermission(user, 'voir_montants') ? res : maskAmountsInPayload(res);
+    return this.maybeMask(req, res);
   }
 
   @Get('archives/export')
@@ -147,7 +153,8 @@ export class BillingController {
   @Acces('facturation', 'ECRITURE')
   async create(@Body() dto: CreateInvoiceDto, @Req() req: Request) {
     const actor = this.extractActor(req);
-    return this.billingService.create(dto, actor);
+    const res = await this.billingService.create(dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Post('room/:roomNumber/restaurant-charge')
@@ -158,7 +165,8 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req);
-    return this.billingService.addRoomRestaurantCharge(roomNumber, dto, actor);
+    const res = await this.billingService.addRoomRestaurantCharge(roomNumber, dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Post(':id/lines')
@@ -169,7 +177,8 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req);
-    return this.billingService.addLine(id, dto, actor);
+    const res = await this.billingService.addLine(id, dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Patch(':id/discount')
@@ -180,7 +189,8 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req);
-    return this.billingService.updateDiscount(id, dto, actor);
+    const res = await this.billingService.updateDiscount(id, dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Post(':id/payments')
@@ -192,7 +202,8 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req, idempotencyKey || dto.idempotencyKey);
-    return this.billingService.addPayment(id, dto, actor);
+    const res = await this.billingService.addPayment(id, dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Post(':id/payments/:paymentId/reverse')
@@ -205,7 +216,8 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req);
-    return this.billingService.reversePayment(id, paymentId, dto, actor);
+    const res = await this.billingService.reversePayment(id, paymentId, dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Post(':id/checkout')
@@ -217,7 +229,8 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req);
-    return this.billingService.checkoutAndIssue(id, dto, actor);
+    const res = await this.billingService.checkoutAndIssue(id, dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Post(':id/issue')
@@ -229,22 +242,25 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req);
-    return this.billingService.checkoutAndIssue(id, dto, actor);
+    const res = await this.billingService.checkoutAndIssue(id, dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Post(':id/credit-notes')
-  @Acces('facturation', 'LECTURE')
+  @Acces({ directorOnly: true })
   async createCreditNote(
     @Param('id') id: string,
     @Body() dto: CreateCreditNoteDto,
     @Req() req: Request,
   ) {
     const user = (req as any)?.user;
-    if (!isDirectorAccount(user) && !(user?.role === Role.COMPTABLE && !user?.hasExplicitAccess)) {
+    // BUG-033 : la création d'un avoir est réservée à la Direction (exception COMPTABLE retirée).
+    if (!isDirectorAccount(user)) {
       throw new ForbiddenException('La création d’un avoir est réservée au directeur.');
     }
     const actor = this.extractActor(req);
-    return this.billingService.createCreditNote(id, dto, actor);
+    const res = await this.billingService.createCreditNote(id, dto, actor);
+    return this.maybeMask(req, res);
   }
 
   @Delete(':id/lines/:lineId')
@@ -256,7 +272,8 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req);
-    return this.billingService.removeLine(id, lineId, actor);
+    const res = await this.billingService.removeLine(id, lineId, actor);
+    return this.maybeMask(req, res);
   }
 
   @Delete(':id')

@@ -28,11 +28,8 @@ export class AdministrationController {
   constructor(private readonly administrationService: AdministrationService) {}
 
   private extractIp(req: Request): string | undefined {
-    return (
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      req.ip ||
-      req.socket?.remoteAddress
-    );
+    // BUG-039 : ignorer l'en-tête X-Forwarded-For falsifiable, s'appuyer sur req.ip (trust proxy sûr).
+    return req.ip || req.socket?.remoteAddress || undefined;
   }
 
   @Get('modele')

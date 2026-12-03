@@ -179,26 +179,16 @@ export class GuestsService {
       };
     }
 
-    // Recherche texte + support du numéro de pièce chiffré
-    let matchedDocIds: string[] = [];
+    // BUG-030 : recherche texte sur les noms + téléphone + correspondance EXACTE par empreinte HMAC.
+    // JAMAIS de déchiffrement des pièces d'identité ni de recherche par sous-chaîne sur le numéro.
     if (search.length > 0) {
-      if (search.length >= 2) {
-        const candidates = await this.prisma.guest.findMany({
-          where: { isActive: true, idDocumentEncrypted: { not: null } },
-          select: { id: true, idDocumentEncrypted: true },
-        });
-        const qLower = search.toLowerCase();
-        matchedDocIds = candidates
-          .filter((c) => this.decryptDocument(c.idDocumentEncrypted).toLowerCase().includes(qLower))
-          .map((c) => c.id);
-      }
-
+      const docHash = this.cryptoService.hashDocumentNumber(search);
       where.OR = [
         { fullName: { contains: search, mode: 'insensitive' } },
         { firstName: { contains: search, mode: 'insensitive' } },
         { lastName: { contains: search, mode: 'insensitive' } },
         { phone: { contains: search, mode: 'insensitive' } },
-        ...(matchedDocIds.length > 0 ? [{ id: { in: matchedDocIds } }] : []),
+        { idDocumentHash: docHash },
       ];
     }
 
@@ -252,9 +242,9 @@ export class GuestsService {
     };
   }
 
-  async checkDuplicate(query: CheckDuplicateQueryDto) {
+  async checkDuplicate(query: CheckDuplicateQueryDto, actor?: { role?: string; userId?: string; ip?: string }) {
     const phoneDigits = this.normalizePhoneDigits(query.phone);
-    const docNum = (query.idDocumentNumber || '').trim().toLowerCase();
+    const docNum = (query.idDocumentNumber || '').trim();
 
     if (!phoneDigits && !docNum) {
       return { duplicate: null };
@@ -269,19 +259,28 @@ export class GuestsService {
         id: true,
         fullName: true,
         phone: true,
-        idDocumentEncrypted: true,
+        idDocumentHash: true,
       },
     });
+
+    // BUG-030 : correspondance EXACTE par empreinte HMAC, JAMAIS par sous-chaîne ni déchiffrement.
+    const docHash = docNum && docNum.length >= 3 ? this.cryptoService.hashDocumentNumber(docNum) : null;
 
     for (const c of candidates) {
       if (phoneDigits && phoneDigits.length >= 6 && this.normalizePhoneDigits(c.phone) === phoneDigits) {
         return { duplicate: { id: c.id, fullName: c.fullName, phone: c.phone } };
       }
-      if (docNum && docNum.length >= 3) {
-        const plain = this.decryptDocument(c.idDocumentEncrypted).trim().toLowerCase();
-        if (plain && plain === docNum) {
-          return { duplicate: { id: c.id, fullName: c.fullName, phone: c.phone } };
-        }
+      if (docHash && c.idDocumentHash && c.idDocumentHash === docHash) {
+        // BUG-030 : tracer dans l'audit toute correspondance sur pièce d'identité.
+        await this.logAudit(
+          actor?.role || 'RECEPTION',
+          'GUEST_DUPLICATE_DOCUMENT_MATCH',
+          c.id,
+          undefined,
+          actor?.userId,
+          actor?.ip,
+        );
+        return { duplicate: { id: c.id, fullName: c.fullName, phone: c.phone } };
       }
     }
 
@@ -377,6 +376,8 @@ export class GuestsService {
 
     const rawDoc = (dto.idDocumentNumber ?? dto.passportNumber ?? '').trim();
     const idDocumentEncrypted = rawDoc ? this.cryptoService.encrypt(rawDoc) : null;
+    // BUG-030 : empreinte HMAC pour détection de doublon sans déchiffrement.
+    const idDocumentHash = rawDoc ? this.cryptoService.hashDocumentNumber(rawDoc) : null;
 
     const created = await this.prisma.guest.create({
       data: {
@@ -392,6 +393,7 @@ export class GuestsService {
         residenceCity: dto.address?.trim() || null,
         idDocumentType: dto.idDocumentType || 'CNI',
         idDocumentEncrypted,
+        idDocumentHash,
         internalNote: dto.internalNote?.trim() || null,
         version: 1,
       },
@@ -483,6 +485,8 @@ export class GuestsService {
     if (dto.idDocumentNumber !== undefined) {
       const raw = dto.idDocumentNumber.trim();
       data.idDocumentEncrypted = raw ? this.cryptoService.encrypt(raw) : null;
+      // BUG-030 : maintenir l'empreinte HMAC pour la détection de doublon.
+      data.idDocumentHash = raw ? this.cryptoService.hashDocumentNumber(raw) : null;
       changedFields.push('idDocumentNumber');
     }
     if (dto.internalNote !== undefined) {

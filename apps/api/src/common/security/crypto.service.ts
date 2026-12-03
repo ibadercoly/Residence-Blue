@@ -127,8 +127,20 @@ export class CryptoService {
 
   /**
    * Déchiffre une chaîne chiffrée en AES-256-GCM en validant l'intégrité du tag GCM et du keyId.
+   *
+   * BUG-030 : voir hashDocumentNumber() pour la détection de doublon sans déchiffrement.
    * Lève une exception si une quelconque partie de la valeur a été modifiée.
    */
+  /** BUG-030 : empreinte HMAC-SHA256 d'un numéro de pièce d'identité (doublon sans déchiffrement). */
+  hashDocumentNumber(plaintext: string): string {
+    const normalized = (plaintext || '').trim().toUpperCase().replace(/\s+/g, '');
+    const key = this.keyRing.get(this.activeKeyId);
+    if (!key) {
+      throw new Error(`Clé de chiffrement active introuvable : ${this.activeKeyId}`);
+    }
+    return crypto.createHmac('sha256', key).update(normalized, 'utf8').digest('hex');
+  }
+
   decrypt(cipherPayload: string): string {
     if (!cipherPayload) {
       return '';

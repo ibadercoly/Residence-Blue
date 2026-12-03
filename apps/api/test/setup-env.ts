@@ -49,3 +49,6 @@ if (rawDbUrl) {
 
 process.env.ENCRYPTION_MASTER_KEY ??=
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+// En test, toujours exercer la protection anti-force-brute (ne pas hériter d'un .env permissif).
+process.env.AUTH_DISABLE_LOGIN_LOCKOUT = 'false';

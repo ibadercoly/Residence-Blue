@@ -67,7 +67,10 @@ export class RestaurantController {
       idempotencyKey: idempotencyKey?.trim() || undefined,
       userId: user?.id,
       actorName: user?.fullName,
-      actorRole: user?.role,
+      // BUG-033 : normaliser l'ancien rôle SERVEUR vers RESTAURANT.
+      actorRole: user?.role === 'SERVEUR' ? 'RESTAURANT' : user?.role,
+      isPrimaryAdmin: Boolean(user?.isPrimaryAdmin),
+      specialPermissions: user?.specialPermissions ?? null,
       hideAmounts,
       kitchenOnly: isKitchenOnly,
       ip: req?.ip || req?.socket?.remoteAddress || undefined,

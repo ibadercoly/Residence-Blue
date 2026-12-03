@@ -373,24 +373,30 @@ describe('Restaurant V3 — Règles métier, Atomicité, RBAC, Photos & Historiq
       .send({ status: 'IN_PREPARATION' })
       .expect(200);
 
-    // Après acceptation cuisine, RESTAURANT reçoit 403 avec un message clair (sans plat indisponible)
-    const cancelDeniedAfterPrep = await request(app.getHttpServer())
+    // Décision 7 : une commande déjà payée ne peut être annulée que par la DIRECTION (403 pour RESTAURANT et RECEPTION)
+    const cancelDeniedRestaurant = await request(app.getHttpServer())
       .post(`/api/restaurant/orders/${paidOrder.body.id}/cancel`)
       .set('Authorization', `Bearer ${roleTokens['RESTAURANT']}`)
       .send({ reason: 'Erreur serveur' })
       .expect(403);
-    expect(String(cancelDeniedAfterPrep.body.message)).toContain('en préparation');
-    expect(String(cancelDeniedAfterPrep.body.message)).toContain('réception');
+    expect(String(cancelDeniedRestaurant.body.message)).toContain('direction');
+
+    const cancelDeniedReception = await request(app.getHttpServer())
+      .post(`/api/restaurant/orders/${paidOrder.body.id}/cancel`)
+      .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
+      .send({ reason: 'Tentative annulation payée par réception' })
+      .expect(403);
+    expect(String(cancelDeniedReception.body.message)).toContain('direction');
 
     await request(app.getHttpServer())
       .post(`/api/restaurant/orders/${paidOrder.body.id}/cancel`)
-      .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
+      .set('Authorization', `Bearer ${roleTokens['DIRECTION']}`)
       .send({ reason: '' })
       .expect(400);
 
     const cancelOk = await request(app.getHttpServer())
       .post(`/api/restaurant/orders/${paidOrder.body.id}/cancel`)
-      .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
+      .set('Authorization', `Bearer ${roleTokens['DIRECTION']}`)
       .send({ reason: 'Client parti avant préparation' })
       .expect(200);
     expect(cancelOk.body.status).toBe('CANCELLED');
@@ -563,20 +569,31 @@ describe('Restaurant V3 — Règles métier, Atomicité, RBAC, Photos & Historiq
     ]);
     const statuses = [claim1.status, claim2.status].sort();
     expect(statuses).toEqual([200, 409]);
+    const winnerCookToken =
+      claim1.status === 200 ? roleTokens['CUISINIER'] : roleTokens['CUISINE'];
+    const loserCookToken =
+      claim1.status === 200 ? roleTokens['CUISINE'] : roleTokens['CUISINIER'];
 
-    // 6. Ajustement +5 min en cours de préparation
+    // Le second cuisinier (qui n'a pas pris en charge la commande) ne peut plus la modifier (403)
+    await request(app.getHttpServer())
+      .patch(`/api/restaurant/orders/${orderId}/status`)
+      .set('Authorization', `Bearer ${loserCookToken}`)
+      .send({ status: 'IN_PREPARATION', addMinutes: 5 })
+      .expect(403);
+
+    // 6. Ajustement +5 min en cours de préparation par le cuisinier titulaire
     const adjusted = await request(app.getHttpServer())
       .patch(`/api/restaurant/orders/${orderId}/status`)
-      .set('Authorization', `Bearer ${roleTokens['CUISINIER']}`)
+      .set('Authorization', `Bearer ${winnerCookToken}`)
       .send({ status: 'IN_PREPARATION', addMinutes: 5 })
       .expect(200);
     expect([20, 25]).toContain(adjusted.body.tempsPreparationMinutes);
     expect(adjusted.body.heureFinPrevue).toBeTruthy();
 
-    // 7. CUISINIER marque Prête (200), mais ne peut pas autoriser (403), marquer Servie (403) ni Annuler (403)
+    // 7. CUISINIER titulaire marque Prête (200), mais ne peut pas autoriser (403), marquer Servie (403) ni Annuler (403)
     const readyRes = await request(app.getHttpServer())
       .patch(`/api/restaurant/orders/${orderId}/status`)
-      .set('Authorization', `Bearer ${roleTokens['CUISINIER']}`)
+      .set('Authorization', `Bearer ${winnerCookToken}`)
       .send({ status: 'READY' })
       .expect(200);
     expect(readyRes.body.statut).toBe('PRETE');

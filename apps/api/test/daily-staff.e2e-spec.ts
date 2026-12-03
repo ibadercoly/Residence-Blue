@@ -332,6 +332,26 @@ describe('Équipe du jour depuis Planning — Intégration & Sécurité (e2e)', 
       expect.arrayContaining([users.cookA.userId, users.cookB.userId]),
     );
 
+    let menuProduct = await prisma.restaurantProduct.findFirst({
+      where: { status: 'ACTIVE', prepStation: 'CUISINE' },
+    });
+    if (!menuProduct) {
+      const cat =
+        (await prisma.restaurantCategory.findFirst()) ||
+        (await prisma.restaurantCategory.create({
+          data: { name: `Plats Staff ${Date.now()}`, displayOrder: 99 },
+        }));
+      menuProduct = await prisma.restaurantProduct.create({
+        data: {
+          name: `Thieboudienne Test ${Date.now()}`,
+          categoryId: cat.id,
+          priceFcfa: 3500,
+          prepStation: 'CUISINE',
+          status: 'ACTIVE',
+        },
+      });
+    }
+
     const startedOrderRes = await request(app.getHttpServer())
       .post('/api/restaurant/orders')
       .set('Authorization', bearer('service'))
@@ -340,7 +360,7 @@ describe('Équipe du jour depuis Planning — Intégration & Sécurité (e2e)', 
         tableLabel: 'T-Passation',
         action: 'SEND_TO_KITCHEN',
         targetUserId: users.cookA.userId,
-        items: [{ name: 'Thieboudienne', quantity: 1, unitPriceFcfa: 3000 }],
+        items: [{ productId: menuProduct.id, quantity: 1 }],
       })
       .expect(201);
     createdOrderIds.push(startedOrderRes.body.id);
@@ -362,7 +382,7 @@ describe('Équipe du jour depuis Planning — Intégration & Sécurité (e2e)', 
         destinationType: 'TABLE',
         tableLabel: 'T-Soir',
         action: 'SEND_TO_KITCHEN',
-        items: [{ name: 'Yassa', quantity: 1, unitPriceFcfa: 3500 }],
+        items: [{ productId: menuProduct.id, quantity: 1 }],
       })
       .expect(201);
     createdOrderIds.push(post1605NewOrder.body.id);

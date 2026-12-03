@@ -476,16 +476,21 @@ describe('Facturation V3 — Règles métier, Atomicité, Sécurité & PDF (e2e)
     expect(pdfRes.headers['content-type']).toContain('application/pdf');
     expect(pdfRes.body.slice(0, 4).toString()).toBe('%PDF');
 
-    // Création d'avoir (RECEPTION interdit, COMPTABLE autorisé)
+    // BUG-033 : Création d'avoir réservée à la DIRECTION (RECEPTION et COMPTABLE interdits)
     await request(app.getHttpServer())
       .post(`/api/invoices/${stayA.invoice.id}/credit-notes`)
       .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
       .send({ reason: 'Geste' })
       .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/invoices/${stayA.invoice.id}/credit-notes`)
+      .set('Authorization', `Bearer ${roleTokens['COMPTABLE']}`)
+      .send({ reason: 'Geste' })
+      .expect(403);
 
     const creditRes = await request(app.getHttpServer())
       .post(`/api/invoices/${stayA.invoice.id}/credit-notes`)
-      .set('Authorization', `Bearer ${roleTokens['COMPTABLE']}`)
+      .set('Authorization', `Bearer ${roleTokens['DIRECTION']}`)
       .send({ reason: 'Erreur facturation nuitée' })
       .expect(201);
 

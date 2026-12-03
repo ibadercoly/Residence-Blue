@@ -13,9 +13,9 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AuthService, IssuedAuthResult, RequestMeta } from './auth.service';
-import { ChangeInitialPasswordDto, LoginDto } from './dto/auth.dto';
+import { ChangeInitialPasswordDto, ChangePasswordDto, LoginDto } from './dto/auth.dto';
 import { Acces } from '../common/decorators/acces.decorator';
-import { Public, Roles } from '../common/decorators/roles.decorator';
+import { AllowDeferredRoles, Public, Roles } from '../common/decorators/roles.decorator';
 import { AlwaysAvailable } from '../common/decorators/always-available.decorator';
 import { ALL_ROLES, Role } from '@residence-blue/shared';
 import { parseCookieHeader, REFRESH_COOKIE_NAME } from './jwt.util';
@@ -26,11 +26,11 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   private extractMeta(req: Request, deviceLabel?: string): RequestMeta {
+    // BUG-039 : ne JAMAIS lire l'en-tête X-Forwarded-For falsifiable.
+    // On s'appuie uniquement sur req.ip (résolu par Express selon `trust proxy` sûr)
+    // avec repli sur l'adresse socket réelle.
     return {
-      ip:
-        (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-        req.ip ||
-        req.socket?.remoteAddress,
+      ip: req.ip || req.socket?.remoteAddress,
       userAgent: req.headers['user-agent'],
       deviceLabel,
     };
@@ -110,6 +110,7 @@ export class AuthController {
 
   @Get('auth/me')
   @Roles(...ALL_ROLES)
+  @AllowDeferredRoles()
   async getMe(@Req() req: Request) {
     const actor = (req as any).user as { id: string; sid?: string };
     return this.authService.getMe(actor.id, actor.sid);
@@ -117,6 +118,7 @@ export class AuthController {
 
   @Post('auth/change-initial-password')
   @Acces({ allowAuthenticated: true })
+  @AllowDeferredRoles()
   @HttpCode(HttpStatus.OK)
   async changeInitialPassword(
     @Body() dto: ChangeInitialPasswordDto,
@@ -124,6 +126,24 @@ export class AuthController {
   ) {
     const actor = (req as any).user as { id: string; sid?: string };
     return this.authService.changeInitialPassword(
+      actor.id,
+      dto,
+      actor.sid,
+      this.extractMeta(req).ip,
+    );
+  }
+
+  /** BUG-004 : changement de mot de passe volontaire exigeant l'ancien mot de passe (+2FA si active). */
+  @Post('auth/change-password')
+  @Acces({ allowAuthenticated: true })
+  @AllowDeferredRoles()
+  @HttpCode(HttpStatus.OK)
+  async changePassword(
+    @Body() dto: ChangePasswordDto,
+    @Req() req: Request,
+  ) {
+    const actor = (req as any).user as { id: string; sid?: string };
+    return this.authService.changePassword(
       actor.id,
       dto,
       actor.sid,
@@ -140,6 +160,7 @@ export class AuthController {
 
   @Get('auth/my-sessions')
   @Roles(...ALL_ROLES)
+  @AllowDeferredRoles()
   async listMySessions(@Req() req: Request) {
     const actor = (req as any).user as { id: string; sid?: string };
     return this.authService.listSessions(actor.id, actor.sid);
@@ -147,6 +168,7 @@ export class AuthController {
 
   @Delete('auth/sessions/:familyId')
   @Roles(...ALL_ROLES)
+  @AllowDeferredRoles()
   @HttpCode(HttpStatus.OK)
   async revokeSession(@Param('familyId') familyId: string, @Req() req: Request) {
     const actor = (req as any).user as { id: string; role: string };

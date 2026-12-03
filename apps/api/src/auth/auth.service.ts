@@ -24,7 +24,8 @@ import { SessionRevocationService } from './session-revocation.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/security/crypto.service';
 import { AuditService, appendChainedAuditLog } from '../common/audit/audit.service';
-import { ChangeInitialPasswordDto, LoginDto } from './dto/auth.dto';
+import { ChangeInitialPasswordDto, ChangePasswordDto, LoginDto } from './dto/auth.dto';
+import { verifyTotpCode } from './totp.util';
 import {
   hashPassword,
   isArgon2idHash,
@@ -75,6 +76,8 @@ interface ThrottleBucket {
 }
 
 const MAX_ATTEMPTS = 5;
+/** Seuil par IP réelle pour contrer le password-spraying multi-comptes sans bloquer un LAN hôtelier. */
+const IP_MAX_ATTEMPTS = 15;
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
 const REFRESH_TTL_8H_MS = 8 * 60 * 60 * 1000;
@@ -176,14 +179,18 @@ export class AuthService {
     return 0;
   }
 
-  private recordBucketFailure(map: Map<string, ThrottleBucket>, key: string): boolean {
+  private recordBucketFailure(
+    map: Map<string, ThrottleBucket>,
+    key: string,
+    maxAttempts: number = MAX_ATTEMPTS,
+  ): boolean {
     const now = Date.now();
     let b = map.get(key);
     if (!b || now - b.windowStartMs > ATTEMPT_WINDOW_MS) {
       b = { failures: 0, windowStartMs: now, lockedUntilMs: 0 };
     }
     b.failures += 1;
-    if (b.failures >= MAX_ATTEMPTS) {
+    if (b.failures >= maxAttempts) {
       b.lockedUntilMs = now + LOCK_DURATION_MS;
       map.set(key, b);
       return true;
@@ -326,7 +333,7 @@ export class AuthService {
     const ipKey = this.normalizeIp(meta?.ip);
     const lockoutDisabled = this.isLoginLockoutDisabled();
 
-    // 1. Vérification du throttling par compte ET par IP avant toute fuite d'information
+    // 1. Vérification du throttling par compte (5 essais) ET par IP réelle (15 essais anti-spraying)
     if (
       !lockoutDisabled &&
       (this.getBucketLockRemainingMs(this.ipBuckets, ipKey) > 0 ||
@@ -346,8 +353,8 @@ export class AuthService {
     // 2. Compte absent, supprimé ou désactivé : même logique de comptage et même message
     if (!user || !user.isActive || user.deletedAt) {
       if (!lockoutDisabled) {
-        const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized);
-        const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey);
+        const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized, MAX_ATTEMPTS);
+        const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey, IP_MAX_ATTEMPTS);
         if (accLocked || ipLocked) {
           throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -379,8 +386,8 @@ export class AuthService {
       );
 
       if (!lockoutDisabled) {
-        const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized);
-        const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey);
+        const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized, MAX_ATTEMPTS);
+        const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey, IP_MAX_ATTEMPTS);
         if (shouldLock || accLocked || ipLocked) {
           throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -676,6 +683,13 @@ export class AuthService {
     if (!user || !user.isActive || user.deletedAt) {
       throw new UnauthorizedException('Compte introuvable ou désactivé.');
     }
+    // BUG-004 : cette route ne sert QU'au premier changement obligatoire du mot de passe provisoire.
+    // Un compte déjà actif (mustChangePassword = faux) doit utiliser POST /api/auth/change-password.
+    if (!user.mustChangePassword) {
+      throw new ForbiddenException(
+        'Changement de mot de passe provisoire indisponible : utilisez la route de changement volontaire en fournissant le mot de passe actuel.',
+      );
+    }
     if (dto.currentPassword) {
       const ok = await verifyPassword(dto.currentPassword, user.passwordHash);
       if (!ok) {
@@ -709,6 +723,74 @@ export class AuthService {
       await this.logAudit(
         userId,
         'USER_INITIAL_PASSWORD_CHANGED',
+        'User',
+        userId,
+        { mustChangePassword: false },
+        ip,
+        tx,
+      );
+      return u;
+    });
+    return this.sanitizeUser(updated);
+  }
+
+  /**
+   * BUG-004 : changement de mot de passe VOLONTAIRE sur un compte déjà actif.
+   * Exige obligatoirement le mot de passe actuel (et le code TOTP si la 2FA est active).
+   */
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+    currentSid?: string,
+    ip?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.isActive || user.deletedAt) {
+      throw new UnauthorizedException('Compte introuvable ou désactivé.');
+    }
+
+    const currentOk = await verifyPassword(dto.currentPassword, user.passwordHash);
+    if (!currentOk) {
+      throw new UnauthorizedException('Mot de passe actuel incorrect.');
+    }
+
+    // 2FA : si la double authentification est active, exiger un code valide.
+    if (user.totpEnabled && user.totpSecretEncrypted) {
+      const secret = this.cryptoService.decrypt(user.totpSecretEncrypted);
+      const provided = (dto.totpCode || '').trim();
+      if (!provided || !verifyTotpCode(secret, provided)) {
+        throw new UnauthorizedException('Code de vérification (2FA) requis ou invalide.');
+      }
+    }
+
+    const policy = validatePasswordPolicy(dto.newPassword);
+    if (!policy.valid) {
+      throw new BadRequestException(policy.reason);
+    }
+    const sameAsCurrent = await verifyPassword(dto.newPassword, user.passwordHash);
+    if (sameAsCurrent) {
+      throw new BadRequestException(
+        'Choisissez un mot de passe différent du mot de passe actuel.',
+      );
+    }
+
+    const newHash = await hashPassword(dto.newPassword);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const u = await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: newHash, mustChangePassword: false },
+      });
+      await tx.refreshToken.updateMany({
+        where: {
+          userId,
+          revokedAt: null,
+          ...(currentSid ? { familyId: { not: currentSid } } : {}),
+        },
+        data: { revokedAt: new Date(), revokedReason: 'PASSWORD_CHANGED' },
+      });
+      await this.logAudit(
+        userId,
+        'USER_PASSWORD_CHANGED',
         'User',
         userId,
         { mustChangePassword: false },

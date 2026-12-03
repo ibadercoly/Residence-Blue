@@ -562,6 +562,17 @@ export class DailyStaffService {
     };
   }
 
+  /** BUG-027 : /equipe-du-jour limité à aujourd'hui / demain (heure de Dakar). */
+  private assertServiceDateWindow(dateKey: string, now: Date): void {
+    const today = getDakarServiceDateKey(now);
+    const tomorrow = addDaysToDateKey(today, 1);
+    if (dateKey !== today && dateKey !== tomorrow) {
+      throw new BadRequestException(
+        'Action limitée aux services d’aujourd’hui et de demain.',
+      );
+    }
+  }
+
   /** Déclare une absence directement dans le Planning de l'équipe (Réception & Direction). */
   async addAbsence(
     actor: ServiceActor,
@@ -624,6 +635,9 @@ export class DailyStaffService {
     if (!shift) {
       throw new BadRequestException('Aucun service planifié à marquer absent pour cette journée.');
     }
+
+    // BUG-027 : limité à aujourd'hui / demain.
+    this.assertServiceDateWindow(formatDbDateKey(shift.date), now);
 
     const trade = resolveStaffTrade(shift.employee);
     if (!trade) {
@@ -767,6 +781,9 @@ export class DailyStaffService {
     } else if (!teamName) {
       teamName = deriveShiftTeamLabel({ heureDebut, heureFin });
     }
+
+    // BUG-027 : limité à aujourd'hui / demain (3 métiers de service déjà contrôlés par resolveStaffTrade).
+    this.assertServiceDateWindow(targetDate, now);
 
     // Vérifier si le remplaçant est déjà prévu ce jour-là (ex: le soir) -> avertissement double service
     const existingSameDayShifts = await this.prisma.workShift.findMany({
@@ -915,6 +932,12 @@ export class DailyStaffService {
     }
 
     const shiftDateKey = formatDbDateKey(existing.date);
+    // BUG-027 : limité à aujourd'hui / demain.
+    this.assertServiceDateWindow(shiftDateKey, getStaffClockNow());
+    // BUG-027 : 3 métiers de service uniquement (Cuisine, Ménage, Technique).
+    if (!resolveStaffTrade(existing.employee)) {
+      throw new BadRequestException("Ce compte ne fait pas partie de l'équipe de service.");
+    }
     const updated = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.workShift.update({
         where: { id: shiftId },

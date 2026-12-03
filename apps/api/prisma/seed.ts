@@ -304,6 +304,7 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
       where: { email: g.email },
     });
     const encryptedDoc = cryptoService.encrypt(g.passportPlain);
+    const idDocumentHash = cryptoService.hashDocumentNumber(g.passportPlain);
     if (existing) {
       await customPrisma.guest.update({
         where: { id: existing.id },
@@ -312,6 +313,7 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
           phone: g.phone,
           vipTier: g.vipTier,
           idDocumentEncrypted: encryptedDoc,
+          idDocumentHash,
         },
       });
       guestMap.set(g.email, existing.id);
@@ -330,6 +332,7 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
           companyRole: g.companyRole,
           vipTier: g.vipTier,
           idDocumentEncrypted: encryptedDoc,
+          idDocumentHash,
           idDocumentExpiry: g.passportExpiry,
           notes: [
             {

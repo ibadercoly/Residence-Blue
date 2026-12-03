@@ -22,20 +22,25 @@ import { maskAmountsInPayload } from '../common/utils/mask-amounts.util';
 export class ReservationsController {
   constructor(private readonly reservationsService: ReservationsService) {}
 
+  private maybeMask<T>(req: Request | undefined, payload: T): T {
+    const user = (req as any)?.user;
+    return hasSpecialPermission(user, 'voir_montants')
+      ? payload
+      : maskAmountsInPayload(payload);
+  }
+
   @Get()
   @Acces('planning', 'LECTURE')
   async findAll(@Req() req: Request) {
     const list = await this.reservationsService.findAll();
-    const user = (req as any)?.user;
-    return hasSpecialPermission(user, 'voir_montants') ? list : maskAmountsInPayload(list);
+    return this.maybeMask(req, list);
   }
 
   @Get(':id')
   @Acces('planning', 'LECTURE')
   async findOne(@Param('id') id: string, @Req() req: Request) {
     const res = await this.reservationsService.findOne(id);
-    const user = (req as any)?.user;
-    return hasSpecialPermission(user, 'voir_montants') ? res : maskAmountsInPayload(res);
+    return this.maybeMask(req, res);
   }
 
   @Post()
@@ -45,42 +50,58 @@ export class ReservationsController {
     @Headers('idempotency-key') idempotencyKey?: string,
     @Req() req?: Request,
   ) {
-    const user = (req as any)?.user as { id?: string; role?: string; fullName?: string } | undefined;
+    const user = (req as any)?.user;
     const ip = req?.ip || req?.socket?.remoteAddress || undefined;
-    return this.reservationsService.create(dto, {
+    const created = await this.reservationsService.create(dto, {
       idempotencyKey,
       actorRole: user?.role || Role.RECEPTION,
+      actorUser: user,
       userId: user?.id,
       actorName: user?.fullName,
       ip,
     });
+    return this.maybeMask(req, created);
   }
 
   @Patch(':id')
   @Acces('planning', 'ECRITURE')
-  async update(@Param('id') id: string, @Body() dto: UpdateReservationDto) {
-    return this.reservationsService.update(id, dto);
+  async update(@Param('id') id: string, @Body() dto: UpdateReservationDto, @Req() req: Request) {
+    const user = (req as any)?.user;
+    const updated = await this.reservationsService.update(id, dto, {
+      role: user?.role,
+      isPrimaryAdmin: Boolean(user?.isPrimaryAdmin),
+      specialPermissions: user?.specialPermissions ?? null,
+    });
+    return this.maybeMask(req, updated);
   }
 
   @Post(':id/check-in')
   @Acces('planning', 'ECRITURE')
   @HttpCode(HttpStatus.OK)
-  async checkIn(@Param('id') id: string) {
-    return this.reservationsService.checkIn(id);
+  async checkIn(@Param('id') id: string, @Req() req: Request) {
+    const res = await this.reservationsService.checkIn(id);
+    return this.maybeMask(req, res);
   }
 
   @Post(':id/check-out')
   @Acces('planning', 'ECRITURE')
   @HttpCode(HttpStatus.OK)
-  async checkOut(@Param('id') id: string) {
-    return this.reservationsService.checkOut(id);
+  async checkOut(@Param('id') id: string, @Req() req: Request) {
+    const user = (req as any)?.user;
+    const res = await this.reservationsService.checkOut(id, {
+      role: user?.role,
+      isPrimaryAdmin: Boolean(user?.isPrimaryAdmin),
+      specialPermissions: user?.specialPermissions ?? null,
+    });
+    return this.maybeMask(req, res);
   }
 
   @Post(':id/cancel')
   @Acces({ screen: 'planning', level: 'ECRITURE', specialPermission: 'annuler_commande_ou_reservation' })
   @HttpCode(HttpStatus.OK)
-  async cancel(@Param('id') id: string) {
-    return this.reservationsService.cancel(id);
+  async cancel(@Param('id') id: string, @Req() req: Request) {
+    const res = await this.reservationsService.cancel(id);
+    return this.maybeMask(req, res);
   }
 
   @Delete(':id')

@@ -14,6 +14,7 @@ import {
   doShiftWindowsOverlap,
   getDakarDateKey,
   getWeekStartMondayKey,
+  isDirectorAccount,
   isShiftReminderWindowDakar,
   normalizeLegacyRole,
 } from '@residence-blue/shared';
@@ -256,7 +257,10 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
     return users;
   }
 
-  async listShifts(query: ListShiftsQueryDto) {
+  async listShifts(
+    query: ListShiftsQueryDto,
+    actor?: { id?: string; role?: string; isPrimaryAdmin?: boolean },
+  ) {
     const todayKey = getDakarDateKey();
     let dateFrom = todayKey;
     let dateTo = todayKey;
@@ -274,6 +278,9 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
 
     const roles = expandRoleFilter(query.role);
 
+    // BUG-027 : hors Direction, un employé ne voit QUE ses propres shifts.
+    const restrictToSelf = !isDirectorAccount(actor ?? {}) && Boolean(actor?.id);
+
     const shifts = await this.prisma.workShift.findMany({
       where: {
         date: {
@@ -281,6 +288,7 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
           lte: toDateOnlyUtc(dateTo),
         },
         ...(roles ? { employee: { role: { in: roles } } } : {}),
+        ...(restrictToSelf ? { employeeId: actor!.id } : {}),
       },
       include: {
         employee: { select: EMPLOYEE_SELECT },

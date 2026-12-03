@@ -235,15 +235,15 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
       expect(dbGuest!.idDocumentEncrypted).toBeDefined();
       expect(dbGuest!.idDocumentEncrypted).not.toContain('SN-SECRET-7741');
 
-      // 2. Création d'une réservation sur la chambre 106
+      // 2. Création d'une réservation sur la chambre 106 (dates futures hors séjours de seed)
       const resCreate = await request(app.getHttpServer())
         .post('/api/reservations')
         .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
         .send({
           guestId,
           roomNumber: '106',
-          checkInDate: '2026-12-01',
-          checkOutDate: '2026-12-05',
+          checkInDate: '2027-12-01',
+          checkOutDate: '2027-12-05',
           adultsCount: 2,
           depositFcfa: 50000,
         })
@@ -261,8 +261,8 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
         .send({
           guestId,
           roomNumber: '106',
-          checkInDate: '2026-12-03',
-          checkOutDate: '2026-12-07',
+          checkInDate: '2027-12-03',
+          checkOutDate: '2027-12-07',
           adultsCount: 1,
         })
         .expect(409);
@@ -277,10 +277,15 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
       const room106AfterCheckIn = await prisma.room.findUnique({ where: { number: '106' } });
       expect(room106AfterCheckIn!.status).toBe('OCCUPIED');
 
-      // 5. Check-out -> passe en CHECKED_OUT et chambre CLEANING
+      // 5. Check-out : RECEPTION bloqué si facture non soldée (Décision 7 -> 409), puis DIRECTION force le départ -> CHECKED_OUT et chambre CLEANING
       await request(app.getHttpServer())
         .post(`/api/reservations/${reservationId}/check-out`)
         .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
+        .expect(409);
+
+      await request(app.getHttpServer())
+        .post(`/api/reservations/${reservationId}/check-out`)
+        .set('Authorization', `Bearer ${roleTokens['DIRECTION']}`)
         .expect(200);
 
       // Remettre la chambre 106 en FREE et nettoyer la facture auto-créée, la réservation et le client de test

@@ -226,12 +226,6 @@ export class UpdateReservationDto {
   depositFcfa?: number;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  totalFcfa?: number;
-
-  @IsOptional()
   @IsString()
   @MaxLength(32)
   status?: string;

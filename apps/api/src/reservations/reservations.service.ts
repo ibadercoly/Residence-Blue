@@ -12,6 +12,8 @@ import { appendChainedAuditLog } from '../common/audit/audit.service';
 import { TariffsService } from '../tariffs/tariffs.service';
 import {
   UNCLASSIFIED_ROOM_CATEGORY,
+  hasSpecialPermission,
+  isDirectorAccount,
   normalizeTariffCategoryCode,
 } from '@residence-blue/shared';
 import { CreateReservationDto, UpdateReservationDto } from './dto/reservation.dto';
@@ -26,6 +28,7 @@ import {
 export interface CreateReservationContext {
   idempotencyKey?: string;
   actorRole?: string;
+  actorUser?: any;
   userId?: string;
   actorName?: string;
   ip?: string;
@@ -232,11 +235,13 @@ export class ReservationsService {
         tourismTaxPerNightPerPerson: true,
         tourismTaxIncludesChildren: true,
         vatRatePercent: true,
+        discountThresholdPercent: true,
       },
     });
     const taxRatePerAdultPerNight = settings?.tourismTaxPerNightPerPerson ?? 1000;
     const tourismTaxIncludesChildren = settings?.tourismTaxIncludesChildren ?? false;
     const vatRatePercent = settings?.vatRatePercent ?? 10;
+    const discountThresholdPercent = settings?.discountThresholdPercent ?? 15;
 
     if (dto.overridePricePerNightFcfa !== undefined) {
       const role = (ctx.actorRole || '').toUpperCase();
@@ -257,6 +262,10 @@ export class ReservationsService {
     const discountFcfa = Math.round(dto.discountFcfa || 0);
     const depositFcfa = Math.round(dto.depositFcfa || 0);
     const paymentMethod = this.normalizePaymentMethod(dto.paymentMethod);
+
+    if (depositFcfa > 0 && ctx.actorUser && !hasSpecialPermission(ctx.actorUser, 'encaisser_paiement')) {
+      throw new ForbiddenException("Vous n'avez pas l'autorisation d'encaisser un acompte.");
+    }
 
     const year = new Date().getFullYear();
     const reference = `#RB-${year}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -338,6 +347,19 @@ export class ReservationsService {
             throw new BadRequestException(
               "La remise ne peut pas dépasser le montant de l'hébergement.",
             );
+          }
+          const actorIsDirector = ctx.actorUser
+            ? isDirectorAccount(ctx.actorUser)
+            : ['DIRECTION', 'ADMIN', 'MANAGER'].includes((ctx.actorRole || '').toUpperCase());
+          if (discountFcfa > 0 && !actorIsDirector) {
+            const maxAllowedDiscount = Math.round(
+              (accommodationTotal * discountThresholdPercent) / 100,
+            );
+            if (discountFcfa > maxAllowedDiscount) {
+              throw new ForbiddenException(
+                `Une remise supérieure à ${discountThresholdPercent} % est réservée à la direction.`,
+              );
+            }
           }
           const taxablePersons = tourismTaxIncludesChildren ? guestsCount : adultsCount;
           const tourismTaxFcfa = taxRatePerAdultPerNight * taxablePersons * nights;
@@ -630,7 +652,11 @@ export class ReservationsService {
     }
   }
 
-  async update(id: string, dto: UpdateReservationDto) {
+  async update(
+    id: string,
+    dto: UpdateReservationDto,
+    actor?: { role?: string; isPrimaryAdmin?: boolean; specialPermissions?: import('@residence-blue/shared').SpecialPermissionsMap | null },
+  ) {
     const existing = await this.prisma.reservation.findUnique({
       where: { id },
       include: { room: true, guest: true },
@@ -661,6 +687,26 @@ export class ReservationsService {
 
     const nextStatus = dto.status ? this.mapFromUiOrDbStatus(dto.status) : existing.status;
 
+    if (
+      dto.depositFcfa !== undefined &&
+      Math.round(dto.depositFcfa) !== existing.depositFcfa &&
+      actor &&
+      !hasSpecialPermission(actor, 'encaisser_paiement')
+    ) {
+      throw new ForbiddenException("Vous n'avez pas l'autorisation de modifier un acompte.");
+    }
+
+    // BUG-006 : passer une réservation en ANNULÉE par modification exige le droit d'annulation.
+    if (
+      nextStatus === ReservationStatus.CANCELLED &&
+      existing.status !== ReservationStatus.CANCELLED &&
+      !hasSpecialPermission(actor, 'annuler_commande_ou_reservation')
+    ) {
+      throw new ForbiddenException(
+        'Droit d’annulation requis (annuler_commande_ou_reservation).',
+      );
+    }
+
     if (nextStatus !== ReservationStatus.CANCELLED && nextStatus !== ReservationStatus.NO_SHOW) {
       const conflict = await this.prisma.reservation.findFirst({
         where: {
@@ -690,7 +736,7 @@ export class ReservationsService {
           ...(dto.adultsCount !== undefined ? { adultsCount: dto.adultsCount } : {}),
           ...(dto.childrenCount !== undefined ? { childrenCount: dto.childrenCount } : {}),
           ...(dto.depositFcfa !== undefined ? { depositFcfa: Math.round(dto.depositFcfa) } : {}),
-          ...(dto.totalFcfa !== undefined ? { totalFcfa: Math.round(dto.totalFcfa) } : {}),
+          // BUG-006 : totalFcfa n'est plus accepté ; le total est recalculé/figé côté serveur.
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
         },
         include: { guest: true, room: true },
@@ -742,9 +788,46 @@ export class ReservationsService {
     return this.formatReservation(updated);
   }
 
-  async checkOut(id: string) {
+  async checkOut(
+    id: string,
+    actor?: { role?: string; isPrimaryAdmin?: boolean; specialPermissions?: import('@residence-blue/shared').SpecialPermissionsMap | null },
+  ) {
     const existing = await this.prisma.reservation.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException(`Réservation "${id}" introuvable.`);
+
+    const forceDirection = isDirectorAccount(actor ?? {});
+
+    // BUG-006 : aucun départ si une commande cuisine/restaurant est encore ouverte.
+    const openOrders = await this.prisma.restaurantOrder.count({
+      where: {
+        reservationId: id,
+        status: { notIn: ['CANCELLED', 'SERVED'] },
+      },
+    });
+    if (openOrders > 0) {
+      throw new ConflictException(
+        'Départ impossible : une commande restaurant est encore ouverte.',
+      );
+    }
+
+    // BUG-006 & Décision 7 : aucun départ avec dette hors Direction (facture impayée ou séjour non facturé/non soldé).
+    if (!forceDirection) {
+      const linkedInvoices = await this.prisma.invoice.findMany({
+        where: {
+          reservationId: id,
+          status: { not: InvoiceStatus.CANCELLED },
+        },
+        select: { id: true, balanceFcfa: true },
+      });
+      const hasUnpaidInvoice = linkedInvoices.some((inv) => inv.balanceFcfa > 0);
+      const hasUnbilledDebt =
+        linkedInvoices.length === 0 && (existing.totalFcfa ?? 0) > (existing.depositFcfa ?? 0);
+      if (hasUnpaidInvoice || hasUnbilledDebt) {
+        throw new ConflictException(
+          'Départ impossible : la facture n’est pas soldée. (Départ forcé réservé à la Direction.)',
+        );
+      }
+    }
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const res = await tx.reservation.update({

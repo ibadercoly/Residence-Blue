@@ -100,7 +100,35 @@ describe('Notifications dans la cloche — API, Sécurité & Temps Réel (e2e)',
   });
 
   it('génère les messages serveur sans prix, sans nom pour table/emporter, avec sync lecture multi-appareils et RETARD unique', async () => {
-    // 1. Créer une commande Table par RESTAURANT
+    // 1. Créer une commande Table par RESTAURANT (avec produits enregistrés de la carte)
+    const cat =
+      (await prisma.restaurantCategory.findFirst()) ||
+      (await prisma.restaurantCategory.create({
+        data: { name: `Plats Cloche ${Date.now()}`, displayOrder: 99 },
+      }));
+    const desiredDishes = [
+      { name: 'Thiéboudienne royale', priceFcfa: 4500 },
+      { name: 'Yassa poulet', priceFcfa: 4000 },
+      { name: 'Thiakry', priceFcfa: 1500 },
+    ];
+    const activeProducts = [];
+    for (const d of desiredDishes) {
+      let p = await prisma.restaurantProduct.findUnique({
+        where: { name: d.name },
+      });
+      if (!p) {
+        p = await prisma.restaurantProduct.create({
+          data: {
+            name: d.name,
+            categoryId: cat.id,
+            priceFcfa: d.priceFcfa,
+            prepStation: 'CUISINE',
+          },
+        });
+      }
+      activeProducts.push(p);
+    }
+
     const tableOrderRes = await request(app.getHttpServer())
       .post('/api/restaurant/orders')
       .set('Authorization', `Bearer ${roleTokens['RESTAURANT'].token}`)
@@ -109,9 +137,9 @@ describe('Notifications dans la cloche — API, Sécurité & Temps Réel (e2e)',
         destinationType: 'TABLE',
         tableLabel: 'Table 4',
         items: [
-          { name: 'Thiéboudienne royale', quantity: 1, unitPriceFcfa: 4500 },
-          { name: 'Yassa poulet', quantity: 2, unitPriceFcfa: 4000 },
-          { name: 'Thiakry', quantity: 1, unitPriceFcfa: 1500 },
+          { productId: activeProducts[0].id, quantity: 1 },
+          { productId: activeProducts[1].id, quantity: 2 },
+          { productId: activeProducts[2].id, quantity: 1 },
         ],
       })
       .expect(201);

@@ -564,13 +564,30 @@ describe('Sécurité En Ligne — Tests complets d’intrusion et de conformité
         .send({ login: 'x@test.sn', password: oversized })
         .expect(413);
 
-      // Idempotence sur POST /api/restaurant/orders
+      // Idempotence sur POST /api/restaurant/orders (produit de la carte obligatoire hors Direction)
+      let prod = await prisma.restaurantProduct.findFirst({ where: { status: 'ACTIVE' } });
+      if (!prod) {
+        const cat =
+          (await prisma.restaurantCategory.findFirst()) ||
+          (await prisma.restaurantCategory.create({
+            data: { name: `Boissons Test ${Date.now()}`, displayOrder: 99 },
+          }));
+        prod = await prisma.restaurantProduct.create({
+          data: {
+            name: `Jus de Bissap Test ${Date.now()}`,
+            categoryId: cat.id,
+            priceFcfa: 1500,
+            prepStation: 'BAR',
+            status: 'ACTIVE',
+          },
+        });
+      }
       const idemKey = crypto.randomUUID();
       const orderPayload = {
         ticketNumber: `#TST-${Date.now()}`,
         destinationType: 'TABLE',
         tableLabel: 'T2',
-        items: [{ name: 'Jus de Bissap', quantity: 2, unitPriceFcfa: 1500 }],
+        items: [{ productId: prod.id, quantity: 2 }],
       };
       const o1 = await request(app.getHttpServer())
         .post('/api/restaurant/orders')

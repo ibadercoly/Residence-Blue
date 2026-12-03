@@ -34,6 +34,8 @@ export class RolesGuard implements CanActivate {
     if (role === 'ADMIN' || role === 'MANAGER') return 'DIRECTION';
     if (role === 'RECEPTIONIST') return 'RECEPTION';
     if (role === 'RESTAURANT_STAFF') return 'RESTAURANT';
+    // BUG-033 : normaliser l'ancien rôle SERVEUR vers RESTAURANT.
+    if (role === 'SERVEUR') return 'RESTAURANT';
     return role;
   }
 

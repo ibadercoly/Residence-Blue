@@ -259,6 +259,7 @@ model Guest {
   vipTier               String?       @map("vip_tier")
   avatarUrl             String?       @map("avatar_url")
   idDocumentEncrypted   String?       @map("id_document_encrypted") @db.Text
+  idDocumentHash        String?       @map("id_document_hash")
   idDocumentType        String?       @map("id_document_type")
   idDocumentExpiry      String?       @map("id_document_expiry")
   birthDate             String?       @map("birth_date")
@@ -279,6 +280,7 @@ model Guest {
   @@index([phone])
   @@index([email])
   @@index([fullName])
+  @@index([idDocumentHash])
   @@index([createdAt])
   @@map("guests")
 }

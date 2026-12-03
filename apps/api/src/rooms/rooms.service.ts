@@ -666,7 +666,6 @@ export class RoomsService {
             ...(dto.floor !== undefined && { floor: dto.floor }),
             ...(resolvedCategoryName && { category: resolvedCategoryName }),
             ...(resolvedTariffCategoryId !== undefined && { tariffCategoryId: resolvedTariffCategoryId }),
-            ...(dto.status && { status: dto.status as unknown as RoomStatus }),
             ...(targetTypeId && { typeId: targetTypeId }),
             ...(dto.adultsCapacity !== undefined
               ? { adultsCapacity: dto.adultsCapacity }
@@ -853,6 +852,21 @@ export class RoomsService {
       throw new ForbiddenException(
         'Cette chambre est confiée à un autre membre du Ménage aujourd’hui.',
       );
+    }
+
+    // BUG-023 : un technicien ne peut pas modifier une chambre dont la panne
+    // est confiée à un autre technicien (contrôle targetUserId).
+    if (String(userRole || '').toUpperCase() === 'MAINTENANCE' && userId && this.prisma.roomInterventionRequest?.findFirst) {
+      const assignedTech = await this.prisma.roomInterventionRequest.findFirst({
+        where: { roomId: id, status: 'APPROVED', targetUserId: { not: null } },
+        orderBy: { createdAt: 'desc' },
+        select: { targetUserId: true },
+      });
+      if (assignedTech?.targetUserId && assignedTech.targetUserId !== userId) {
+        throw new ForbiddenException(
+          'Cette panne est confiée à un autre technicien.',
+        );
+      }
     }
 
     // Verrou métier strict : aucune chambre ne peut passer en MAINTENANCE

@@ -24,7 +24,21 @@ async function bootstrap() {
 
   const expressApp = app.getHttpAdapter().getInstance();
   expressApp.disable('x-powered-by');
-  expressApp.set('trust proxy', 1);
+  // BUG-039 : configuration sûre du `trust proxy`. Par défaut on ne fait PAS confiance
+  // à X-Forwarded-For falsifiable (req.ip = adresse socket réelle). Un opérateur derrière
+  // un reverse proxy connu peut définir TRUST_PROXY (ex. "1", "loopback", liste d'IP).
+  const trustProxyRaw = (process.env.TRUST_PROXY ?? '').trim();
+  if (trustProxyRaw && trustProxyRaw !== 'false' && trustProxyRaw !== '0') {
+    if (trustProxyRaw === 'true') {
+      expressApp.set('trust proxy', 1);
+    } else if (/^\d+$/.test(trustProxyRaw)) {
+      expressApp.set('trust proxy', Number(trustProxyRaw));
+    } else {
+      expressApp.set('trust proxy', trustProxyRaw);
+    }
+  } else {
+    expressApp.set('trust proxy', false);
+  }
 
   // Limite stricte de taille des corps de requête (anti-DoS JSON/URL-encoded)
   app.use(express.json({ limit: '1mb' }));

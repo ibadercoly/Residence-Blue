@@ -127,6 +127,7 @@ export class RoomsController {
    */
   @Get('stream')
   @Sse()
+  @AllowDeferredRoles()
   @Roles(Role.DIRECTION, Role.RECEPTION, Role.MAINTENANCE)
   streamRoomStatus(@Req() req: Request): Observable<MessageEvent> {
     const user = (req as any)?.user;
@@ -269,8 +270,9 @@ export class RoomsController {
 
   /**
    * Modification d'une chambre via PATCH (Réservé DIRECTION).
+   * BUG-005 : champ status interdit ici, seul /rooms/:id/status change le statut.
    */
-  @Acces('chambres', 'ECRITURE')
+  @Acces({ directorOnly: true })
   @Patch(':id')
   @UseInterceptors(FileInterceptor('image', { limits: { fileSize: 2 * 1024 * 1024 } }))
   async updatePatch(
@@ -287,8 +289,9 @@ export class RoomsController {
 
   /**
    * Modification d'une chambre via PUT (Réservé DIRECTION).
+   * BUG-005 : champ status interdit ici, seul /rooms/:id/status change le statut.
    */
-  @Acces('chambres', 'ECRITURE')
+  @Acces({ directorOnly: true })
   @Put(':id')
   @UseInterceptors(FileInterceptor('image', { limits: { fileSize: 2 * 1024 * 1024 } }))
   async updatePut(
@@ -371,7 +374,9 @@ export class RoomsController {
     const userId = user?.id || undefined;
     const ip = req.ip || req.socket.remoteAddress || undefined;
 
-    return this.roomsService.updateStatus(id, dto, effectiveRole, userId, ip);
+    const updated = await this.roomsService.updateStatus(id, dto, effectiveRole, userId, ip);
+    // BUG-011 : ne jamais fuiter les montants FCFA vers un profil sans droit voir_montants.
+    return hasSpecialPermission(user, 'voir_montants') ? updated : maskAmountsInPayload(updated);
   }
 }
 

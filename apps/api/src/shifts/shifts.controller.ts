@@ -36,11 +36,8 @@ export class ShiftsController {
   ) {}
 
   private extractIp(req: Request): string | null {
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
-      return forwarded.split(',')[0].trim();
-    }
-    return req.ip || null;
+    // BUG-039 : ignorer l'en-tête X-Forwarded-For falsifiable, s'appuyer sur req.ip (trust proxy sûr).
+    return req.ip || req.socket?.remoteAddress || null;
   }
 
   /** Liste des horaires types actifs (lecture pour tous les rôles actifs). */
@@ -138,11 +135,12 @@ export class ShiftsController {
     );
   }
 
-  /** Liste les shifts du jour ou d'une plage de dates (lecture pour tous les rôles actifs). */
+  /** Liste les shifts du jour ou d'une plage de dates.
+   * BUG-027 : hors Direction, un employé ne voit QUE ses propres shifts. */
   @Get()
   @Acces({ allowAuthenticated: true })
-  async listShifts(@Query() query: ListShiftsQueryDto) {
-    return this.shiftsService.listShifts(query);
+  async listShifts(@Query() query: ListShiftsQueryDto, @Req() req: Request) {
+    return this.shiftsService.listShifts(query, (req as any).user);
   }
 
   /** Création d'un shift planifié (DIRECTION uniquement). */
