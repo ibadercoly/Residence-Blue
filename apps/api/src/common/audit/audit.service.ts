@@ -64,12 +64,37 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** Formate un JSON selon la représentation PostgreSQL `jsonb::text` (espaces après `:` et `,`, clés triées par longueur puis ordre lexicographique). */
+export function formatPgJsonbText(value: unknown): string {
+  if (value === null || value === undefined) {
+    return 'null';
+  }
+  if (value instanceof Date) {
+    return JSON.stringify(value.toISOString());
+  }
+  if (Array.isArray(value)) {
+    return '[' + value.map((item) => formatPgJsonbText(item)).join(', ') + ']';
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
+    return (
+      '{' +
+      entries
+        .map(([k, v]) => `${JSON.stringify(k)}: ${formatPgJsonbText(v)}`)
+        .join(', ') +
+      '}'
+    );
+  }
+  return JSON.stringify(value);
+}
+
+/** Formule canonique immuable (utilisée par AuditService et les migrations 20261116*, insensible à ON DELETE SET NULL sur user_id). */
 export function computeAuditEntryHash(params: {
   prevHash: string;
-  id?: string;
-  seq?: number | null;
+  id: string;
   createdAtIso: string;
-  userId?: string | null;
   action: string;
   entity: string;
   entityId?: string | null;
@@ -77,26 +102,8 @@ export function computeAuditEntryHash(params: {
   after?: unknown;
   ip?: string | null;
 }): string {
-  // BUG-019 : formule alignée sur la migration 20261112180000_securite_en_ligne dès que seq est fourni
-  if (typeof params.seq === 'number' && Number.isFinite(params.seq)) {
-    const payload = [
-      params.prevHash || 'GENESIS',
-      String(params.seq),
-      params.createdAtIso,
-      params.userId || '',
-      params.action,
-      params.entity,
-      params.entityId || '',
-      canonicalJson(params.before ?? null),
-      canonicalJson(params.after ?? null),
-      params.ip || '',
-    ].join('|');
-    return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
-  }
-
-  // Repli rétro-compatible (mocks unitaires sans séquence PostgreSQL)
   const payload = [
-    params.prevHash,
+    params.prevHash || 'GENESIS',
     params.id || '',
     params.createdAtIso,
     params.action,
@@ -110,23 +117,23 @@ export function computeAuditEntryHash(params: {
   return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
 }
 
-/** Formule historique exacte de la migration SQL 20261112180000 (JSONB::TEXT de PostgreSQL). */
-export function computeLegacyMigrationAuditHash(params: {
-  prevHash: string;
-  seq: number;
-  createdAtIso: string;
-  userId?: string | null;
-  action: string;
-  entity: string;
-  entityId?: string | null;
-  before?: unknown;
-  after?: unknown;
-  ip?: string | null;
-}): string {
-  const formatPgJson = (val: unknown): string => {
-    if (val === null || val === undefined) return 'null';
-    return JSON.stringify(val);
-  };
+/** Formule historique de la migration SQL 20261112180000_securite_en_ligne (`seq` + `user_id` + `jsonb::text`). */
+export function computeLegacyMigrationAuditHash(
+  params: {
+    prevHash: string;
+    seq: number;
+    createdAtIso: string;
+    userId?: string | null;
+    action: string;
+    entity: string;
+    entityId?: string | null;
+    before?: unknown;
+    after?: unknown;
+    ip?: string | null;
+  },
+  jsonMode: 'pg' | 'canonical' = 'pg',
+): string {
+  const fmt = jsonMode === 'pg' ? formatPgJsonbText : canonicalJson;
   const payload = [
     params.prevHash || 'GENESIS',
     String(params.seq),
@@ -135,8 +142,8 @@ export function computeLegacyMigrationAuditHash(params: {
     params.action,
     params.entity,
     params.entityId || '',
-    formatPgJson(params.before),
-    formatPgJson(params.after),
+    fmt(params.before ?? null),
+    fmt(params.after ?? null),
     params.ip || '',
   ].join('|');
   return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
@@ -178,31 +185,10 @@ export async function appendChainedAuditLog(
     const createdAt = new Date();
     const createdAtIso = createdAt.toISOString();
 
-    // BUG-019 : pré-allouer seq dans PostgreSQL afin d'aligner le hash SHA-256 sur la migration 20261112180000
-    let allocatedSeq: number | null = null;
-    if (typeof tx.$queryRaw === 'function') {
-      try {
-        const seqRows = await tx.$queryRaw<Array<{ nextval: bigint | number | string }>>`
-          SELECT nextval(pg_get_serial_sequence('audit_log', 'seq')) AS nextval
-        `;
-        const rawSeq = seqRows?.[0]?.nextval;
-        if (rawSeq !== undefined && rawSeq !== null) {
-          const parsed = Number(rawSeq);
-          if (Number.isFinite(parsed) && parsed > 0) {
-            allocatedSeq = parsed;
-          }
-        }
-      } catch {
-        allocatedSeq = null;
-      }
-    }
-
     const entryHash = computeAuditEntryHash({
       prevHash,
       id,
-      seq: allocatedSeq,
       createdAtIso,
-      userId: input.userId || null,
       action: input.action,
       entity: input.entity,
       entityId: input.entityId || null,
@@ -213,7 +199,6 @@ export async function appendChainedAuditLog(
 
     const data: Record<string, unknown> = {
       id,
-      ...(allocatedSeq !== null ? { seq: allocatedSeq } : {}),
       userId: input.userId || undefined,
       action: input.action,
       entity: input.entity,
@@ -302,20 +287,7 @@ export class AuditService {
       }
 
       const createdAtIso = new Date(row.createdAt).toISOString();
-      const recomputedAligned = computeAuditEntryHash({
-        prevHash: row.prevHash,
-        id: row.id,
-        seq: row.seq,
-        createdAtIso,
-        userId: row.userId,
-        action: row.action,
-        entity: row.entity,
-        entityId: row.entityId,
-        before: row.before,
-        after: row.after,
-        ip: row.ip,
-      });
-      const recomputedLegacyId = computeAuditEntryHash({
+      const recomputedCanonical = computeAuditEntryHash({
         prevHash: row.prevHash,
         id: row.id,
         createdAtIso,
@@ -326,23 +298,41 @@ export class AuditService {
         after: row.after,
         ip: row.ip,
       });
-      const recomputedMigrationSql = computeLegacyMigrationAuditHash({
-        prevHash: row.prevHash,
-        seq: row.seq,
-        createdAtIso,
-        userId: row.userId,
-        action: row.action,
-        entity: row.entity,
-        entityId: row.entityId,
-        before: row.before,
-        after: row.after,
-        ip: row.ip,
-      });
+      const recomputedMigrationPg = computeLegacyMigrationAuditHash(
+        {
+          prevHash: row.prevHash,
+          seq: row.seq,
+          createdAtIso,
+          userId: row.userId,
+          action: row.action,
+          entity: row.entity,
+          entityId: row.entityId,
+          before: row.before,
+          after: row.after,
+          ip: row.ip,
+        },
+        'pg',
+      );
+      const recomputedMigrationCanonical = computeLegacyMigrationAuditHash(
+        {
+          prevHash: row.prevHash,
+          seq: row.seq,
+          createdAtIso,
+          userId: row.userId,
+          action: row.action,
+          entity: row.entity,
+          entityId: row.entityId,
+          before: row.before,
+          after: row.after,
+          ip: row.ip,
+        },
+        'canonical',
+      );
 
       if (
-        recomputedAligned !== row.entryHash &&
-        recomputedLegacyId !== row.entryHash &&
-        recomputedMigrationSql !== row.entryHash
+        recomputedCanonical !== row.entryHash &&
+        recomputedMigrationPg !== row.entryHash &&
+        recomputedMigrationCanonical !== row.entryHash
       ) {
         return {
           valid: false,

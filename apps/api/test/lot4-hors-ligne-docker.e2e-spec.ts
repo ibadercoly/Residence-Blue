@@ -10,6 +10,7 @@ import {
   AuditService,
   computeAuditEntryHash,
   computeLegacyMigrationAuditHash,
+  formatPgJsonbText,
 } from '../src/common/audit/audit.service';
 import { DailyStaffController } from '../src/daily-staff/daily-staff.controller';
 import { SessionRevocationService } from '../src/auth/session-revocation.service';
@@ -72,11 +73,41 @@ describe('LOT 4 — Migrations, Audit SHA-256, Nginx SSE & Révocation SSE (e2e)
       expect(seedTs).toContain('mustChangePassword');
     });
 
-    it('aligne la formule SHA-256 du journal d’audit avec la migration 20261112180000 et détecte les altérations', async () => {
+    it('aligne la formule SHA-256 du journal d’audit avec les migrations (canonique et 20261112180000) et détecte les altérations', async () => {
       const createdAt = new Date('2026-12-03T12:00:00.000Z');
       const createdAtIso = createdAt.toISOString();
 
-      // Vérifier la correspondance stricte entre la formule SQL migration 20261112180000 et computeAuditEntryHash
+      // 1. Formule canonique des migrations 20261116* et d'AuditService (insensible à ON DELETE SET NULL)
+      const canonicalPayload = [
+        'GENESIS',
+        '11111111-1111-4111-8111-111111111111',
+        createdAtIso,
+        'TEST_ACTION',
+        'Reservation',
+        'res-1',
+        'null',
+        '{"ok":true}',
+        '127.0.0.1',
+      ].join('|');
+      const expectedCanonicalSha = crypto
+        .createHash('sha256')
+        .update(canonicalPayload, 'utf8')
+        .digest('hex');
+
+      const computedCanonical = computeAuditEntryHash({
+        prevHash: 'GENESIS',
+        id: '11111111-1111-4111-8111-111111111111',
+        createdAtIso,
+        action: 'TEST_ACTION',
+        entity: 'Reservation',
+        entityId: 'res-1',
+        before: null,
+        after: { ok: true },
+        ip: '127.0.0.1',
+      });
+      expect(computedCanonical).toBe(expectedCanonicalSha);
+
+      // 2. Formule historique exacte de la migration SQL 20261112180000 (seq + user_id + jsonb::text)
       const sqlPayload = [
         'GENESIS',
         '42',
@@ -86,40 +117,33 @@ describe('LOT 4 — Migrations, Audit SHA-256, Nginx SSE & Révocation SSE (e2e)
         'Reservation',
         'res-1',
         'null',
-        '{"ok":true}',
+        '{"ok": true}',
         '127.0.0.1',
       ].join('|');
-      const expectedSha = crypto.createHash('sha256').update(sqlPayload, 'utf8').digest('hex');
+      const expectedMigrationSha = crypto
+        .createHash('sha256')
+        .update(sqlPayload, 'utf8')
+        .digest('hex');
 
-      const computed = computeAuditEntryHash({
-        prevHash: 'GENESIS',
-        seq: 42,
-        createdAtIso,
-        userId: '11111111-1111-4111-8111-111111111111',
-        action: 'TEST_ACTION',
-        entity: 'Reservation',
-        entityId: 'res-1',
-        before: null,
-        after: { ok: true },
-        ip: '127.0.0.1',
-      });
-      expect(computed).toBe(expectedSha);
+      expect(formatPgJsonbText({ ok: true })).toBe('{"ok": true}');
+      const legacyComputed = computeLegacyMigrationAuditHash(
+        {
+          prevHash: 'GENESIS',
+          seq: 42,
+          createdAtIso,
+          userId: '11111111-1111-4111-8111-111111111111',
+          action: 'TEST_ACTION',
+          entity: 'Reservation',
+          entityId: 'res-1',
+          before: null,
+          after: { ok: true },
+          ip: '127.0.0.1',
+        },
+        'pg',
+      );
+      expect(legacyComputed).toBe(expectedMigrationSha);
 
-      const legacyComputed = computeLegacyMigrationAuditHash({
-        prevHash: 'GENESIS',
-        seq: 42,
-        createdAtIso,
-        userId: '11111111-1111-4111-8111-111111111111',
-        action: 'TEST_ACTION',
-        entity: 'Reservation',
-        entityId: 'res-1',
-        before: null,
-        after: { ok: true },
-        ip: '127.0.0.1',
-      });
-      expect(legacyComputed).toBe(expectedSha);
-
-      // Écrire une vraie entrée chaînée en base via AuditService et vérifier que seq est cohérent
+      // Écrire une vraie entrée chaînée en base via AuditService et vérifier que l'empreinte est générée
       const logged = await auditService.log({
         action: 'LOT4_AUDIT_CHAIN_CHECK',
         entity: 'AuditLog',
@@ -131,15 +155,63 @@ describe('LOT 4 — Migrations, Audit SHA-256, Nginx SSE & Révocation SSE (e2e)
       expect(logged.entryHash).toHaveLength(64);
       expect(typeof logged.seq).toBe('number');
 
-      // Vérifier qu'une altération simulée est détectée par verifyChain
-      const fakePrisma = {
+      // verifyChain valide une chaîne mixant l'ancienne migration 20261112180000 et les entrées canoniques suivantes
+      const mixedValidPrisma = {
         auditLog: {
           findMany: async () => [
             {
-              id: 'entry-1',
+              id: 'entry-mig',
+              seq: 42,
+              prevHash: 'GENESIS',
+              entryHash: expectedMigrationSha,
+              createdAt,
+              userId: '11111111-1111-4111-8111-111111111111',
+              action: 'TEST_ACTION',
+              entity: 'Reservation',
+              entityId: 'res-1',
+              before: null,
+              after: { ok: true },
+              ip: '127.0.0.1',
+            },
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              seq: 43,
+              prevHash: expectedMigrationSha,
+              entryHash: computeAuditEntryHash({
+                prevHash: expectedMigrationSha,
+                id: '22222222-2222-4222-8222-222222222222',
+                createdAtIso,
+                action: 'NEXT_ACTION',
+                entity: 'Reservation',
+                entityId: 'res-1',
+                before: null,
+                after: { step: 2 },
+                ip: '127.0.0.1',
+              }),
+              createdAt,
+              userId: null,
+              action: 'NEXT_ACTION',
+              entity: 'Reservation',
+              entityId: 'res-1',
+              before: null,
+              after: { step: 2 },
+              ip: '127.0.0.1',
+            },
+          ],
+        },
+      } as unknown as PrismaService;
+      const mixedVerifier = new AuditService(mixedValidPrisma);
+      expect((await mixedVerifier.verifyChain()).valid).toBe(true);
+
+      // Vérifier qu'une altération simulée est détectée par verifyChain
+      const tamperedPrisma = {
+        auditLog: {
+          findMany: async () => [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
               seq: 1,
               prevHash: 'GENESIS',
-              entryHash: expectedSha,
+              entryHash: expectedCanonicalSha,
               createdAt,
               userId: '11111111-1111-4111-8111-111111111111',
               action: 'TAMPERED_ACTION',
@@ -152,7 +224,7 @@ describe('LOT 4 — Migrations, Audit SHA-256, Nginx SSE & Révocation SSE (e2e)
           ],
         },
       } as unknown as PrismaService;
-      const verifier = new AuditService(fakePrisma);
+      const verifier = new AuditService(tamperedPrisma);
       const check = await verifier.verifyChain();
       expect(check.valid).toBe(false);
     });
