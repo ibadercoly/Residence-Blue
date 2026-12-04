@@ -52,7 +52,7 @@ test.describe('Planning - Fonctionnement Hors Ligne (Audit LOG-005)', () => {
     // 7. Vérification de la présence dans l'Outbox IndexedDB avec Idempotency-Key UUID
     const outboxItems = await page.evaluate(async () => {
       const db: IDBDatabase = await new Promise((resolve, reject) => {
-        const req = indexedDB.open('residence_blue_db', 2);
+        const req = indexedDB.open('residence_blue_db');
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });
@@ -85,7 +85,7 @@ test.describe('Planning - Fonctionnement Hors Ligne (Audit LOG-005)', () => {
     await expect.poll(async () => {
       return await page.evaluate(async (queuedId: string) => {
         const db: IDBDatabase = await new Promise((resolve, reject) => {
-          const req = indexedDB.open('residence_blue_db', 2);
+          const req = indexedDB.open('residence_blue_db');
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
         });

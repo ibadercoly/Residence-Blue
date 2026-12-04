@@ -153,6 +153,17 @@ export class FacturationService {
     this.successMessage.set(null);
   }
 
+  /** BUG-037 : passe par authService.authenticatedFetch (credentials: include + refresh sur 401) */
+  async apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    if (this.authService && typeof this.authService.authenticatedFetch === 'function') {
+      return this.authService.authenticatedFetch(input, init);
+    }
+    return fetch(input, {
+      credentials: 'include',
+      ...init,
+    });
+  }
+
   private buildCounterQueryString(params: {
     search?: string;
     filter?: BillingCounterFilter;
@@ -190,7 +201,7 @@ export class FacturationService {
 
     try {
       const query = this.buildCounterQueryString({ ...params, offset: 0, limit: params.limit ?? 50 });
-      const res = await fetch(`/api/invoices/counter?${query}`, {
+      const res = await this.apiFetch(`/api/invoices/counter?${query}`, {
         method: 'GET',
         headers: this.buildHeaders(),
         signal: controller.signal,
@@ -235,7 +246,7 @@ export class FacturationService {
         offset,
         limit: params.limit ?? 50,
       });
-      const res = await fetch(`/api/invoices/counter?${query}`, {
+      const res = await this.apiFetch(`/api/invoices/counter?${query}`, {
         method: 'GET',
         headers: this.buildHeaders(),
       });
@@ -314,7 +325,7 @@ export class FacturationService {
 
     try {
       const query = this.buildArchivesQueryString({ ...params, offset: 0, limit: params.limit ?? 50 });
-      const res = await fetch(`/api/invoices/archives?${query}`, {
+      const res = await this.apiFetch(`/api/invoices/archives?${query}`, {
         method: 'GET',
         headers: this.buildHeaders(),
         signal: controller.signal,
@@ -355,7 +366,7 @@ export class FacturationService {
     this.errorMessage.set(null);
     try {
       const query = this.buildArchivesQueryString({ ...params, offset, limit: params.limit ?? 50 });
-      const res = await fetch(`/api/invoices/archives?${query}`, {
+      const res = await this.apiFetch(`/api/invoices/archives?${query}`, {
         method: 'GET',
         headers: this.buildHeaders(),
       });
@@ -406,7 +417,7 @@ export class FacturationService {
     this.errorMessage.set(null);
 
     try {
-      const res = await fetch(`/api/invoices/${encodeURIComponent(id)}`, {
+      const res = await this.apiFetch(`/api/invoices/${encodeURIComponent(id)}`, {
         method: 'GET',
         headers: this.buildHeaders(),
         signal: controller.signal,
@@ -451,7 +462,7 @@ export class FacturationService {
     this.busyAction.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(`/api/invoices/${encodeURIComponent(invoiceId)}/lines`, {
+      const res = await this.apiFetch(`/api/invoices/${encodeURIComponent(invoiceId)}/lines`, {
         method: 'POST',
         headers: this.buildHeaders(),
         body: JSON.stringify(payload),
@@ -491,7 +502,7 @@ export class FacturationService {
     this.busyAction.set(true);
     this.clearMessages();
     try {
-      const res = await fetch('/api/invoices', {
+      const res = await this.apiFetch('/api/invoices', {
         method: 'POST',
         headers: this.buildHeaders(this.generateUuid()),
         body: JSON.stringify(payload),
@@ -518,7 +529,7 @@ export class FacturationService {
     this.busyAction.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(`/api/invoices/${encodeURIComponent(invoiceId)}/discount`, {
+      const res = await this.apiFetch(`/api/invoices/${encodeURIComponent(invoiceId)}/discount`, {
         method: 'PATCH',
         headers: this.buildHeaders(),
         body: JSON.stringify({ discountFcfa, ...(reason ? { reason } : {}) }),
@@ -562,13 +573,14 @@ export class FacturationService {
           'CREATE_INVOICE_PAYMENT',
           `/api/invoices/${invoiceId}/payments`,
           body,
+          idempotencyKey,
         );
         this.pendingOfflinePaymentKeys.update((arr) => [...arr, queued.idempotencyKey]);
         this.successMessage.set('Paiement enregistré hors ligne — en attente de synchronisation.');
         return true;
       }
 
-      const res = await fetch(`/api/invoices/${encodeURIComponent(invoiceId)}/payments`, {
+      const res = await this.apiFetch(`/api/invoices/${encodeURIComponent(invoiceId)}/payments`, {
         method: 'POST',
         headers: this.buildHeaders(idempotencyKey),
         body: JSON.stringify(body),
@@ -589,6 +601,7 @@ export class FacturationService {
           'CREATE_INVOICE_PAYMENT',
           `/api/invoices/${invoiceId}/payments`,
           body,
+          idempotencyKey,
         );
         this.pendingOfflinePaymentKeys.update((arr) => [...arr, queued.idempotencyKey]);
         this.successMessage.set('Paiement enregistré hors ligne — en attente de synchronisation.');
@@ -628,15 +641,17 @@ export class FacturationService {
         reconciledByOutbox = true;
       }
 
-      const paymentItems = all.filter(
-        (item) =>
-          item.type === 'CREATE_INVOICE_PAYMENT' &&
-          (item.status === SyncStatus.PENDING || item.status === SyncStatus.FAILED),
-      );
+      const paymentItems = all
+        .filter(
+          (item) =>
+            item.type === 'CREATE_INVOICE_PAYMENT' &&
+            (item.status === SyncStatus.PENDING || item.status === SyncStatus.FAILED),
+        )
+        .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 
       for (const item of paymentItems) {
         try {
-          const res = await fetch(item.endpoint, {
+          const res = await this.apiFetch(item.endpoint, {
             method: 'POST',
             headers: this.buildHeaders(item.idempotencyKey),
             body: JSON.stringify(item.payload),
@@ -681,7 +696,7 @@ export class FacturationService {
     this.busyAction.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(
+      const res = await this.apiFetch(
         `/api/invoices/${encodeURIComponent(invoiceId)}/payments/${encodeURIComponent(paymentId)}/reverse`,
         {
           method: 'POST',
@@ -712,7 +727,7 @@ export class FacturationService {
     this.busyAction.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(`/api/invoices/${encodeURIComponent(invoiceId)}/checkout`, {
+      const res = await this.apiFetch(`/api/invoices/${encodeURIComponent(invoiceId)}/checkout`, {
         method: 'POST',
         headers: this.buildHeaders(),
         body: JSON.stringify({
@@ -748,7 +763,7 @@ export class FacturationService {
     this.busyAction.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(`/api/invoices/${encodeURIComponent(invoiceId)}/credit-notes`, {
+      const res = await this.apiFetch(`/api/invoices/${encodeURIComponent(invoiceId)}/credit-notes`, {
         method: 'POST',
         headers: this.buildHeaders(),
         body: JSON.stringify({
@@ -777,7 +792,7 @@ export class FacturationService {
     try {
       const headers = this.buildHeaders();
       delete headers['Content-Type'];
-      const res = await fetch(url, { method: 'GET', headers });
+      const res = await this.apiFetch(url, { method: 'GET', headers });
       if (!res.ok) {
         this.errorMessage.set(await this.extractError(res, 'Téléchargement refusé ou indisponible.'));
         return false;
@@ -821,7 +836,7 @@ export class FacturationService {
   async loadTodayCashClosure(): Promise<void> {
     if (typeof fetch === 'undefined') return;
     try {
-      const res = await fetch('/api/billing/cash-closure/today', {
+      const res = await this.apiFetch('/api/billing/cash-closure/today', {
         method: 'GET',
         headers: this.buildHeaders(),
       });
@@ -841,7 +856,7 @@ export class FacturationService {
     this.submittingCashClosure.set(true);
     this.clearMessages();
     try {
-      const res = await fetch('/api/billing/cash-closure', {
+      const res = await this.apiFetch('/api/billing/cash-closure', {
         method: 'POST',
         headers: this.buildHeaders(),
         body: JSON.stringify({

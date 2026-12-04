@@ -95,6 +95,17 @@ export class SeminarService {
     };
   }
 
+  /** BUG-037 : passe par authService.authenticatedFetch (credentials: include + refresh sur 401) */
+  private async apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    if (this.authService && typeof this.authService.authenticatedFetch === 'function') {
+      return this.authService.authenticatedFetch(input, init);
+    }
+    return fetch(input, {
+      credentials: 'include',
+      ...init,
+    });
+  }
+
   private async extractError(res: Response, fallback: string): Promise<string> {
     try {
       const body = await res.json();
@@ -115,7 +126,7 @@ export class SeminarService {
 
   async loadCatalog(): Promise<SeminarCatalogPricesDto> {
     try {
-      const res = await fetch('/api/seminar-bookings/catalog', {
+      const res = await this.apiFetch('/api/seminar-bookings/catalog', {
         method: 'GET',
         headers: this.buildHeaders(),
       });
@@ -153,7 +164,7 @@ export class SeminarService {
     this.errorMessage.set(null);
     try {
       const qs = new URLSearchParams({ month: monthIso, includeCancelled: 'false' });
-      const res = await fetch(`/api/seminar-bookings?${qs.toString()}`, {
+      const res = await this.apiFetch(`/api/seminar-bookings?${qs.toString()}`, {
         method: 'GET',
         headers: this.buildHeaders(),
       });
@@ -212,7 +223,7 @@ export class SeminarService {
       if (params.excludeBookingId) {
         qs.set('excludeBookingId', params.excludeBookingId);
       }
-      const res = await fetch(`/api/seminar-bookings/quote?${qs.toString()}`, {
+      const res = await this.apiFetch(`/api/seminar-bookings/quote?${qs.toString()}`, {
         method: 'GET',
         headers: this.buildHeaders(),
       });
@@ -229,7 +240,7 @@ export class SeminarService {
     this.saving.set(true);
     this.clearMessages();
     try {
-      const res = await fetch('/api/seminar-bookings', {
+      const res = await this.apiFetch('/api/seminar-bookings', {
         method: 'POST',
         headers: this.buildHeaders(),
         body: JSON.stringify(payload),
@@ -263,7 +274,7 @@ export class SeminarService {
     this.saving.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(`/api/seminar-bookings/${encodeURIComponent(id)}`, {
+      const res = await this.apiFetch(`/api/seminar-bookings/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: this.buildHeaders(),
         body: JSON.stringify(payload),
@@ -296,7 +307,7 @@ export class SeminarService {
     this.saving.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(`/api/seminar-bookings/${encodeURIComponent(id)}/confirm`, {
+      const res = await this.apiFetch(`/api/seminar-bookings/${encodeURIComponent(id)}/confirm`, {
         method: 'POST',
         headers: this.buildHeaders(),
       });
@@ -325,7 +336,7 @@ export class SeminarService {
     this.saving.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(`/api/seminar-bookings/${encodeURIComponent(id)}/cancel`, {
+      const res = await this.apiFetch(`/api/seminar-bookings/${encodeURIComponent(id)}/cancel`, {
         method: 'POST',
         headers: this.buildHeaders(),
         body: JSON.stringify({ reason }),
@@ -354,7 +365,7 @@ export class SeminarService {
     this.saving.set(true);
     this.clearMessages();
     try {
-      const res = await fetch(`/api/seminar-bookings/${encodeURIComponent(id)}/invoice`, {
+      const res = await this.apiFetch(`/api/seminar-bookings/${encodeURIComponent(id)}/invoice`, {
         method: 'POST',
         headers: this.buildHeaders(),
       });
@@ -384,7 +395,7 @@ export class SeminarService {
 
   async fetchKitchenToday(): Promise<SeminarKitchenTodayDto | null> {
     try {
-      const res = await fetch('/api/seminar-bookings/kitchen/today', {
+      const res = await this.apiFetch('/api/seminar-bookings/kitchen/today', {
         method: 'GET',
         headers: this.buildHeaders(),
       });
@@ -397,7 +408,7 @@ export class SeminarService {
 
   async fetchAccueilToday(): Promise<SeminarAccueilTodayDto | null> {
     try {
-      const res = await fetch('/api/seminar-bookings/accueil/today', {
+      const res = await this.apiFetch('/api/seminar-bookings/accueil/today', {
         method: 'GET',
         headers: this.buildHeaders(),
       });
@@ -412,7 +423,7 @@ export class SeminarService {
     const q = query.trim();
     if (q.length < 2) return [];
     try {
-      const res = await fetch(`/api/guests?search=${encodeURIComponent(q)}`, {
+      const res = await this.apiFetch(`/api/guests?search=${encodeURIComponent(q)}`, {
         method: 'GET',
         headers: this.buildHeaders(),
       });

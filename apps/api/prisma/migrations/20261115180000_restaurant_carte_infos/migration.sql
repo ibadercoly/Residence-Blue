@@ -25,5 +25,17 @@ CREATE TABLE IF NOT EXISTS "order_events" (
 
 CREATE INDEX IF NOT EXISTS "order_events_order_id_created_at_idx" ON "order_events"("order_id", "created_at");
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "order_events" TO app_user;
-GRANT SELECT ON TABLE "order_events" TO app_readonly;
+-- BUG-019 : protéger les GRANT sur un volume PostgreSQL vierge si les rôles n'existent pas encore
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_owner') THEN
+    GRANT ALL PRIVILEGES ON TABLE "order_events" TO app_owner;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_user') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "order_events" TO app_user;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_readonly') THEN
+    GRANT SELECT ON TABLE "order_events" TO app_readonly;
+  END IF;
+END
+$$;

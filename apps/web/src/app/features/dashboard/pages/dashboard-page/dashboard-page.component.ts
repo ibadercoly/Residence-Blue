@@ -552,12 +552,14 @@ export class DashboardPageComponent {
         : `/api/reservations/${encodeURIComponent(reservationId)}/check-out`;
 
     try {
-      const headers = this.authService ? this.authService.getAuthHeaders() : {};
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        credentials: 'include',
-        headers,
-      });
+      const res =
+        this.authService && typeof this.authService.authenticatedFetch === 'function'
+          ? await this.authService.authenticatedFetch(endpoint, { method: 'POST' })
+          : await fetch(endpoint, {
+              method: 'POST',
+              credentials: 'include',
+              headers: this.authService ? this.authService.getAuthHeaders() : {},
+            });
 
       if (!res.ok) {
         const body = await res.json().catch(() => null);

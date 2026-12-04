@@ -98,7 +98,10 @@ export class HotelSettingsService {
     }
     if (typeof fetch === 'undefined') return;
     try {
-      const res = await fetch('/api/hotel-settings');
+      const res =
+        this.authService && typeof this.authService.authenticatedFetch === 'function'
+          ? await this.authService.authenticatedFetch('/api/hotel-settings', { method: 'GET' })
+          : await fetch('/api/hotel-settings', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         if (data && data.hotelName) {
@@ -118,26 +121,36 @@ export class HotelSettingsService {
   }
 
   async updateSettings(partial: Partial<HotelSettings>): Promise<{ settings: HotelSettings; syncPending: boolean }> {
+    const idempotencyKey = crypto.randomUUID();
     let response: Response;
     try {
       if (typeof fetch === 'undefined') throw new Error('Connexion indisponible');
-      response = await fetch('/api/hotel-settings', {
+      const init: RequestInit = {
         method: 'PATCH',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'Idempotency-Key': crypto.randomUUID(),
+          'Idempotency-Key': idempotencyKey,
           ...(this.authService ? this.authService.getAuthHeaders() : {}),
         },
         body: JSON.stringify(partial),
-      });
+      };
+      response =
+        this.authService && typeof this.authService.authenticatedFetch === 'function'
+          ? await this.authService.authenticatedFetch('/api/hotel-settings', init)
+          : await fetch('/api/hotel-settings', init);
     } catch {
       if (!this.idbService || !this.outboxService) {
         throw new Error('Enregistrement impossible : stockage hors ligne indisponible.');
       }
       this._settings.update((current) => ({ ...current, ...partial }));
       await this.cacheSettings(this._settings());
-      await this.outboxService.enqueue('PATCH_HOTEL_SETTINGS', '/api/hotel-settings', partial);
+      await this.outboxService.enqueue(
+        'PATCH_HOTEL_SETTINGS',
+        '/api/hotel-settings',
+        partial,
+        idempotencyKey,
+      );
       return { settings: this._settings(), syncPending: true };
     }
 

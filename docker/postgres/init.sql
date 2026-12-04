@@ -21,6 +21,9 @@
 SET password_encryption = 'scram-sha-256';
 ALTER SYSTEM SET password_encryption = 'scram-sha-256';
 
+-- BUG-019 : installer l'extension btree_gist en tant que superuser avant les migrations app_owner
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
 -- 1. Création des 3 rôles (sans mot de passe), puis attribution des mots de passe
 SELECT 'CREATE ROLE app_owner NOLOGIN'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_owner') \gexec

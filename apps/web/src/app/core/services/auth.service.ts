@@ -13,6 +13,11 @@ import {
   hasSpecialPermission,
   isDirectorAccount,
 } from '@residence-blue/shared';
+import {
+  clearEncryptedOfflineSession,
+  loadEncryptedOfflineSession,
+  saveEncryptedOfflineSession,
+} from './offline-auth-session.util';
 
 export interface AuthUser {
   id: string;
@@ -74,12 +79,16 @@ export class AuthService {
   private activityListenersBound = false;
 
   private readonly _user = signal<AuthUser | null>(null);
+  private readonly _offlineSessionActive = signal<boolean>(false);
   private readonly _isLoading = signal<boolean>(false);
   private readonly _error = signal<string | null>(null);
   private readonly _inactivityExpired = signal<boolean>(false);
 
   readonly currentUser = this._user.asReadonly();
-  readonly isAuthenticated = computed(() => this._user() !== null && this.accessToken !== null);
+  readonly isOfflineSession = this._offlineSessionActive.asReadonly();
+  readonly isAuthenticated = computed(
+    () => this._user() !== null && (this.accessToken !== null || this._offlineSessionActive()),
+  );
   readonly currentRole = computed<Role | null>(() => this._user()?.role ?? null);
   readonly isDirector = computed(() => {
     const u = this._user();
@@ -178,6 +187,12 @@ export class AuthService {
       for (const evt of ['mousemove', 'keydown', 'mousedown', 'touchstart', 'scroll']) {
         window.addEventListener(evt, onUserActivity, { passive: true });
       }
+      // BUG-018 : au retour en ligne depuis une session hors-ligne, rafraîchir silencieusement le JWT
+      window.addEventListener('online', () => {
+        if (this._offlineSessionActive()) {
+          void this.refreshToken();
+        }
+      });
 
       this.inactivityInterval = setInterval(() => {
         if (!this.isAuthenticated()) return;
@@ -210,7 +225,9 @@ export class AuthService {
     this.accessTokenExpiresAtMs = Date.now() + ttlMs;
     this.lastActivityAtMs = Date.now();
     this._inactivityExpired.set(false);
+    this._offlineSessionActive.set(false);
     this._user.set(data.user);
+    void saveEncryptedOfflineSession(data.user);
     this.scheduleSilentRefresh(ttlMs);
     return data.user;
   }
@@ -248,6 +265,7 @@ export class AuthService {
   private clearInMemorySession(): void {
     this.accessToken = null;
     this.accessTokenExpiresAtMs = 0;
+    this._offlineSessionActive.set(false);
     if (this.refreshTimer) {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
@@ -302,6 +320,18 @@ export class AuthService {
     }
   }
 
+  private async tryRestoreOfflineSession(): Promise<boolean> {
+    const snap = await loadEncryptedOfflineSession();
+    if (!snap) return false;
+    this.accessToken = null;
+    this.accessTokenExpiresAtMs = 0;
+    this.lastActivityAtMs = Date.now();
+    this._inactivityExpired.set(false);
+    this._user.set(snap.user);
+    this._offlineSessionActive.set(true);
+    return true;
+  }
+
   async refreshToken(): Promise<boolean> {
     if (this.refreshInFlight) {
       return this.refreshInFlight;
@@ -309,13 +339,26 @@ export class AuthService {
 
     this.refreshInFlight = (async () => {
       try {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return await this.tryRestoreOfflineSession();
+        }
         if (typeof fetch === 'undefined') return false;
         const response = await fetch('/api/auth/refresh', {
           method: 'POST',
           credentials: 'include',
         });
         if (!response.ok) {
+          // Le Service Worker Angular (ngsw) renvoie 504/503/502 lorsque le serveur est inaccessible hors ligne
+          if (response.status === 502 || response.status === 503 || response.status === 504) {
+            const restored = await this.tryRestoreOfflineSession();
+            if (restored) {
+              return true;
+            }
+          }
           this.clearInMemorySession();
+          if (response.status === 401 || response.status === 403) {
+            void clearEncryptedOfflineSession();
+          }
           return false;
         }
         const body = await response.json().catch(() => null);
@@ -326,6 +369,11 @@ export class AuthService {
         this.applyAuthenticatedResponse(body);
         return true;
       } catch {
+        // BUG-018 : réseau indisponible -> restaurer la session locale chiffrée (valide 8h)
+        const restored = await this.tryRestoreOfflineSession();
+        if (restored) {
+          return true;
+        }
         this.clearInMemorySession();
         return false;
       } finally {
@@ -339,6 +387,7 @@ export class AuthService {
   async logout(reason?: 'inactivity' | 'manual' | 'revoked'): Promise<void> {
     const token = this.accessToken;
     this.clearInMemorySession();
+    void clearEncryptedOfflineSession();
     this._inactivityExpired.set(reason === 'inactivity');
 
     try {
@@ -369,16 +418,48 @@ export class AuthService {
     return headers;
   }
 
+  private normalizeHeaders(raw?: HeadersInit): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (!raw) return out;
+    if (typeof Headers !== 'undefined' && raw instanceof Headers) {
+      raw.forEach((v, k) => {
+        out[k] = v;
+      });
+      return out;
+    }
+    if (Array.isArray(raw)) {
+      for (const [k, v] of raw) {
+        out[k] = v;
+      }
+      return out;
+    }
+    for (const [k, v] of Object.entries(raw)) {
+      if (v !== undefined) {
+        out[k] = String(v);
+      }
+    }
+    return out;
+  }
+
   /**
    * Wrapper fetch centralisé : injecte le jeton Bearer en mémoire + credentials cookie,
    * et tente un rafraîchissement transparent sur 401 avant de rediriger vers /connexion.
    */
   async authenticatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
     this.recordActivity();
-    const firstHeaders = new Headers(init.headers || {});
+    // Si la session a été restaurée hors ligne et que le réseau est revenu, récupérer un JWT avant l'appel
+    if (
+      !this.getAccessToken() &&
+      this._offlineSessionActive() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
+      await this.refreshToken().catch(() => false);
+    }
+    const firstHeaders = this.normalizeHeaders(init.headers);
+    const hasAuth = Object.keys(firstHeaders).some((k) => k.toLowerCase() === 'authorization');
     const token = this.getAccessToken();
-    if (token && !firstHeaders.has('Authorization')) {
-      firstHeaders.set('Authorization', `Bearer ${token}`);
+    if (token && !hasAuth) {
+      firstHeaders['Authorization'] = `Bearer ${token}`;
     }
 
     const res = await fetch(input, {
@@ -400,10 +481,10 @@ export class AuthService {
       return res;
     }
 
-    const retryHeaders = new Headers(init.headers || {});
+    const retryHeaders = this.normalizeHeaders(init.headers);
     const nextToken = this.getAccessToken();
     if (nextToken) {
-      retryHeaders.set('Authorization', `Bearer ${nextToken}`);
+      retryHeaders['Authorization'] = `Bearer ${nextToken}`;
     }
     return fetch(input, {
       ...init,

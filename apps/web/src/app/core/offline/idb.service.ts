@@ -6,7 +6,7 @@ import { ModuleConfigService } from '../services/module-config.service';
 })
 export class IdbService {
   private readonly dbName = 'residence_blue_db';
-  private readonly dbVersion = 2;
+  private readonly dbVersion = 3;
   private dbPromise: Promise<IDBDatabase> | null = null;
   private readonly moduleConfig = inject(ModuleConfigService, { optional: true });
 
@@ -54,7 +54,7 @@ export class IdbService {
       const timeoutId = setTimeout(() => {
         this.dbPromise = null;
         reject(new Error('Délai dépassé lors de l’ouverture d’IndexedDB.'));
-      }, 400);
+      }, 2000);
 
       const request = indexedDB.open(this.dbName, this.dbVersion);
 
@@ -66,6 +66,10 @@ export class IdbService {
         }
         if (!db.objectStoreNames.contains('reservations')) {
           db.createObjectStore('reservations', { keyPath: 'id' });
+        }
+        // BUG-018 : création du magasin invoices pour le cache hors-ligne Facturation
+        if (!db.objectStoreNames.contains('invoices')) {
+          db.createObjectStore('invoices', { keyPath: 'id' });
         }
         if (!db.objectStoreNames.contains('hotelSettings')) {
           db.createObjectStore('hotelSettings', { keyPath: 'id' });

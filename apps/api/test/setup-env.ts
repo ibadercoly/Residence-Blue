@@ -49,3 +49,5 @@ if (rawDbUrl) {
 
 process.env.ENCRYPTION_MASTER_KEY ??=
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+process.env.SEED_INITIAL_PASSWORD ??= 'ThiesTeranga2024!';
+process.env.SEED_MUST_CHANGE_PASSWORD ??= 'false';

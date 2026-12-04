@@ -37,6 +37,17 @@ export class TariffsService {
     };
   }
 
+  /** BUG-037 : passe par authService.authenticatedFetch (credentials: include + refresh sur 401) */
+  private async apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    if (this.authService && typeof this.authService.authenticatedFetch === 'function') {
+      return this.authService.authenticatedFetch(input, init);
+    }
+    return fetch(input, {
+      credentials: 'include',
+      ...init,
+    });
+  }
+
   private persistCache(grid: TariffGridResponseDto): void {
     try {
       if (typeof localStorage !== 'undefined') {
@@ -84,7 +95,7 @@ export class TariffsService {
           extraServices: this.extraServices(),
         };
       }
-      const res = await fetch('/api/tariffs', {
+      const res = await this.apiFetch('/api/tariffs', {
         method: 'GET',
         credentials: 'include',
         headers: this.buildHeaders(),
@@ -114,7 +125,7 @@ export class TariffsService {
 
   async fetchActiveExtraServices(): Promise<ExtraServiceItemDto[]> {
     try {
-      const res = await fetch('/api/tariffs/extra-services', {
+      const res = await this.apiFetch('/api/tariffs/extra-services', {
         method: 'GET',
         credentials: 'include',
         headers: this.buildHeaders(),
@@ -156,7 +167,7 @@ export class TariffsService {
     }
 
     try {
-      const res = await fetch(`/api/tariffs/quote?${qs.toString()}`, {
+      const res = await this.apiFetch(`/api/tariffs/quote?${qs.toString()}`, {
         method: 'GET',
         credentials: 'include',
         headers: this.buildHeaders(),
@@ -175,7 +186,7 @@ export class TariffsService {
     this.errorMessage.set(null);
     this.successMessage.set(null);
     try {
-      const res = await fetch('/api/tariffs/grid', {
+      const res = await this.apiFetch('/api/tariffs/grid', {
         method: 'PUT',
         credentials: 'include',
         headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
@@ -212,7 +223,7 @@ export class TariffsService {
     this.errorMessage.set(null);
     this.successMessage.set(null);
     try {
-      const res = await fetch(`/api/tariffs/extra-services/${encodeURIComponent(id)}`, {
+      const res = await this.apiFetch(`/api/tariffs/extra-services/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         credentials: 'include',
         headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
@@ -245,7 +256,7 @@ export class TariffsService {
     this.errorMessage.set(null);
     this.successMessage.set(null);
     try {
-      const res = await fetch('/api/tariffs/extra-services', {
+      const res = await this.apiFetch('/api/tariffs/extra-services', {
         method: 'POST',
         credentials: 'include',
         headers: this.buildHeaders({ 'Content-Type': 'application/json' }),

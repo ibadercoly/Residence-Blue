@@ -62,6 +62,8 @@ const childEnv = {
   DATABASE_URL: e2eDatabaseUrl,
   PORT: e2ePort,
   CORS_ORIGIN: `http://localhost:${e2eWebPort},http://127.0.0.1:${e2eWebPort}`,
+  SEED_INITIAL_PASSWORD: process.env.SEED_INITIAL_PASSWORD || 'ThiesTeranga2024!',
+  SEED_MUST_CHANGE_PASSWORD: 'false',
 };
 
 // Peupler la base E2E séparée avant de démarrer l'API de test

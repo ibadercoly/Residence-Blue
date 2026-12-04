@@ -64,6 +64,33 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** Formate un JSON selon la représentation PostgreSQL `jsonb::text` (espaces après `:` et `,`, clés triées par longueur puis ordre lexicographique). */
+export function formatPgJsonbText(value: unknown): string {
+  if (value === null || value === undefined) {
+    return 'null';
+  }
+  if (value instanceof Date) {
+    return JSON.stringify(value.toISOString());
+  }
+  if (Array.isArray(value)) {
+    return '[' + value.map((item) => formatPgJsonbText(item)).join(', ') + ']';
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
+    return (
+      '{' +
+      entries
+        .map(([k, v]) => `${JSON.stringify(k)}: ${formatPgJsonbText(v)}`)
+        .join(', ') +
+      '}'
+    );
+  }
+  return JSON.stringify(value);
+}
+
+/** Formule canonique immuable (utilisée par AuditService et les migrations 20261116*, insensible à ON DELETE SET NULL sur user_id). */
 export function computeAuditEntryHash(params: {
   prevHash: string;
   id: string;
@@ -76,8 +103,8 @@ export function computeAuditEntryHash(params: {
   ip?: string | null;
 }): string {
   const payload = [
-    params.prevHash,
-    params.id,
+    params.prevHash || 'GENESIS',
+    params.id || '',
     params.createdAtIso,
     params.action,
     params.entity,
@@ -87,6 +114,38 @@ export function computeAuditEntryHash(params: {
     params.ip || '',
   ].join('|');
 
+  return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+}
+
+/** Formule historique de la migration SQL 20261112180000_securite_en_ligne (`seq` + `user_id` + `jsonb::text`). */
+export function computeLegacyMigrationAuditHash(
+  params: {
+    prevHash: string;
+    seq: number;
+    createdAtIso: string;
+    userId?: string | null;
+    action: string;
+    entity: string;
+    entityId?: string | null;
+    before?: unknown;
+    after?: unknown;
+    ip?: string | null;
+  },
+  jsonMode: 'pg' | 'canonical' = 'pg',
+): string {
+  const fmt = jsonMode === 'pg' ? formatPgJsonbText : canonicalJson;
+  const payload = [
+    params.prevHash || 'GENESIS',
+    String(params.seq),
+    params.createdAtIso,
+    params.userId || '',
+    params.action,
+    params.entity,
+    params.entityId || '',
+    fmt(params.before ?? null),
+    fmt(params.after ?? null),
+    params.ip || '',
+  ].join('|');
   return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
 }
 
@@ -227,10 +286,11 @@ export class AuditService {
         };
       }
 
-      const recomputed = computeAuditEntryHash({
+      const createdAtIso = new Date(row.createdAt).toISOString();
+      const recomputedCanonical = computeAuditEntryHash({
         prevHash: row.prevHash,
         id: row.id,
-        createdAtIso: new Date(row.createdAt).toISOString(),
+        createdAtIso,
         action: row.action,
         entity: row.entity,
         entityId: row.entityId,
@@ -238,8 +298,42 @@ export class AuditService {
         after: row.after,
         ip: row.ip,
       });
+      const recomputedMigrationPg = computeLegacyMigrationAuditHash(
+        {
+          prevHash: row.prevHash,
+          seq: row.seq,
+          createdAtIso,
+          userId: row.userId,
+          action: row.action,
+          entity: row.entity,
+          entityId: row.entityId,
+          before: row.before,
+          after: row.after,
+          ip: row.ip,
+        },
+        'pg',
+      );
+      const recomputedMigrationCanonical = computeLegacyMigrationAuditHash(
+        {
+          prevHash: row.prevHash,
+          seq: row.seq,
+          createdAtIso,
+          userId: row.userId,
+          action: row.action,
+          entity: row.entity,
+          entityId: row.entityId,
+          before: row.before,
+          after: row.after,
+          ip: row.ip,
+        },
+        'canonical',
+      );
 
-      if (recomputed !== row.entryHash) {
+      if (
+        recomputedCanonical !== row.entryHash &&
+        recomputedMigrationPg !== row.entryHash &&
+        recomputedMigrationCanonical !== row.entryHash
+      ) {
         return {
           valid: false,
           totalEntries: rows.length,

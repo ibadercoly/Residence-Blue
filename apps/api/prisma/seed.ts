@@ -89,7 +89,16 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
     );
   }
 
-  const defaultPasswordHash = await hashPassword('ThiesTeranga2024!');
+  // BUG-019 : aucun mot de passe en dur dans le code source — lecture obligatoire depuis l'environnement
+  const initialSeedPassword =
+    process.env.SEED_INITIAL_PASSWORD || process.env.SEED_DEFAULT_PASSWORD;
+  if (!initialSeedPassword || initialSeedPassword.trim().length < 12) {
+    throw new Error(
+      "[SEED] Variable d'environnement SEED_INITIAL_PASSWORD manquante ou trop courte (12 caractères min).",
+    );
+  }
+  const mustChangeOnFirstLogin = process.env.SEED_MUST_CHANGE_PASSWORD !== 'false';
+  const defaultPasswordHash = await hashPassword(initialSeedPassword);
 
   const existingPrimary = await customPrisma.user.findFirst({
     where: { isPrimaryAdmin: true },
@@ -104,6 +113,7 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
       role: Role.DIRECTION,
       isActive: true,
       isPrimaryAdmin: existingPrimary ? undefined : true,
+      mustChangePassword: mustChangeOnFirstLogin,
       starterProfile: directorAccess.starterProfile,
       screenAccess: directorAccess.screenAccess as any,
       specialPermissions: directorAccess.specialPermissions as any,
@@ -116,6 +126,7 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
       role: Role.DIRECTION,
       isActive: true,
       isPrimaryAdmin: !existingPrimary,
+      mustChangePassword: mustChangeOnFirstLogin,
       starterProfile: directorAccess.starterProfile,
       screenAccess: directorAccess.screenAccess as any,
       specialPermissions: directorAccess.specialPermissions as any,
@@ -188,6 +199,7 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
         jobTitle: acc.jobTitle,
         role: acc.role,
         isActive: true,
+        mustChangePassword: mustChangeOnFirstLogin,
         starterProfile: resolvedAccess.starterProfile,
         screenAccess: resolvedAccess.screenAccess as any,
         specialPermissions: resolvedAccess.specialPermissions as any,
@@ -199,6 +211,7 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
         jobTitle: acc.jobTitle,
         role: acc.role,
         isActive: true,
+        mustChangePassword: mustChangeOnFirstLogin,
         starterProfile: resolvedAccess.starterProfile,
         screenAccess: resolvedAccess.screenAccess as any,
         specialPermissions: resolvedAccess.specialPermissions as any,

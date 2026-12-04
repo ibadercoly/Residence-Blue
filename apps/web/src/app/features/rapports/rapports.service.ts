@@ -133,12 +133,17 @@ export class RapportsService {
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      const res = await fetch(`/api/rapports?periode=${encodeURIComponent(period)}`, {
+      const init: RequestInit = {
         method: 'GET',
         headers,
         credentials: 'include',
         cache: 'no-store',
-      });
+      };
+      const url = `/api/rapports?periode=${encodeURIComponent(period)}`;
+      const res =
+        this.auth && typeof this.auth.authenticatedFetch === 'function'
+          ? await this.auth.authenticatedFetch(url, init)
+          : await fetch(url, init);
 
       if (res.status === 403) {
         this._report.set(null);
@@ -194,12 +199,17 @@ export class RapportsService {
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      const res = await fetch(`/api/rapports/export/${format}?${query}`, {
+      const init: RequestInit = {
         method: 'GET',
         headers,
         credentials: 'include',
         cache: 'no-store',
-      });
+      };
+      const url = `/api/rapports/export/${format}?${query}`;
+      const res =
+        this.auth && typeof this.auth.authenticatedFetch === 'function'
+          ? await this.auth.authenticatedFetch(url, init)
+          : await fetch(url, init);
 
       if (!res.ok) {
         this._exportError.set(
