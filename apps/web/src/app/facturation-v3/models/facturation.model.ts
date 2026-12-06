@@ -157,6 +157,12 @@ export const BILLING_SHARED_TABLE_STYLES = `
     white-space: nowrap;
   }
 
+  @media (max-width: 767px) {
+    .rb-btn-sm {
+      min-height: 44px;
+    }
+  }
+
   .rb-btn-primary {
     background-color: #00666f;
     color: #ffffff;
@@ -236,13 +242,19 @@ export const BILLING_SHARED_TABLE_STYLES = `
   }
 
   .rb-table-grid {
-    display: grid;
+    display: none;
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.65fr) minmax(0, 1.25fr) minmax(0, 0.9fr) minmax(0, 0.95fr) minmax(0, 1.05fr) minmax(0, 1.6fr);
     gap: 8px;
     align-items: center;
     padding: 4px 12px;
     box-sizing: border-box;
     min-width: 0;
+  }
+
+  @media (min-width: 768px) {
+    .rb-table-grid {
+      display: grid;
+    }
   }
 
   .rb-table-row {

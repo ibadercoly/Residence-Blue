@@ -215,10 +215,17 @@ test.describe('Facturation V3 — E2E complet, Responsive & Rupture', () => {
       }));
       expect(ov.sw).toBeLessThanOrEqual(ov.cw);
       if (w === 360) {
+        await expect(page.locator('[data-testid="comptoir-table-header"]')).not.toBeVisible();
+        await expect(page.locator(`[data-testid="note-row-${invoiceId}"]`)).not.toBeVisible();
+        await expect(page.locator(`[data-testid="note-card-mobile-${invoiceId}"]`)).toBeVisible();
         await page.screenshot({
           path: path.join(compDir, 'actual_facturation_comptoir_mobile.png'),
           fullPage: false,
         });
+      } else {
+        await expect(page.locator('[data-testid="comptoir-table-header"]')).toBeVisible();
+        await expect(page.locator(`[data-testid="note-row-${invoiceId}"]`)).toBeVisible();
+        await expect(page.locator(`[data-testid="note-card-mobile-${invoiceId}"]`)).not.toBeVisible();
       }
     }
 
