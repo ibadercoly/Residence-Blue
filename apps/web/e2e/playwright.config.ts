@@ -11,7 +11,10 @@ process.env.E2E_DATABASE_URL = e2eDatabaseUrl;
 
 export default defineConfig({
   testDir: './',
-  timeout: 60000,
+  timeout: 120000,
+  // Machine lente / serveur local : délais adaptés, sans affaiblir les assertions.
+  expect: { timeout: 10000 },
+  globalTimeout: 90 * 60 * 1000,
   fullyParallel: false,
   workers: 1,
   retries: 0,

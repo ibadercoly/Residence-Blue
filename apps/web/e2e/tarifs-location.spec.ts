@@ -174,7 +174,8 @@ test.describe('Tarifs réels et côté location (E2E + responsive)', () => {
     // Sélectionner 3 nuits
     await page.getByTestId('duration-pill-3').click();
 
-    // Afficher toutes les chambres si besoin puis cliquer notre chambre Standard de test
+    // Attendre la fin du chargement initial des chambres libres puis afficher toutes les chambres si besoin
+    await expect(page.getByTestId('available-rooms-list')).toBeVisible({ timeout: 10000 });
     const showMore = page.getByTestId('show-more-rooms');
     if (await showMore.isVisible().catch(() => false)) {
       await showMore.click();

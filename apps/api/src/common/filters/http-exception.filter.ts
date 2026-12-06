@@ -34,6 +34,9 @@ export class SanitizedExceptionFilter implements ExceptionFilter {
 
       // Ne jamais exposer de messages techniques Prisma / SQL dans un 500 HTTP exception
       if (status >= 500) {
+        console.error(
+          `[API 500] ${request?.method || '?'} ${request?.url?.split('?')[0] || ''}: ${exception.name} (${exception.message})`,
+        );
         message = 'Une erreur interne est survenue.';
         error = 'Internal Server Error';
       }
@@ -49,6 +52,10 @@ export class SanitizedExceptionFilter implements ExceptionFilter {
     }
 
     // Erreur inattendue (Prisma, runtime, etc.) -> réponse générique sans détails internes
+    const errObj = exception as { name?: string; code?: string; message?: string } | null;
+    console.error(
+      `[API Unhandled 500] ${request?.method || '?'} ${request?.url?.split('?')[0] || ''}: ${errObj?.name || 'Error'} ${errObj?.code ? `[${errObj.code}] ` : ''}${errObj?.message || String(exception)}`,
+    );
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
       error: 'Internal Server Error',

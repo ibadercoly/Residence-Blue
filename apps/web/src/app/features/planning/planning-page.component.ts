@@ -38,7 +38,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
                 type="button"
                 (click)="acknowledgePlanningAlerts()"
                 data-testid="planning-live-alert-badge"
-                class="mt-2 inline-flex items-center gap-2 min-h-[36px] px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold shadow-xs hover:bg-emerald-100 transition-colors cursor-pointer"
+                class="mt-2 inline-flex items-center gap-2 min-h-[44px] px-3 py-2 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold shadow-xs hover:bg-emerald-100 transition-colors cursor-pointer"
               >
                 <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
                 <span>{{ roomAlertsCount() }} alerte(s) • {{ latestAlert.message }}</span>
@@ -53,7 +53,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-on-primary font-title-sm text-sm font-semibold shadow-sm hover:bg-primary-container hover:text-on-primary-container transition-all cursor-pointer shrink-0"
             >
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
-              <span>+ Nouvelle réservation</span>
+              <span>Nouvelle réservation</span>
             </button>
           }
         </div>
@@ -173,7 +173,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
               title="Semaine précédente"
               aria-label="Semaine précédente"
               data-testid="btn-prev-week"
-              class="w-8 h-8 rounded flex items-center justify-center text-on-surface hover:bg-surface-container hover:text-primary transition-colors cursor-pointer"
+              class="min-w-[44px] min-h-[44px] w-11 h-11 rounded flex items-center justify-center text-on-surface hover:bg-surface-container hover:text-primary transition-colors cursor-pointer"
             >
               <span class="material-symbols-outlined text-[18px]">chevron_left</span>
             </button>
@@ -181,7 +181,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
               type="button"
               (click)="planningService.navigateToday()"
               data-testid="btn-today"
-              class="px-2.5 h-8 rounded text-xs font-semibold bg-primary text-on-primary hover:bg-primary/90 transition-colors cursor-pointer"
+              class="px-3 min-h-[44px] h-11 rounded text-xs font-semibold bg-primary text-on-primary hover:bg-primary/90 transition-colors cursor-pointer"
             >
               Aujourd'hui
             </button>
@@ -191,7 +191,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
               title="Semaine suivante"
               aria-label="Semaine suivante"
               data-testid="btn-next-week"
-              class="w-8 h-8 rounded flex items-center justify-center text-on-surface hover:bg-surface-container hover:text-primary transition-colors cursor-pointer"
+              class="min-w-[44px] min-h-[44px] w-11 h-11 rounded flex items-center justify-center text-on-surface hover:bg-surface-container hover:text-primary transition-colors cursor-pointer"
             >
               <span class="material-symbols-outlined text-[18px]">chevron_right</span>
             </button>
@@ -228,8 +228,8 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
             (click)="planningService.setFilterMode('ALL')"
             data-testid="filter-all"
             [class]="planningService.filterMode() === 'ALL'
-              ? 'px-3 py-1 rounded bg-surface-container-lowest text-primary shadow-xs'
-              : 'px-3 py-1 rounded text-outline hover:text-on-surface'"
+              ? 'min-h-[44px] px-3 py-2 rounded bg-surface-container-lowest text-primary shadow-xs'
+              : 'min-h-[44px] px-3 py-2 rounded text-outline hover:text-on-surface'"
           >
             Toutes
           </button>
@@ -238,8 +238,8 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
             (click)="planningService.setFilterMode('FREE')"
             data-testid="filter-free"
             [class]="planningService.filterMode() === 'FREE'
-              ? 'px-3 py-1 rounded bg-surface-container-lowest text-primary shadow-xs'
-              : 'px-3 py-1 rounded text-outline hover:text-on-surface'"
+              ? 'min-h-[44px] px-3 py-2 rounded bg-surface-container-lowest text-primary shadow-xs'
+              : 'min-h-[44px] px-3 py-2 rounded text-outline hover:text-on-surface'"
           >
             Libres
           </button>
@@ -248,13 +248,28 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
             (click)="planningService.setFilterMode('OCCUPIED')"
             data-testid="filter-occupied"
             [class]="planningService.filterMode() === 'OCCUPIED'
-              ? 'px-3 py-1 rounded bg-surface-container-lowest text-primary shadow-xs'
-              : 'px-3 py-1 rounded text-outline hover:text-on-surface'"
+              ? 'min-h-[44px] px-3 py-2 rounded bg-surface-container-lowest text-primary shadow-xs'
+              : 'min-h-[44px] px-3 py-2 rounded text-outline hover:text-on-surface'"
           >
             Occupées
           </button>
         </div>
       </section>
+
+      <!-- Bandeau hors ligne : les actions restent possibles, elles partent dans l'outbox -->
+      @if (!networkService.isOnline()) {
+        <div
+          class="mb-4 p-3 rounded-xl bg-amber-50 text-amber-900 border border-amber-700/40 text-xs sm:text-sm font-medium flex items-center gap-2 shadow-xs"
+          role="status"
+          aria-live="polite"
+          data-testid="planning-offline-banner"
+        >
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">cloud_off</span>
+          <span>
+            Vous êtes hors ligne. Les modifications seront envoyées dès le retour du réseau.
+          </span>
+        </div>
+      }
 
       <!-- Feedback opérateur (Toast rapide) -->
       @if (planningService.feedbackMessage(); as feedback) {
@@ -519,7 +534,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
             class="px-4 py-3 rounded-full bg-primary text-on-primary font-bold shadow-lg flex items-center gap-2 text-sm hover:scale-105 active:scale-95 transition-all cursor-pointer"
           >
             <span class="material-symbols-outlined text-[20px]">add</span>
-            <span>+ Nouvelle réservation</span>
+            <span>Nouvelle réservation</span>
           </button>
         </div>
       </section>
@@ -561,7 +576,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
                 type="button"
                 (click)="planningService.closeDetail()"
                 data-testid="drawer-close-btn"
-                class="w-8 h-8 rounded-lg hover:bg-surface-container flex items-center justify-center text-outline hover:text-on-surface cursor-pointer"
+                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-lg hover:bg-surface-container flex items-center justify-center text-outline hover:text-on-surface cursor-pointer"
                 aria-label="Fermer le panneau"
               >
                 <span class="material-symbols-outlined text-[20px]">close</span>
@@ -666,8 +681,37 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
               variant="outline"
               color="danger"
               testId="drawer-btn-annuler"
-              (action)="onAnnuler(detail.id)"
+              (action)="requestCancel(detail.id)"
             ></app-action-button>
+
+            @if (pendingCancelId() === detail.id) {
+              <div
+                class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-2"
+                role="alertdialog"
+                aria-label="Confirmer l'annulation"
+                data-testid="drawer-cancel-confirm"
+              >
+                <p class="font-semibold">Voulez-vous vraiment annuler cette réservation ?</p>
+                <div class="flex flex-wrap gap-2 justify-end">
+                  <button
+                    type="button"
+                    (click)="dismissCancel()"
+                    class="min-h-[44px] px-4 rounded-lg border border-outline-variant/40 bg-surface-container-lowest text-on-surface font-semibold cursor-pointer"
+                    data-testid="drawer-btn-cancel-dismiss"
+                  >
+                    Non, garder
+                  </button>
+                  <button
+                    type="button"
+                    (click)="onAnnuler(detail.id)"
+                    class="min-h-[44px] px-4 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold cursor-pointer"
+                    data-testid="drawer-btn-cancel-confirm"
+                  >
+                    Oui, annuler
+                  </button>
+                </div>
+              </div>
+            }
           </div>
         </aside>
       }
@@ -684,6 +728,8 @@ export class PlanningPageComponent {
 
   /** Choix mémorisé entre « Chambres » et « Salle de séminaire » */
   readonly activePlanningTab = signal<'rooms' | 'seminar'>('rooms');
+  /** Réservation en attente de confirmation d'annulation (confirmation intégrée). */
+  readonly pendingCancelId = signal<string | null>(null);
 
   constructor(
     planningService?: PlanningService,
@@ -870,28 +916,32 @@ export class PlanningPageComponent {
     this.planningService.toggleCheckInCheckOut(reservationId);
   }
 
-  onAnnuler(reservationId: string): void {
-    const confirmCancel =
-      typeof window !== 'undefined' && typeof window.confirm === 'function'
-        ? window.confirm('Voulez-vous vraiment annuler cette réservation ?')
-        : true;
+  /** Ouvre la confirmation intégrée (plus de window.confirm natif). */
+  requestCancel(reservationId: string): void {
+    this.pendingCancelId.set(reservationId);
+  }
 
-    if (confirmCancel) {
-      this.planningService.cancelReservation(reservationId);
-    }
+  dismissCancel(): void {
+    this.pendingCancelId.set(null);
+  }
+
+  /** Annulation effective, appelée après confirmation dans le tiroir. */
+  onAnnuler(reservationId: string): void {
+    this.pendingCancelId.set(null);
+    this.planningService.cancelReservation(reservationId);
   }
 
   getReservationColorClass(status: ReservationStatusType): string {
     switch (status) {
       case 'EN_SEJOUR':
-        return 'bg-emerald-100 text-emerald-950 border border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-200';
+        return 'bg-emerald-100 text-emerald-950 border border-emerald-300';
       case 'DEPART_AUJ':
       case 'CHECKOUT':
-        return 'bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-900/40 dark:text-amber-200';
+        return 'bg-amber-100 text-amber-950 border border-amber-300';
       case 'CONFIRME':
       case 'ARRIVEE_AUJ':
       default:
-        return 'bg-blue-100 text-blue-900 border border-blue-300 dark:bg-blue-900/40 dark:text-blue-200';
+        return 'bg-blue-100 text-blue-900 border border-blue-300';
     }
   }
 

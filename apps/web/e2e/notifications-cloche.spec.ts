@@ -209,9 +209,14 @@ test.describe('Notifications dans la cloche (deux navigateurs, temps réel, acce
       );
       const cookHeaders = await getApiAuthHeaders(request, cookUser.email, cookUser.password);
 
-      // 0. Sécurité : le cuisinier ne reçoit rien dans la cloche (403 sur API)
+      // 0. Sécurité (BUG-025) : le cuisinier peut consulter ses propres notifications,
+      // mais il ne reçoit jamais les alertes Restaurant dans la cloche.
       const cookNotifRes = await request.get('/api/notifications', { headers: cookHeaders });
-      expect(cookNotifRes.status()).toBe(403);
+      expect(cookNotifRes.status()).toBe(200);
+      const cookNotifBody = (await cookNotifRes.json()) as {
+        items: Array<{ category: string }>;
+      };
+      expect(cookNotifBody.items.some((n) => n.category === 'RESTAURANT')).toBe(false);
 
       const loginUi = async (pg: Page, email: string, password: string, urlRegex: RegExp) => {
         await pg.goto('/connexion', { waitUntil: 'domcontentloaded' });
@@ -418,8 +423,11 @@ test.describe('Notifications dans la cloche (deux navigateurs, temps réel, acce
       await expect(highlightedRow).toBeVisible({ timeout: 10000 });
       await expect(highlightedRow).toHaveAttribute('data-highlighted', 'true');
 
-      // Vérifier la synchro multi-appareils : Appareil 2 passe de 5 à 4 sans recharger
+      // Vérifier la synchro multi-appareils : Appareil 2 et Appareil 1 passent de 5 à 4 sans recharger
       await expect(device2Page.getByTestId('header-notifications-badge')).toHaveText('4', {
+        timeout: 8000,
+      });
+      await expect(assistantPage.getByTestId('header-notifications-badge')).toHaveText('4', {
         timeout: 8000,
       });
       await device2Page.getByTestId('header-notifications-btn').click();
@@ -437,12 +445,18 @@ test.describe('Notifications dans la cloche (deux navigateurs, temps réel, acce
             items: [{ name: 'Omelette nature', quantity: 1, unitPriceFcfa: 2000 }],
           },
         });
+        expect(res.status()).toBe(201);
         const ord = await res.json();
-        await request.patch(`/api/restaurant/orders/${ord.id}/status`, {
+        const patchRes = await request.patch(`/api/restaurant/orders/${ord.id}/status`, {
           headers: cookHeaders,
           data: { status: 'IN_PREPARATION', tempsPreparationMinutes: 10 },
         });
+        expect(patchRes.status()).toBe(200);
       }
+      const inboxAfterRes = await request.get('/api/notifications', { headers: assistantHeaders });
+      expect(inboxAfterRes.status()).toBe(200);
+      const inboxAfterBody = (await inboxAfterRes.json()) as { unreadCount: number };
+      expect(inboxAfterBody.unreadCount).toBeGreaterThanOrEqual(10);
       await expect(assistantPage.getByTestId('header-notifications-badge')).toHaveText('9+', {
         timeout: 10000,
       });

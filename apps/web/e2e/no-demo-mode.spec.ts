@@ -15,7 +15,7 @@ test.describe('Suppression du mode démonstration et continuité du planning (E2
     expect(homeText).not.toMatch(/démonstration/i);
     expect(homeText).not.toMatch(/réinitialiser/i);
 
-    await page.goto('/planning', { waitUntil: 'networkidle' });
+    await page.goto('/planning', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="planning-page"]')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-testid="planning-desktop-grid"]')).toBeVisible({
       timeout: 15_000,

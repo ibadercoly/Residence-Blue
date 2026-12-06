@@ -146,7 +146,7 @@ test.describe('Commit 1 : Verrouillage du profil Ménage, navigation et masquage
       await expect(page.locator('[data-testid="header-global-search"]')).toHaveCount(0);
 
       // Aucun prix FCFA affiché sur l'écran Chambres
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('domcontentloaded');
       await expect(page.getByTestId('room-card-price')).toHaveCount(0);
       const bodyTextDesktop = await page.locator('main').innerText();
       expect(bodyTextDesktop).not.toContain('FCFA');

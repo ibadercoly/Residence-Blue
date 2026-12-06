@@ -8,6 +8,7 @@ import {
   RoomStatus,
 } from '@prisma/client';
 import {
+  REAL_HOTEL_IDENTITY,
   SEED_ROOM_TYPES,
   SEED_ROOMS,
   getRoomImageUrl,
@@ -246,11 +247,11 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
       city: 'Thiès',
       neighborhood: 'Grand Standing',
       country: 'Sénégal',
-      fullAddress: 'Quartier Grand Standing • Thiès, Sénégal',
-      ninea: '004819230',
+      fullAddress: REAL_HOTEL_IDENTITY.fullAddress,
+      ninea: REAL_HOTEL_IDENTITY.ninea,
       rccm: 'SN-THS-2021-B-114',
-      supportPhone: '+221 33 957 00 00',
-      supportEmail: 'support@residenceblue.sn',
+      supportPhone: REAL_HOTEL_IDENTITY.supportPhone,
+      supportEmail: REAL_HOTEL_IDENTITY.supportEmail,
       roomCount: 12,
       restaurantName: 'La Teranga',
       currency: 'XOF',
@@ -440,7 +441,7 @@ export async function seedAll(customPrisma: PrismaClient = prisma) {
         status: ReservationStatus.CONFIRMED,
         depositFcfa: 200000,
         totalFcfa: 390000,
-        notes: 'Bungalow Terrasse',
+        notes: 'Chambre Confort Terrasse',
       },
     });
   }

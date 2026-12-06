@@ -1,136 +1,136 @@
 import { test, expect } from '@playwright/test';
-import { loginViaUi } from './auth-e2e.helper';
+import { createE2eUser, deleteE2eUsers, getApiAuthHeaders, loginViaUi } from './auth-e2e.helper';
 
+/**
+ * Écran Fiche Profil Client (/clients/:id) — Clients V2.
+ *
+ * Anciennement héritage V1 (`/clients/c1`, `client-profile-container`, onglets…).
+ * Clients V2 : `/clients` ouvre l'annuaire, les fiches utilisent des UUID réels
+ * créés par API, aucune redirection `/clients -> /clients/c1`, pièce d'identité
+ * masquée `****XXXX` + révélation, note interne auto-enregistrée.
+ */
 test.describe('Écran Fiche Profil Client (/clients/:id)', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginViaUi(page, 'fatou.ndiaye@residenceblue.sn', 'ThiesTeranga2024!');
-    await page.goto('/clients/c1', { waitUntil: 'networkidle' });
+  let dirUser = { email: '', password: '' };
+  let guestId = '';
+
+  test.beforeAll(async ({ request }) => {
+    dirUser = createE2eUser('DIRECTION');
+    const headers = await getApiAuthHeaders(request, dirUser.email, dirUser.password);
+    const res = await request.post('/api/guests', {
+      headers,
+      data: {
+        civility: 'M.',
+        fullName: 'M. Mamadou Diop',
+        phone: '+221 77 123 45 67',
+        idDocumentType: 'PASSPORT',
+        idDocumentNumber: 'SN-982341-B',
+        internalNote: 'Voyageur très ponctuel.',
+      },
+    });
+    expect(res.ok()).toBe(true);
+    const created = (await res.json()) as { id: string };
+    guestId = created.id;
+    expect(guestId).toBeTruthy();
   });
 
-  test('devrait rediriger /clients vers /clients/c1', async ({ page }) => {
-    await page.goto('/clients', { waitUntil: 'networkidle' });
-    await expect(page).toHaveURL(/\/clients\/c1/);
+  test.afterAll(async ({ request }) => {
+    if (guestId && dirUser.email) {
+      try {
+        const headers = await getApiAuthHeaders(request, dirUser.email, dirUser.password);
+        await request.delete(`/api/guests/${guestId}`, { headers });
+      } catch {}
+    }
+    if (dirUser.email) deleteE2eUsers([dirUser.email]);
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await loginViaUi(page, dirUser.email, dirUser.password);
+  });
+
+  test('devrait ouvrir l\'annuaire Clients V2 sur /clients sans redirection et afficher la fiche sur UUID réel', async ({ page }) => {
+    // /clients ouvre l'annuaire Clients V2 (aucune redirection vers /clients/c1)
+    await page.goto('/clients', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="clients-v2-root"]')).toBeVisible();
+    await expect(page.locator('[data-testid="directory-pane"]')).toBeVisible();
+    await expect(page).toHaveURL(/\/clients$/);
+    await expect(page).not.toHaveURL(/\/clients\/c1/);
+
+    // Fiche sur UUID réel créé par API
+    await page.goto(`/clients/${guestId}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="client-detail-panel"]')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/clients/${guestId}$`));
   });
 
   test('devrait afficher l\'en-tête et les informations principales du voyageur', async ({ page }) => {
-    const container = page.locator('[data-testid="client-profile-container"]');
+    await page.goto(`/clients/${guestId}`, { waitUntil: 'domcontentloaded' });
+
+    const container = page.locator('[data-testid="client-detail-panel"]');
     await expect(container).toBeVisible();
 
-    // Fil d'Ariane et identité
-    await expect(page.locator('h1')).toContainText('Fiche Voyageur');
-    await expect(page.locator('[data-testid="guest-fullname"]')).toContainText('M. Mamadou Diop');
-    await expect(page.getByText('VIP Gold').first()).toBeVisible();
+    // Identité
+    await expect(page.locator('[data-testid="inline-display-fullName"]')).toContainText('M. Mamadou Diop');
 
-    // Chiffres clés de fidélité
-    await expect(page.locator('text=4 séjours')).toBeVisible();
-    await expect(page.locator('text=18 nuits')).toBeVisible();
-    await expect(page.locator('[data-testid="total-spent-amount"]')).toContainText('850');
-    await expect(page.locator('[data-testid="total-spent-amount"]').locator('..')).toContainText('FCFA');
+    // Historique des séjours (client sans séjour : bloc + compteur à zéro)
+    await expect(page.locator('[data-testid="stays-empty"]')).toBeVisible();
+    await expect(container).toContainText('Séjours (0)');
 
-    // Équivalent en euros (taux fixe 1 EUR = 655.957 FCFA)
-    await expect(page.locator('[data-testid="euro-conversion-display"]')).toContainText('5 870 €');
+    // Note interne
+    await expect(page.locator('[data-testid="internal-note-input"]')).toBeVisible();
+
+    // Aucun montant décimal en FCFA
+    const allText = await container.innerText();
+    expect(/\d+[,.]\d+\s*FCFA/i.test(allText)).toBe(false);
   });
 
-  test('devrait masquer le passeport par défaut et permettre de l\'afficher puis le re-masquer', async ({ page }) => {
-    const passportField = page.locator('[data-testid="passport-number-display"]');
-    const toggleBtn = page.locator('[data-testid="toggle-passport-btn"]');
+  test('devrait masquer la pièce d\'identité par défaut et permettre de l\'afficher puis de la re-masquer', async ({ page }) => {
+    await page.goto(`/clients/${guestId}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="client-detail-panel"]')).toBeVisible();
 
-    // Masqué par défaut
-    await expect(passportField).toContainText('SN••••••1-B');
+    const docField = page.locator('[data-testid="inline-display-idDocumentNumber"]');
+    const toggleBtn = page.locator('[data-testid="reveal-document-btn"]');
+
+    // Masqué par défaut : jamais le numéro complet, format ****XXXX
+    await expect(docField).not.toContainText('SN-982341-B');
+    const maskedText = (await docField.textContent()) ?? '';
+    expect(maskedText).not.toContain('982341');
+    expect(maskedText).toMatch(/\*{4}/);
     await expect(toggleBtn).toHaveText('Afficher');
 
     // Révéler
     await toggleBtn.click();
-    await expect(passportField).toContainText('SN-982341-B');
+    await expect(docField).toContainText('SN-982341-B');
     await expect(toggleBtn).toHaveText('Masquer');
 
     // Re-masquer
     await toggleBtn.click();
-    await expect(passportField).toContainText('SN••••••1-B');
+    await expect(docField).not.toContainText('SN-982341-B');
     await expect(toggleBtn).toHaveText('Afficher');
   });
 
-  test('devrait indiquer clairement que les boutons de contact et scan sont inactifs (TODOs)', async ({ page }) => {
-    // Bouton de contact dropdown
-    const contactBtn = page.locator('[data-testid="btn-message-dropdown"]');
-    await contactBtn.click();
+  test('devrait enregistrer automatiquement la note interne et confirmer', async ({ page }) => {
+    await page.goto(`/clients/${guestId}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="client-detail-panel"]')).toBeVisible();
 
-    // Cliquer sur WhatsApp
-    const whatsappBtn = page.locator('[data-testid="btn-whatsapp"]');
-    await expect(whatsappBtn).toBeVisible();
-    await whatsappBtn.click();
-
-    const toast = page.locator('[data-testid="toast-notification"]');
-    await expect(toast).toBeVisible();
-    await expect(toast).toContainText('TODO notifications, nécessitent internet');
-
-    // Bouton Scan PDF
-    const scanBtn = page.locator('[data-testid="btn-scan-pdf"]');
-    await scanBtn.click();
-    await expect(toast).toContainText('TODO fonctionnalité d\'envoi sécurisé de fichiers');
-  });
-
-  test('devrait naviguer entre les 4 onglets fonctionnels', async ({ page }) => {
-    // 1. Onglet par défaut : Historique des séjours
-    await expect(page.locator('[data-testid="live-stay-banner"]')).toBeVisible();
-    await expect(page.locator('[data-testid="live-stay-banner"]')).toContainText('Ch. 301');
-    await expect(page.locator('[data-testid="live-stay-banner"]')).toContainText('280');
-    await expect(page.locator('[data-testid="live-stay-banner"]')).toContainText('FCFA');
-
-    // 2. Onglet Préférences & Habitudes
-    await page.locator('[data-testid="tab-preferences"]').click();
-    await expect(page.locator('[data-testid="tab-preferences-content"]')).toBeVisible();
-    await expect(page.locator('text=Réveil & Matin')).toBeVisible();
-    await expect(page.locator('text=Couchage & Confort')).toBeVisible();
-    await expect(page.locator('text=Transfert VIP')).toBeVisible();
-
-    // 3. Onglet Factures & Folios
-    await page.locator('[data-testid="tab-factures"]').click();
-    await expect(page.locator('[data-testid="tab-factures-content"]')).toBeVisible();
-    await expect(page.locator('text=#RB-2024-0894')).toBeVisible();
-    await expect(page.locator('text=#RB-2024-0211')).toBeVisible();
-
-    // 4. Onglet Notes & Conciergerie
-    await page.locator('[data-testid="tab-notes"]').click();
-    await expect(page.locator('[data-testid="tab-notes-content"]')).toBeVisible();
-  });
-
-  test('devrait permettre d\'ajouter une nouvelle note interne dynamiquement', async ({ page }) => {
-    // Basculer sur l'onglet Notes
-    await page.locator('[data-testid="tab-notes"]').click();
-    await expect(page.locator('[data-testid="tab-notes-content"]')).toBeVisible();
-
-    const noteInput = page.locator('[data-testid="input-tab-note"]');
-    const submitBtn = page.locator('[data-testid="btn-save-tab-note"]');
-
+    const noteInput = page.locator('[data-testid="internal-note-input"]');
     const testNoteText = 'Voyageur très ponctuel pour le départ à 06h30 vers AIBD.';
     await noteInput.fill(testNoteText);
-    await submitBtn.click();
+    await noteInput.blur();
 
-    // Toast de confirmation
-    const toast = page.locator('[data-testid="toast-notification"]');
-    await expect(toast).toBeVisible();
-    await expect(toast).toContainText('Consigne enregistrée dans le dossier voyageur');
-
-    // La note apparaît dans l'onglet des notes
-    await expect(page.locator('[data-testid="tab-notes-content"]')).toContainText(testNoteText);
+    // Confirmation d'enregistrement + valeur conservée
+    await expect(page.locator('[data-testid="save-feedback"]')).toBeVisible();
+    await expect(noteInput).toHaveValue(testNoteText);
   });
 
-  test('devrait ouvrir la modale compacte de réservation depuis la fiche client', async ({ page }) => {
-    const newResaBtn = page.locator('[data-testid="btn-new-reservation-guest"]');
-    await newResaBtn.click();
+  test('devrait exposer le menu d\'actions du client (coordonnées, suppression protégée)', async ({ page }) => {
+    await page.goto(`/clients/${guestId}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="client-detail-panel"]')).toBeVisible();
 
-    const modal = page.locator('app-modal-shell');
-    await expect(modal).toBeVisible();
+    const menuBtn = page.locator('[data-testid="detail-menu-btn"]');
+    await expect(menuBtn).toBeVisible();
+    await menuBtn.click();
 
-    // Vérifier les dimensions compactes : largeur <= 960px
-    const boundingBox = await modal.locator('> div > div').first().boundingBox();
-    if (boundingBox) {
-      expect(boundingBox.width).toBeLessThanOrEqual(960);
-    }
-
-    // Fermer avec Échap
-    await page.keyboard.press('Escape');
-    await expect(modal).not.toBeVisible();
+    await expect(page.locator('[data-testid="detail-menu-dropdown"]')).toBeVisible();
+    await expect(page.locator('[data-testid="menu-copy-coords"]')).toBeVisible();
+    await expect(page.locator('[data-testid="menu-delete-guest"]')).toBeVisible();
   });
 });

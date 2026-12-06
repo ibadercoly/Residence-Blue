@@ -1,4 +1,5 @@
 import { Injectable, effect, inject, signal } from '@angular/core';
+import { REAL_HOTEL_IDENTITY } from '@residence-blue/shared';
 import { AuthService } from './auth.service';
 import { IdbService } from '../offline/idb.service';
 import { OutboxService } from '../offline/outbox.service';
@@ -54,11 +55,11 @@ export class HotelSettingsService {
     city: 'Thiès',
     neighborhood: 'Grand Standing',
     country: 'Sénégal',
-    fullAddress: 'Quartier Grand Standing • Thiès, Sénégal',
-    ninea: '004819230',
+    fullAddress: REAL_HOTEL_IDENTITY.fullAddress,
+    ninea: REAL_HOTEL_IDENTITY.ninea,
     rccm: 'SN-THS-2021-B-114',
-    supportPhone: '+221 33 957 00 00',
-    supportEmail: 'support@residenceblue.sn',
+    supportPhone: REAL_HOTEL_IDENTITY.supportPhone,
+    supportEmail: REAL_HOTEL_IDENTITY.supportEmail,
     roomCount: 12,
     restaurantName: 'La Teranga',
     currency: 'XOF',

@@ -46,7 +46,7 @@ test.describe('Photos des 12 Chambres - Affichage, Unicité, Poids et Mode Hors 
       }
     });
 
-    await page.goto('/chambres', { waitUntil: 'networkidle' });
+    await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
 
     // Aucune requête vers des domaines externes
     expect(externalRequests).toEqual([]);
@@ -88,7 +88,7 @@ test.describe('Photos des 12 Chambres - Affichage, Unicité, Poids et Mode Hors 
     test.slow();
     await loginViaUi(page, 'fatou.ndiaye@residenceblue.sn', 'ThiesTeranga2024!');
     // 1. Premier chargement en ligne pour charger toutes les photos dans le cache du navigateur
-    await page.goto('/chambres', { waitUntil: 'networkidle' });
+    await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
     const cards = page.locator('app-room-status-card');
     await expect(cards).toHaveCount(12);
 
@@ -128,36 +128,5 @@ test.describe('Photos des 12 Chambres - Affichage, Unicité, Poids et Mode Hors 
 
     // Rétablissement réseau
     await context.setOffline(false);
-  });
-
-  test('Tableau de bord mobile : le bloc « État des 12 chambres » affiche les photos des chambres', async ({
-    page,
-  }) => {
-    test.skip(true, 'À relancer à la réactivation du module mobile_complete (V2)');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/tableau-de-bord', { waitUntil: 'networkidle' });
-
-    const matrixCards = page.locator('#roomsMatrix > div');
-    await expect(matrixCards).toHaveCount(12);
-
-    const mobilePhotos = new Set<string>();
-
-    for (let i = 0; i < 12; i++) {
-      const card = matrixCards.nth(i);
-      await card.scrollIntoViewIfNeeded();
-      const img = card.locator('img');
-      await expect(img).toBeVisible();
-
-      await expect.poll(async () => {
-        return await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0);
-      }, { timeout: 5000 }).toBe(true);
-
-      const src = await img.getAttribute('src');
-      expect(src).toBeTruthy();
-      mobilePhotos.add(src!);
-    }
-
-    // 12 photos distinctes sur mobile
-    expect(mobilePhotos.size).toBe(12);
   });
 });

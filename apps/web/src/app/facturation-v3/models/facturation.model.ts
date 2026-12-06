@@ -124,7 +124,7 @@ export const BILLING_SHARED_TABLE_STYLES = `
   }
 
   .rb-btn {
-    min-height: 42px;
+    min-height: 44px;
     padding: 8px 14px;
     border-radius: 8px;
     font-weight: 700;
@@ -178,7 +178,7 @@ export const BILLING_SHARED_TABLE_STYLES = `
   }
 
   .rb-pill {
-    min-height: 36px;
+    min-height: 44px;
     padding: 6px 14px;
     border-radius: 999px;
     font-size: 13px;

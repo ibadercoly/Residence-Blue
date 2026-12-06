@@ -160,7 +160,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
             {{ activeOrdersCount() > 1 ? 'commandes en cours' : 'commande en cours' }}
           </span>
 
-          @if (restaurant.sseConnected()) {
+          @if (restaurant.sseConnected() && restaurant.isOnline()) {
             <span
               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-sm whitespace-nowrap"
               data-testid="cuisine-sse-status"

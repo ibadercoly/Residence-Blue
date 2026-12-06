@@ -13,43 +13,60 @@ const targetDirs = [
   path.resolve(rootDir, 'apps/web/src/assets/images/chambres')
 ];
 
-const MAX_SIZE_BYTES = 250 * 1024; // Strictement < 250 Ko
+const MAX_SIZE_BYTES = 78 * 1024; // Strictement < 80 Ko (budget bundle)
 
-async function encodeWebpAdaptive(srcPath, width) {
-  let quality = 80;
-  let buffer = await sharp(srcPath)
-    .resize({ width, withoutEnlargement: true })
-    .webp({ quality, effort: 6 })
-    .toBuffer();
-
-  while (buffer.length >= MAX_SIZE_BYTES && quality > 40) {
-    quality -= 5;
-    buffer = await sharp(srcPath)
-      .resize({ width, withoutEnlargement: true })
-      .webp({ quality, effort: 6 })
+async function encodeWebpAdaptive(srcOrBuffer, width) {
+  let currentWidth = Math.min(width, 1280);
+  for (let pass = 0; pass < 4; pass++) {
+    let quality = 78;
+    let buffer = await sharp(srcOrBuffer)
+      .resize({ width: currentWidth, withoutEnlargement: true })
+      .webp({ quality, effort: 4 })
       .toBuffer();
+
+    while (buffer.length >= MAX_SIZE_BYTES && quality > 28) {
+      quality -= 8;
+      buffer = await sharp(srcOrBuffer)
+        .resize({ width: currentWidth, withoutEnlargement: true })
+        .webp({ quality, effort: 4 })
+        .toBuffer();
+    }
+    if (buffer.length < MAX_SIZE_BYTES) return buffer;
+    currentWidth = Math.max(480, Math.round(currentWidth * 0.8));
   }
-  return buffer;
+  return sharp(srcOrBuffer)
+    .resize({ width: 480, withoutEnlargement: true })
+    .webp({ quality: 28, effort: 4 })
+    .toBuffer();
 }
 
-async function encodeJpgAdaptive(srcPath, width) {
-  let quality = 80;
-  let buffer = await sharp(srcPath)
-    .resize({ width, withoutEnlargement: true })
-    .jpeg({ quality, mozjpeg: true })
-    .toBuffer();
-
-  while (buffer.length >= MAX_SIZE_BYTES && quality > 40) {
-    quality -= 5;
-    buffer = await sharp(srcPath)
-      .resize({ width, withoutEnlargement: true })
+async function encodeJpgAdaptive(srcOrBuffer, width) {
+  let currentWidth = Math.min(width, 1200);
+  for (let pass = 0; pass < 4; pass++) {
+    let quality = 78;
+    let buffer = await sharp(srcOrBuffer)
+      .resize({ width: currentWidth, withoutEnlargement: true })
       .jpeg({ quality, mozjpeg: true })
       .toBuffer();
+
+    while (buffer.length >= MAX_SIZE_BYTES && quality > 28) {
+      quality -= 8;
+      buffer = await sharp(srcOrBuffer)
+        .resize({ width: currentWidth, withoutEnlargement: true })
+        .jpeg({ quality, mozjpeg: true })
+        .toBuffer();
+    }
+    if (buffer.length < MAX_SIZE_BYTES) return buffer;
+    currentWidth = Math.max(480, Math.round(currentWidth * 0.8));
   }
-  return buffer;
+  return sharp(srcOrBuffer)
+    .resize({ width: 480, withoutEnlargement: true })
+    .jpeg({ quality: 28, mozjpeg: true })
+    .toBuffer();
 }
 
 export async function optimizeImages() {
+  sharp.cache(false);
   if (!fs.existsSync(inputDir)) {
     throw new Error(`Dossier source introuvable : ${inputDir}`);
   }
@@ -84,7 +101,7 @@ export async function optimizeImages() {
 
     for (const v of variants) {
       if (v.buffer.length >= MAX_SIZE_BYTES) {
-        throw new Error(`Erreur : Le fichier ${v.name} dépasse le plafond (${(v.buffer.length / 1024).toFixed(1)} Ko >= 250 Ko)`);
+        throw new Error(`Erreur : Le fichier ${v.name} dépasse le plafond (${(v.buffer.length / 1024).toFixed(1)} Ko >= 78 Ko)`);
       }
 
       for (const dir of targetDirs) {
@@ -119,7 +136,40 @@ export async function optimizeImages() {
   console.log(`  ✓ chambre-fallback.webp -> ${(fallbackWebp.length / 1024).toFixed(1)} Ko`);
   console.log(`  ✓ chambre-fallback.jpg -> ${(fallbackJpg.length / 1024).toFixed(1)} Ko`);
 
-  console.log(`\nSuccès : Toutes les images optimisées sont générées et validées (< 250 Ko).`);
+  // 6. Re-compresser aussi les visuels d'en-tête / accueil > 78 Ko (BUG-048)
+  const rootAssetDirs = [
+    path.resolve(rootDir, 'apps/web/public/assets/images'),
+    path.resolve(rootDir, 'apps/web/src/assets/images')
+  ];
+  const primaryAssetsDir = rootAssetDirs[0];
+  if (fs.existsSync(primaryAssetsDir)) {
+    const standaloneFiles = fs
+      .readdirSync(primaryAssetsDir)
+      .filter((f) => f.endsWith('.webp') || f.endsWith('.jpg') || f.endsWith('.jpeg'));
+
+    for (const file of standaloneFiles) {
+      const srcPath = path.join(primaryAssetsDir, file);
+      const stat = fs.statSync(srcPath);
+      if (stat.size <= MAX_SIZE_BYTES) continue;
+
+      const inputBuf = fs.readFileSync(srcPath);
+      const meta = await sharp(inputBuf).metadata();
+      const targetWidth = meta.width || 1200;
+      const outBuf = file.endsWith('.webp')
+        ? await encodeWebpAdaptive(inputBuf, targetWidth)
+        : await encodeJpgAdaptive(inputBuf, targetWidth);
+
+      for (const dir of rootAssetDirs) {
+        const dest = path.join(dir, file);
+        if (fs.existsSync(path.dirname(dest))) {
+          fs.writeFileSync(dest, outBuf);
+        }
+      }
+      console.log(`  ✓ ${file} -> ${(outBuf.length / 1024).toFixed(1)} Ko`);
+    }
+  }
+
+  console.log(`\nSuccès : Toutes les images optimisées sont générées et validées (< 80 Ko).`);
 }
 
 if (process.argv[1] && process.argv[1].endsWith('optimiser-images.mjs')) {

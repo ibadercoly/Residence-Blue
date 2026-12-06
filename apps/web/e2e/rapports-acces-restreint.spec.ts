@@ -36,7 +36,7 @@ test.describe('Rapports — Accès strict Directeur & Comptable uniquement (E2E)
       createdEmails.push(u.email);
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      const landingPattern = prof.key === 'CUISINIER' ? /\/cuisine/ : /\/tableau-de-bord/;
+      const landingPattern = /\/(tableau-de-bord|restaurant|cuisine|chambres)$/;
       await loginAsRoleViaUi(page, u.email, u.password, landingPattern);
 
       await expect(page.locator('[data-testid="nav-rapports"]')).toHaveCount(0);

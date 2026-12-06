@@ -108,7 +108,7 @@ test.describe('Chambres - Suppression et Remplacement d\'Image', () => {
       await route.fallback();
     });
 
-    await page.goto('/chambres', { waitUntil: 'networkidle' });
+    await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="rooms-page-subtitle"]')).toContainText('2 chambres');
 
     // Ouvrir le menu ⋯ de la chambre 102
@@ -149,7 +149,7 @@ test.describe('Chambres - Suppression et Remplacement d\'Image', () => {
     await expect(cardImg).toHaveAttribute('src', newImageUrl);
 
     // Recharger la page pour tester la persistance
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
 
     const cardImgAfterReload = page.locator('app-room-status-card').filter({ hasText: '102' }).locator('img');
     await expect(cardImgAfterReload).toHaveAttribute('src', newImageUrl);
@@ -207,7 +207,7 @@ test.describe('Chambres - Suppression et Remplacement d\'Image', () => {
       await route.fallback();
     });
 
-    await page.goto('/chambres', { waitUntil: 'networkidle' });
+    await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
 
     // Compteur initial : 2 chambres
     const subtitle = page.locator('[data-testid="rooms-page-subtitle"]');
@@ -283,7 +283,7 @@ test.describe('Chambres - Suppression et Remplacement d\'Image', () => {
       await route.fallback();
     });
 
-    await page.goto('/chambres', { waitUntil: 'networkidle' });
+    await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
 
     // Ouvrir le menu puis la modale de suppression
     await page.locator('[data-testid="room-menu-btn-999"]').click();
@@ -350,7 +350,7 @@ test.describe('Chambres - Suppression et Remplacement d\'Image', () => {
       await route.fallback();
     });
 
-    await page.goto('/chambres', { waitUntil: 'networkidle' });
+    await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
 
     // Ouvrir le menu de la chambre 101
     await page.locator('[data-testid="room-menu-btn-101"]').click();
@@ -397,7 +397,7 @@ test.describe('Chambres - Suppression et Remplacement d\'Image', () => {
 
     for (const vp of viewports) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/chambres', { waitUntil: 'networkidle' });
+      await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
 
       const metrics = await page.evaluate(() => {
         return {

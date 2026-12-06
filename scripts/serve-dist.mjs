@@ -20,6 +20,15 @@ const mimeTypes = {
 
 const fileCache = new Map();
 
+// Durcissement : un serveur de test ne doit JAMAIS s'arrêter à cause d'une
+// erreur isolée. On journalise et on continue de servir.
+process.on('uncaughtException', (err) => {
+  console.error('[serve-dist] uncaughtException (processus conservé)', err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('[serve-dist] unhandledRejection (processus conservé)', err);
+});
+
 const server = http.createServer((req, res) => {
   // Proxy vers l'API backend si la requête commence par /api ou /health
   if (req.url.startsWith('/api') || req.url.startsWith('/health')) {
@@ -35,7 +44,19 @@ const server = http.createServer((req, res) => {
         connection: 'close',
       },
     }, (proxyRes) => {
-      res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      // Sécurité : une erreur amont ne doit pas tuer le serveur NI laisser la
+      // réponse ouverte indéfiniment. On termine proprement la réponse client.
+      proxyRes.on('error', (err) => {
+        console.error('[serve-dist] erreur flux amont', err.message);
+        if (req.aborted || res.writableEnded) return;
+        try { res.end(); } catch { /* connexion fermée */ }
+      });
+      try {
+        res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      } catch {
+        proxyRes.resume();
+        return;
+      }
       proxyRes.pipe(res);
     });
 
@@ -98,6 +119,8 @@ const server = http.createServer((req, res) => {
     res.end();
   }
 });
+
+server.on('error', (err) => console.error('[serve-dist] erreur serveur', err));
 
 server.listen(PORT, () => {
   console.log(`Serveur statique de production démarré sur http://localhost:${PORT}`);

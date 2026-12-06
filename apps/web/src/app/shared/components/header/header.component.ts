@@ -14,6 +14,7 @@ import { Router } from '@angular/router';
 import { ReservationModalService } from '../../../core/services/reservation-modal.service';
 import { AuthService, ConnectedSessionItem } from '../../../core/services/auth.service';
 import { RoomsService } from '../../../core/services/rooms.service';
+import { PlanningService } from '../../../core/services/planning.service';
 import { NotificationsService } from '../../../core/services/notifications.service';
 import { ModalShellComponent } from '../modal-shell/modal-shell.component';
 import {
@@ -23,6 +24,18 @@ import {
   getAuthorizedScreens,
   isKitchenAccount,
 } from '@residence-blue/shared';
+
+interface GlobalSearchResultItem {
+  kind: 'client' | 'room' | 'reservation';
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  icon: string;
+  route: string[];
+  roomNumber?: string;
+  guestName?: string;
+}
 
 @Component({
   selector: 'app-header',
@@ -101,8 +114,8 @@ import {
       role="banner"
     >
       @if (canUseGlobalSearch()) {
-        <!-- Global Search -->
-        <div class="flex items-center gap-gutter flex-1 max-w-xl min-w-0">
+        <!-- Global Search (BUG-036 : clients, chambres et réservations) -->
+        <div class="flex items-center gap-gutter flex-1 max-w-xl min-w-0 relative" data-testid="header-global-search-wrapper">
           <div class="relative w-full">
             <label for="global-search" class="sr-only">Rechercher une réservation, client, chambre</label>
             <span class="material-symbols-outlined absolute left-space-md top-1/2 -translate-y-1/2 text-outline text-[20px] pointer-events-none" aria-hidden="true">
@@ -111,10 +124,69 @@ import {
             <input
               id="global-search"
               data-testid="header-global-search"
-              class="w-full h-11 pl-11 pr-space-md rounded-xl bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-sm text-body-sm outline-none shadow-[0_2px_8px_rgba(10,37,64,0.04)] focus:ring-2 focus:ring-primary/20 transition-all"
+              class="w-full h-11 pl-11 pr-9 rounded-xl bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-sm text-body-sm outline-none shadow-[0_2px_8px_rgba(10,37,64,0.04)] focus:ring-2 focus:ring-primary/20 transition-all"
               placeholder="Rechercher une réservation, client, chambre..."
-              type="text"
+              type="search"
+              autocomplete="off"
+              [value]="globalSearchQuery()"
+              (input)="onGlobalSearchInput($event)"
+              (focus)="onGlobalSearchFocus()"
+              (keydown.enter)="onGlobalSearchEnter($event)"
             />
+            @if (globalSearchQuery()) {
+              <button
+                type="button"
+                (click)="clearGlobalSearch()"
+                aria-label="Effacer la recherche"
+                data-testid="header-global-search-clear"
+                class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-low flex items-center justify-center cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+              </button>
+            }
+
+            @if (isSearchDropdownOpen() && globalSearchQuery().trim().length >= 1) {
+              <div
+                data-testid="global-search-results"
+                role="listbox"
+                aria-label="Résultats de recherche rapide"
+                (click)="$event.stopPropagation()"
+                class="absolute left-0 right-0 top-[calc(100%+6px)] bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-2xl overflow-hidden z-50 max-h-[65dvh] overflow-y-auto"
+              >
+                @if (globalSearchLoading()) {
+                  <div class="px-4 py-3 text-sm text-on-surface-variant" data-testid="global-search-loading">
+                    Recherche en cours...
+                  </div>
+                } @else if (globalSearchResults().length === 0) {
+                  <div class="px-4 py-3 text-sm text-on-surface-variant" data-testid="global-search-empty">
+                    Aucun résultat pour « {{ globalSearchQuery().trim() }} ».
+                  </div>
+                } @else {
+                  <div class="divide-y divide-outline-variant/25">
+                    @for (item of globalSearchResults(); track item.kind + '-' + item.id) {
+                      <button
+                        type="button"
+                        role="option"
+                        [attr.data-testid]="'global-search-result-' + item.kind"
+                        (click)="selectGlobalSearchResult(item)"
+                        class="w-full min-h-[48px] px-4 py-2.5 text-left hover:bg-surface-container-low transition-colors flex items-center gap-3 cursor-pointer"
+                      >
+                        <span class="material-symbols-outlined text-[20px] text-primary shrink-0" aria-hidden="true">
+                          {{ item.icon }}
+                        </span>
+                        <div class="flex-1 min-w-0">
+                          <div class="text-sm font-semibold text-on-surface truncate">{{ item.title }}</div>
+                          <div class="text-xs text-on-surface-variant truncate">{{ item.subtitle }}</div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-surface-container-high text-on-surface-variant shrink-0">
+                          {{ item.badge }}
+                        </span>
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            }
           </div>
         </div>
       } @else {
@@ -171,14 +243,6 @@ import {
               }
             </button>
           </div>
-        } @else if (!isSingleScreenProfile()) {
-          <button
-            type="button"
-            class="relative w-12 h-12 min-w-[48px] min-h-[48px] rounded-xl bg-surface-container-lowest flex items-center justify-center text-on-surface-variant hover:text-on-surface shadow-[0_2px_8px_rgba(10,37,64,0.04)] transition-colors focus-visible:ring-2 focus-visible:ring-[#006875]"
-            aria-label="Notifications"
-          >
-            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">notifications</span>
-          </button>
         }
 
         <div class="h-8 w-px bg-surface-variant/60" aria-hidden="true"></div>
@@ -388,9 +452,9 @@ import {
       </div>
     </header>
 
-    <!-- Backdrop menu utilisateur -->
-    @if (isMenuOpen()) {
-      <div class="fixed inset-0 z-30" (click)="closeMenu()" aria-hidden="true"></div>
+    <!-- Backdrop menu utilisateur / recherche -->
+    @if (isMenuOpen() || isSearchDropdownOpen()) {
+      <div class="fixed inset-0 z-30" (click)="closeMenu(); closeGlobalSearch()" aria-hidden="true"></div>
     }
 
     <!-- Panneau Centre de Messages de la cloche (420 px desktop, plein écran < 600 px) -->
@@ -613,11 +677,17 @@ export class HeaderComponent implements OnInit, OnDestroy {
   readonly modalService = inject(ReservationModalService);
   readonly authService = inject(AuthService);
   readonly roomsService = inject(RoomsService, { optional: true });
+  readonly planningService = inject(PlanningService, { optional: true });
   readonly notificationsService = inject(NotificationsService, { optional: true });
   private readonly router = inject(Router, { optional: true });
 
   readonly isMenuOpen = signal<boolean>(false);
   readonly isNotificationsOpen = signal<boolean>(false);
+  readonly globalSearchQuery = signal<string>('');
+  readonly globalSearchLoading = signal<boolean>(false);
+  readonly globalSearchResults = signal<GlobalSearchResultItem[]>([]);
+  readonly isSearchDropdownOpen = signal<boolean>(false);
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
   readonly nowMs = signal<number>(Date.now());
   private relativeTimeTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -683,6 +753,10 @@ export class HeaderComponent implements OnInit, OnDestroy {
       clearInterval(this.relativeTimeTimer);
       this.relativeTimeTimer = null;
     }
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
   }
 
   @HostListener('window:keydown.escape')
@@ -692,6 +766,194 @@ export class HeaderComponent implements OnInit, OnDestroy {
     }
     if (this.isNotificationsOpen()) {
       this.closeNotifications();
+    }
+    if (this.isSearchDropdownOpen()) {
+      this.closeGlobalSearch();
+    }
+  }
+
+  onGlobalSearchInput(event: Event): void {
+    const val = (event.target as HTMLInputElement).value;
+    this.globalSearchQuery.set(val);
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    const trimmed = val.trim();
+    if (!trimmed) {
+      this.globalSearchResults.set([]);
+      this.isSearchDropdownOpen.set(false);
+      this.globalSearchLoading.set(false);
+      return;
+    }
+    this.isSearchDropdownOpen.set(true);
+    this.globalSearchLoading.set(true);
+    this.searchTimer = setTimeout(() => {
+      void this.executeGlobalSearch(trimmed);
+    }, 180);
+  }
+
+  onGlobalSearchFocus(): void {
+    if (this.globalSearchQuery().trim().length >= 1) {
+      this.isSearchDropdownOpen.set(true);
+    }
+  }
+
+  async onGlobalSearchEnter(event: Event): Promise<void> {
+    event.preventDefault();
+    const trimmed = this.globalSearchQuery().trim();
+    if (!trimmed) return;
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    this.isSearchDropdownOpen.set(true);
+    if (this.globalSearchLoading() || this.globalSearchResults().length === 0) {
+      await this.executeGlobalSearch(trimmed);
+    }
+    const first = this.globalSearchResults()[0];
+    if (first) {
+      await this.selectGlobalSearchResult(first);
+    }
+  }
+
+  clearGlobalSearch(): void {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    this.globalSearchQuery.set('');
+    this.globalSearchResults.set([]);
+    this.isSearchDropdownOpen.set(false);
+    this.globalSearchLoading.set(false);
+  }
+
+  closeGlobalSearch(): void {
+    this.isSearchDropdownOpen.set(false);
+  }
+
+  async selectGlobalSearchResult(item: GlobalSearchResultItem): Promise<void> {
+    this.closeGlobalSearch();
+    if (item.kind === 'room' && item.roomNumber && this.roomsService) {
+      this.roomsService.searchQuery.set(item.roomNumber);
+    }
+    if (item.kind === 'reservation' && this.planningService) {
+      this.planningService.searchQuery.set(item.guestName || '');
+      this.planningService.openDetail(item.id);
+    }
+    if (this.router) {
+      await this.router.navigate(item.route);
+    }
+  }
+
+  private async executeGlobalSearch(query: string): Promise<void> {
+    const qLower = query.toLowerCase();
+    const results: GlobalSearchResultItem[] = [];
+    const statusLabels: Record<string, string> = {
+      FREE: 'Libre',
+      CLEANING: 'À nettoyer',
+      OCCUPIED: 'Occupée',
+      MAINTENANCE: 'Hors service',
+    };
+
+    try {
+      // 1. Chambres (en mémoire ou via API selon accès)
+      if (this.authService.hasScreen('chambres', 'LECTURE')) {
+        if (this.roomsService && this.roomsService.activeRooms().length === 0) {
+          await this.roomsService.initRooms().catch(() => undefined);
+        }
+        const matchedRooms = (this.roomsService?.activeRooms() ?? [])
+          .filter(
+            (r) =>
+              r.number.toLowerCase().includes(qLower) ||
+              (r.category || '').toLowerCase().includes(qLower),
+          )
+          .slice(0, 4);
+        for (const room of matchedRooms) {
+          results.push({
+            kind: 'room',
+            id: room.id,
+            title: `Chambre ${room.number}`,
+            subtitle: `${room.category || 'Standard'} • ${statusLabels[room.status] || 'Disponible'}`,
+            badge: 'Chambre',
+            icon: 'bed',
+            route: ['/chambres'],
+            roomNumber: room.number,
+          });
+        }
+      }
+
+      // 2. Clients (/api/guests/search)
+      if (this.authService.hasScreen('clients', 'LECTURE') && typeof fetch !== 'undefined') {
+        try {
+          const res = await this.authService.authenticatedFetch(
+            `/api/guests/search?q=${encodeURIComponent(query)}&limit=4`,
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const items = Array.isArray(data?.items) ? data.items : [];
+            for (const g of items.slice(0, 4)) {
+              results.push({
+                kind: 'client',
+                id: g.id,
+                title: g.fullName,
+                subtitle: g.phone || 'Client Résidence Blue',
+                badge: 'Client',
+                icon: 'person',
+                route: ['/clients', g.id],
+              });
+            }
+          }
+        } catch {
+          // Hors ligne : repli silencieux
+        }
+      }
+
+      // 3. Réservations (PlanningService ou /api/reservations)
+      if (this.authService.hasScreen('planning', 'LECTURE')) {
+        let reservations = this.planningService?.allReservations() ?? [];
+        if (reservations.length === 0 && typeof fetch !== 'undefined') {
+          try {
+            const res = await this.authService.authenticatedFetch('/api/reservations');
+            if (res.ok) {
+              const list = await res.json();
+              if (Array.isArray(list)) {
+                reservations = list;
+              }
+            }
+          } catch {
+            // Hors ligne
+          }
+        }
+        const matchedRes = reservations
+          .filter(
+            (r: any) =>
+              String(r.guestName || '').toLowerCase().includes(qLower) ||
+              String(r.roomNumber || '').toLowerCase().includes(qLower) ||
+              String(r.reference || '').toLowerCase().includes(qLower),
+          )
+          .slice(0, 4);
+        for (const r of matchedRes) {
+          results.push({
+            kind: 'reservation',
+            id: r.id,
+            title: `${r.guestName || 'Séjour'} (Ch. ${r.roomNumber || '—'})`,
+            subtitle: `${r.checkInDate || ''} → ${r.checkOutDate || ''}`,
+            badge: 'Réservation',
+            icon: 'event',
+            route: ['/planning'],
+            guestName: r.guestName,
+          });
+        }
+      }
+
+      if (this.globalSearchQuery().trim() === query) {
+        this.globalSearchResults.set(results);
+      }
+    } finally {
+      if (this.globalSearchQuery().trim() === query) {
+        this.globalSearchLoading.set(false);
+      }
     }
   }
 

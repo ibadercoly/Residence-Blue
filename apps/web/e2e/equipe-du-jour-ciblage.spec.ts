@@ -528,7 +528,9 @@ test.describe('Équipe du jour — Ciblage 3 navigateurs, hors service et fin de
         "Personne n'est en service en cuisine",
         { timeout: 15000 },
       );
-      await pageRec.getByTestId('btn-alert-add-replacement-CUISINE').click();
+      // Plusieurs bandeaux cuisine peuvent coexister (service vide + commande en attente) :
+      // le premier bouton ouvre le même formulaire de remplacement.
+      await pageRec.getByTestId('btn-alert-add-replacement-CUISINE').first().click();
       await pageRec.getByTestId('select-modal-replacement').selectOption(cookRep.id);
       await pageRec.getByTestId('btn-submit-replacement').click();
       await expect(pageRec.getByTestId('equipe-groupe-CUISINE')).toContainText('Remplaçant', {

@@ -1,12 +1,17 @@
 import { test, expect } from '@playwright/test';
-import { deleteE2eUsers, loginViaUi } from './auth-e2e.helper';
+import { createE2eUser, deleteE2eUsers, getApiAuthHeaders, loginViaUi } from './auth-e2e.helper';
 import { execE2eNodeScript } from './e2e-db.helper';
 
 test.describe('Commit 3 : Alertes en direct (SSE) pour la Réception à deux navigateurs', () => {
   const hkEmail = `menage-e2e-sse-${Date.now()}@residenceblue.sn`;
   const hkPwd = 'MenageSsePass!2026';
+  let restEmail = '';
+  let restPwd = '';
 
   test.beforeAll(() => {
+    const restUser = createE2eUser('RESTAURANT');
+    restEmail = restUser.email;
+    restPwd = restUser.password;
     execE2eNodeScript(`
       const { PrismaClient } = require('@prisma/client');
       const argon2 = require('argon2');
@@ -18,7 +23,7 @@ test.describe('Commit 3 : Alertes en direct (SSE) pour la Réception à deux nav
           timeCost: 2,
           parallelism: 1,
         });
-        await prisma.user.upsert({
+        const user = await prisma.user.upsert({
           where: { email: '${hkEmail}' },
           update: {
             fullName: 'Mariama Ménage Live',
@@ -55,7 +60,28 @@ test.describe('Commit 3 : Alertes en direct (SSE) pour la Réception à deux nav
               changer_etat_chambre: true, annuler_commande_ou_reservation: false,
             },
           },
+          select: { id: true },
         });
+        const todayKey = new Date().toISOString().slice(0, 10);
+        await prisma.workShift.create({
+          data: {
+            employeeId: user.id,
+            date: new Date(todayKey + 'T00:00:00.000Z'),
+            heureDebut: '00:00',
+            heureFin: '00:00',
+            statut: 'PLANIFIE',
+            teamName: 'Journée',
+          },
+        });
+        const targetRooms = await prisma.room.findMany({
+          where: { number: { in: ['204', '104'] } },
+          select: { id: true },
+        });
+        if (targetRooms.length > 0) {
+          await prisma.roomInterventionRequest.deleteMany({
+            where: { roomId: { in: targetRooms.map((r) => r.id) } },
+          });
+        }
         await prisma.room.updateMany({
           where: { number: '204' },
           data: { status: 'CLEANING', maintenanceReason: null },
@@ -74,6 +100,16 @@ test.describe('Commit 3 : Alertes en direct (SSE) pour la Réception à deux nav
       const { PrismaClient } = require('@prisma/client');
       (async () => {
         const prisma = new PrismaClient();
+        await prisma.workShift.deleteMany({ where: { employee: { email: '${hkEmail}' } } });
+        const targetRooms = await prisma.room.findMany({
+          where: { number: { in: ['204', '104'] } },
+          select: { id: true },
+        });
+        if (targetRooms.length > 0) {
+          await prisma.roomInterventionRequest.deleteMany({
+            where: { roomId: { in: targetRooms.map((r) => r.id) } },
+          });
+        }
         await prisma.room.updateMany({
           where: { number: { in: ['204', '104'] } },
           data: { status: 'FREE', maintenanceReason: null },
@@ -81,7 +117,7 @@ test.describe('Commit 3 : Alertes en direct (SSE) pour la Réception à deux nav
         await prisma.$disconnect();
       })();
     `);
-    deleteE2eUsers([hkEmail]);
+    deleteE2eUsers([hkEmail, restEmail]);
   });
 
   test('la Réception voit en < 2 s « J’ai nettoyé » et « Signaler un problème » sans polling manuel, avec son facultatif', async ({
@@ -145,13 +181,29 @@ test.describe('Commit 3 : Alertes en direct (SSE) pour la Réception à deux nav
       const elapsedCleanedMs = Date.now() - t0;
       expect(elapsedCleanedMs).toBeLessThan(2000);
 
-      // 4. Ménage signale un problème (Fuite d'eau) sur Chambre 104 -> Réception alertée en < 2 s
+      // 4. Ménage signale un problème (Fuite d'eau) sur Chambre 104 -> Direction approuve -> Réception alertée en < 2 s
       await menagePage.getByTestId('menage-btn-report-104').click();
       await expect(menagePage.getByTestId('menage-problem-modal')).toBeVisible();
-      await menagePage.getByTestId('menage-problem-choice-fuite').click();
+      await menagePage.getByTestId('intervention-choice-fuite').click();
+      const createInterventionPromise = menagePage.waitForResponse(
+        (res) => res.url().includes('/intervention') && res.request().method() === 'POST',
+      );
+      await menagePage.getByTestId('btn-submit-intervention').click();
+      const interventionRes = await createInterventionPromise;
+      expect(interventionRes.status()).toBe(201);
+      const createdIntervention = (await interventionRes.json()) as { id: string };
 
+      const dirHeaders = await getApiAuthHeaders(
+        receptionPage.request,
+        'aissatou.ba@residenceblue.sn',
+        'ThiesTeranga2024!',
+      );
       const t1 = Date.now();
-      await menagePage.getByTestId('menage-problem-submit').click();
+      const approveRes = await receptionPage.request.post(
+        `/api/rooms/interventions/${createdIntervention.id}/approve`,
+        { headers: dirHeaders, data: {} },
+      );
+      expect(approveRes.status()).toBe(200);
 
       await expect(receptionPage.getByTestId('header-notifications-badge')).toHaveText('2', {
         timeout: 2000,
@@ -176,24 +228,40 @@ test.describe('Commit 3 : Alertes en direct (SSE) pour la Réception à deux nav
       await expect(receptionPage.getByTestId('header-notifications-badge')).toHaveCount(0);
       await expect(receptionPage.getByTestId('planning-live-alert-badge')).toHaveCount(0);
 
-      // 5. Le compte Ménage authentifié est refusé (403) s'il tente d'accéder directement à /api/rooms/stream (et 401 sans jeton)
+      // 5. Contrôle d'accès /api/rooms/stream : 401 anonyme, 200 HOUSEKEEPING (BUG-022), 403 rôle RESTAURANT hors Chambres
       const anonStatus = await menagePage.evaluate(async () => {
         const res = await fetch('/api/rooms/stream');
         return res.status;
       });
       expect(anonStatus).toBe(401);
 
-      const loginRes = await menagePage.request.post('/api/auth/login', {
+      const hkLoginRes = await menagePage.request.post('/api/auth/login', {
         data: { login: hkEmail, password: hkPwd },
       });
-      const loginBody = await loginRes.json();
-      const streamStatus = await menagePage.evaluate(async (token: string) => {
+      const hkLoginBody = await hkLoginRes.json();
+      const hkStreamStatus = await menagePage.evaluate(async (token: string) => {
+        const ctrl = new AbortController();
+        const res = await fetch('/api/rooms/stream', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: ctrl.signal,
+        });
+        const status = res.status;
+        ctrl.abort();
+        return status;
+      }, hkLoginBody.accessToken);
+      expect(hkStreamStatus).toBe(200);
+
+      const restLoginRes = await menagePage.request.post('/api/auth/login', {
+        data: { login: restEmail, password: restPwd },
+      });
+      const restLoginBody = await restLoginRes.json();
+      const restStreamStatus = await menagePage.evaluate(async (token: string) => {
         const res = await fetch('/api/rooms/stream', {
           headers: { Authorization: `Bearer ${token}` },
         });
         return res.status;
-      }, loginBody.accessToken);
-      expect(streamStatus).toBe(403);
+      }, restLoginBody.accessToken);
+      expect(restStreamStatus).toBe(403);
     } finally {
       await contextMenage.close();
       await contextReception.close();

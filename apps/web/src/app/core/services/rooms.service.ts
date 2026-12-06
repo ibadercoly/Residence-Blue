@@ -911,20 +911,12 @@ export class RoomsService {
       }
     }
 
-    // Aucun conflit : marquage en tant qu'inactive
-    this.rooms.update((list) =>
-      list.map((r) => (r.id === roomId ? { ...r, isActive: false, syncPending: !this.network.isOnline() } : r))
+    // Aucun conflit : marquage en tant qu'inactive et synchronisation serveur
+    return this.setRoomActiveState(
+      roomId,
+      false,
+      `La chambre ${room.number} a été désactivée des réservations futures.`,
     );
-
-    const updated = this.rooms().find((r) => r.id === roomId)!;
-    await this.idb.put('rooms', updated);
-
-    if (!this.network.isOnline()) {
-      await this.outbox.enqueue('PATCH_ROOM_DEACTIVATE', `/api/rooms/${roomId}/deactivate`, {});
-    }
-
-    this.successMessage.set(`La chambre ${room.number} a été désactivée des réservations futures.`);
-    return { success: true };
   }
 
   /**
@@ -939,14 +931,54 @@ export class RoomsService {
       return { success: false, error: 'Chambre introuvable.' };
     }
 
+    return this.setRoomActiveState(
+      roomId,
+      true,
+      `La chambre ${room.number} a été réactivée avec succès.`,
+    );
+  }
+
+  /**
+   * Persiste l'état d'activation d'une chambre localement (IndexedDB) puis sur le serveur (ou outbox).
+   */
+  private async setRoomActiveState(
+    roomId: string,
+    isActive: boolean,
+    successMsg: string,
+  ): Promise<{ success: boolean; error?: string }> {
     this.rooms.update((list) =>
-      list.map((r) => (r.id === roomId ? { ...r, isActive: true, syncPending: !this.network.isOnline() } : r))
+      list.map((r) => (r.id === roomId ? { ...r, isActive, syncPending: !this.network.isOnline() } : r))
     );
 
     const updated = this.rooms().find((r) => r.id === roomId)!;
     await this.idb.put('rooms', updated);
 
-    this.successMessage.set(`La chambre ${room.number} a été réactivée avec succès.`);
+    if (!this.network.isOnline()) {
+      await this.outbox.enqueue('PATCH_ROOM', `/api/rooms/${roomId}`, { isActive });
+    } else {
+      try {
+        const response = await this.apiFetch(`/api/rooms/${roomId}`, {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ isActive }),
+        });
+        if (!response.ok) {
+          if (response.status >= 500) {
+            await this.outbox.enqueue('PATCH_ROOM', `/api/rooms/${roomId}`, { isActive });
+          } else {
+            const errData = await response.json().catch(() => ({}));
+            const errMsg = errData.message || 'Erreur lors de la mise à jour de la chambre.';
+            this.errorMessage.set(errMsg);
+            return { success: false, error: errMsg };
+          }
+        }
+      } catch {
+        await this.outbox.enqueue('PATCH_ROOM', `/api/rooms/${roomId}`, { isActive });
+      }
+    }
+
+    this.successMessage.set(successMsg);
     return { success: true };
   }
 
@@ -1024,8 +1056,14 @@ export class RoomsService {
         },
         idempotencyKey,
       );
+      const statusLabels: Record<string, string> = {
+        FREE: 'Propre',
+        CLEANING: 'En nettoyage',
+        OCCUPIED: 'Occupée',
+        MAINTENANCE: 'Hors service',
+      };
       this.successMessage.set(
-        `Statut changé vers ${targetStatus} (enregistré hors-ligne, en attente de synchronisation).`
+        `Chambre ${room.number} : ${statusLabels[targetStatus] || 'état mis à jour'} (enregistré hors ligne, en attente de synchronisation).`
       );
       return true;
     }
@@ -1043,7 +1081,9 @@ export class RoomsService {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        this.errorMessage.set(errorData.message || `Erreur serveur (${response.status}).`);
+        this.errorMessage.set(
+          errorData.message || 'Impossible de modifier le statut de la chambre pour le moment.',
+        );
         if (response.status === 400 || response.status === 403) {
           const rollbackRoom: RoomUiItem = { ...room, status: previousStatus, maintenanceReason: previousReason, syncPending: false };
           this.rooms.update((list) =>
@@ -1052,7 +1092,7 @@ export class RoomsService {
           await this.idb.put('rooms', rollbackRoom);
           return false;
         }
-        throw new Error(errorData.message || 'Erreur serveur lors de la mise à jour.');
+        throw new Error(errorData.message || 'Impossible de modifier le statut de la chambre.');
       }
 
       this.rooms.update((list) =>
@@ -1067,7 +1107,7 @@ export class RoomsService {
         OCCUPIED: 'Occupée',
         MAINTENANCE: 'Hors service',
       };
-      this.successMessage.set(`Chambre ${room.number} : ${statusLabels[targetStatus] || targetStatus}.`);
+      this.successMessage.set(`Chambre ${room.number} : ${statusLabels[targetStatus] || 'état mis à jour'}.`);
       return true;
     } catch {
       await this.outbox.enqueue(
@@ -1199,7 +1239,9 @@ export class RoomsService {
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        this.errorMessage.set(errData.message || `Erreur serveur (${response.status}).`);
+        this.errorMessage.set(
+          errData.message || "Impossible d'enregistrer le signalement pour le moment.",
+        );
         await this.fetchFromServer();
         await this.fetchInterventions();
         return false;
@@ -1241,7 +1283,9 @@ export class RoomsService {
       });
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        this.errorMessage.set(errData.message || `Erreur serveur (${response.status}).`);
+        this.errorMessage.set(
+          errData.message || "Impossible d'approuver l'intervention pour le moment.",
+        );
         return false;
       }
       this.successMessage.set(
@@ -1271,7 +1315,9 @@ export class RoomsService {
       });
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        this.errorMessage.set(errData.message || `Erreur serveur (${response.status}).`);
+        this.errorMessage.set(
+          errData.message || "Impossible de refuser l'intervention pour le moment.",
+        );
         return false;
       }
       this.successMessage.set(
@@ -1286,7 +1332,7 @@ export class RoomsService {
   }
 
   /**
-   * Clôture par l'équipe Technique (MAINTENANCE) -> COMPLETED + chambre remise en CLEANING.
+   * Clôture par l'équipe Technique (MAINTENANCE) -> COMPLETED + chambre remise en nettoyage.
    */
   async completeIntervention(interventionId: string): Promise<boolean> {
     this.errorMessage.set(null);
@@ -1300,11 +1346,13 @@ export class RoomsService {
       });
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
-        this.errorMessage.set(errData.message || `Erreur serveur (${response.status}).`);
+        this.errorMessage.set(
+          errData.message || 'Impossible de clôturer cette intervention pour le moment.',
+        );
         return false;
       }
       this.successMessage.set(
-        'Intervention marquée comme réparée : la chambre passe en nettoyage (CLEANING).',
+        'Intervention marquée comme réparée : la chambre passe en nettoyage.',
       );
       await Promise.all([this.fetchFromServer(), this.fetchInterventions()]);
       return true;

@@ -151,20 +151,24 @@ function seedCheckedInStayAndOrders(): { roomNumber: string } {
 
 test.describe('Restaurant V3 — POS, Cuisine SSE/10s, Carte, Hors ligne & Facturation (base E2E)', () => {
   let dirUser = { email: '', password: '' };
+  let cookUser = { email: '', password: '' };
   let seededRoomNumber = '104';
 
   test.beforeAll(() => {
     cleanupRestaurantE2eData();
     dirUser = createE2eUser('DIRECTION');
+    cookUser = createE2eUser('CUISINIER');
     seededRoomNumber = seedCheckedInStayAndOrders().roomNumber;
   });
 
   test.afterAll(() => {
     cleanupRestaurantE2eData();
-    if (dirUser.email) deleteE2eUsers([dirUser.email]);
+    const emails = [dirUser.email, cookUser.email].filter(Boolean);
+    if (emails.length > 0) deleteE2eUsers(emails);
   });
 
   test('parcours complet POS -> Chambre -> Cuisine -> Facturation -> Carte 409 -> Responsive -> Hors ligne', async ({
+    browser,
     page,
     context,
     request,
@@ -174,7 +178,7 @@ test.describe('Restaurant V3 — POS, Cuisine SSE/10s, Carte, Hors ligne & Factu
     await loginViaUi(page, dirUser.email, dirUser.password);
 
     // 1. Écran 1 (/restaurant) : structure, 0 menu caché, scrollbar > 10 lignes
-    await page.goto('/restaurant', { waitUntil: 'networkidle' });
+    await page.goto('/restaurant', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="restaurant-pos-page"]')).toBeVisible();
     await expect(page.locator('[data-testid="pos-categories-bar"]')).toBeVisible();
 
@@ -225,7 +229,7 @@ test.describe('Restaurant V3 — POS, Cuisine SSE/10s, Carte, Hors ligne & Factu
     await expect(page.locator('[data-testid="pos-success-banner"]')).toBeVisible({ timeout: 10000 });
 
     // Rechargement /restaurant : persistance PostgreSQL réelle
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     const latestOrderRow = page.locator('[data-testid^="service-order-row-"]').first();
     await expect(latestOrderRow).toContainText(`Ch. ${seededRoomNumber}`);
     await expect(latestOrderRow).toContainText('9 000 FCFA');
@@ -235,33 +239,57 @@ test.describe('Restaurant V3 — POS, Cuisine SSE/10s, Carte, Hors ligne & Factu
       '',
     );
 
-    // 4. Écran 2 (/cuisine) : 3 colonnes, 0 montant affiché, progression vers Prête puis Servie
-    await page.goto('/cuisine', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('[data-testid="kitchen-col-PENDING"]')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('[data-testid="kitchen-col-IN_PREPARATION"]')).toBeVisible();
-    await expect(page.locator('[data-testid="kitchen-col-READY"]')).toBeVisible();
+    // 4. Écran 2 (/cuisine) : profil CUISINIER, 0 montant affiché, progression vers Prête
+    const cookContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const cookPage = await cookContext.newPage();
+    try {
+      await cookPage.goto('/connexion', { waitUntil: 'domcontentloaded' });
+      await cookPage.locator('#user-login').fill(cookUser.email);
+      await cookPage.locator('#user-password').fill(cookUser.password);
+      await cookPage.locator('#login-btn').click();
+      await cookPage.waitForURL('**/cuisine', { timeout: 25000 });
+      await expect(cookPage.locator('[data-testid="cuisine-ecran-root"]')).toBeVisible({
+        timeout: 10000,
+      });
 
-    const kitchenCard = page.locator(`[data-testid="kitchen-card-${latestOrderId}"]`);
-    await expect(kitchenCard).toBeVisible();
-    await expect(kitchenCard).not.toContainText('FCFA');
+      await cookPage.locator('[data-testid="cuisine-filter-ROOM"]').click();
+      const kitchenCard = cookPage.locator(`[data-testid="cuisine-queue-card-${latestOrderId}"]`);
+      await expect(kitchenCard).toBeVisible({ timeout: 10000 });
+      await expect(kitchenCard).not.toContainText('FCFA');
 
-    await page.screenshot({
-      path: path.join(compDir, 'actual_restaurant_v3_cuisine_desktop.png'),
-      fullPage: false,
-    });
+      await cookPage.screenshot({
+        path: path.join(compDir, 'actual_restaurant_v3_cuisine_desktop.png'),
+        fullPage: false,
+      });
 
-    await page.locator(`[data-testid="kitchen-next-${latestOrderId}"]`).click();
-    await expect(
-      page.locator('[data-testid="kitchen-col-IN_PREPARATION"]').locator(`[data-testid="kitchen-card-${latestOrderId}"]`),
-    ).toBeVisible({ timeout: 8000 });
+      await kitchenCard.click();
+      await cookPage.locator('[data-testid="cuisine-btn-all-available"]').click();
+      await cookPage.locator('[data-testid="cuisine-prep-15"]').click();
+      await expect(cookPage.locator('[data-testid="cuisine-countdown-box"]')).toBeVisible({
+        timeout: 8000,
+      });
 
-    await page.locator(`[data-testid="kitchen-next-${latestOrderId}"]`).click();
-    await expect(
-      page.locator('[data-testid="kitchen-col-READY"]').locator(`[data-testid="kitchen-card-${latestOrderId}"]`),
-    ).toBeVisible({ timeout: 8000 });
+      await cookPage.locator('[data-testid="cuisine-btn-mark-ready"]').click();
+      await expect(cookPage.locator('[data-testid="cuisine-ready-banner"]')).toBeVisible({
+        timeout: 8000,
+      });
+
+      // Vérifier 0 scroll horizontal sur /cuisine à 360, 768, 1024, 1440 px
+      for (const w of [360, 768, 1024, 1440]) {
+        await cookPage.setViewportSize({ width: w, height: 800 });
+        await cookPage.waitForTimeout(120);
+        const ovCook = await cookPage.evaluate(() => ({
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+        }));
+        expect(ovCook.sw, `Overflow détecté sur /cuisine à ${w}px`).toBeLessThanOrEqual(ovCook.cw);
+      }
+    } finally {
+      await cookContext.close();
+    }
 
     // 5. Vérifier que la ligne apparaît sur la note de facturation de la chambre
-    await page.goto('/facturation', { waitUntil: 'networkidle' });
+    await page.goto('/facturation', { waitUntil: 'domcontentloaded' });
     await page.locator('[data-testid="comptoir-search-input"]').fill('RestoE2E');
     await page.waitForTimeout(350);
     const openLink = page.locator('[data-testid^="open-note-"]').first();
@@ -273,7 +301,7 @@ test.describe('Restaurant V3 — POS, Cuisine SSE/10s, Carte, Hors ligne & Factu
     );
 
     // 6. Écran 3 (/restaurant/carte) : création produit + image + 409 sur produit utilisé
-    await page.goto('/restaurant/carte', { waitUntil: 'networkidle' });
+    await page.goto('/restaurant/carte', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="carte-admin-page"]')).toBeVisible();
     await page.locator('[data-testid="btn-new-product"]').click();
     const newProdName = `E2E Plat ${Date.now()}`;
@@ -293,13 +321,12 @@ test.describe('Restaurant V3 — POS, Cuisine SSE/10s, Carte, Hors ligne & Factu
     await thiebRow.locator('button', { hasText: 'Supprimer' }).click();
     await expect(page.locator('[data-testid="carte-error-banner"]')).toContainText('Désactiver');
 
-    // 7. Zéro scroll horizontal à 360, 768, 1024, 1440 px sur les 3 écrans
+    // 7. Zéro scroll horizontal à 360, 768, 1024, 1440 px sur /restaurant et /restaurant/carte
     const routeTestIds: Record<string, string> = {
       '/restaurant': 'restaurant-pos-page',
-      '/cuisine': 'kitchen-board-page',
       '/restaurant/carte': 'carte-admin-page',
     };
-    for (const route of ['/restaurant', '/cuisine', '/restaurant/carte']) {
+    for (const route of ['/restaurant', '/restaurant/carte']) {
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await expect(page.locator(`[data-testid="${routeTestIds[route]}"]`)).toBeVisible({
         timeout: 10000,
@@ -323,7 +350,7 @@ test.describe('Restaurant V3 — POS, Cuisine SSE/10s, Carte, Hors ligne & Factu
 
     // 8. Hors ligne : commande À emporter mise en file + rejouée une seule fois au retour réseau
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/restaurant', { waitUntil: 'networkidle' });
+    await page.goto('/restaurant', { waitUntil: 'domcontentloaded' });
     const beforeOrdersCount = await request
       .get('/api/restaurant/orders/page?offset=0&limit=50', { headers })
       .then((r) => r.json())

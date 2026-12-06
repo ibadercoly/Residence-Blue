@@ -295,7 +295,7 @@ test.describe('Facturation V3 — Stabilité Service Worker (20 reloads) & Hors 
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await loginViaUi(page, 'fatou.ndiaye@residenceblue.sn', 'ThiesTeranga2024!');
-    await page.goto(`/facturation/${invoiceId}`, { waitUntil: 'networkidle' });
+    await page.goto(`/facturation/${invoiceId}`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="note-display-number"]')).toBeVisible();
 
     const apiHeaders = await getApiAuthHeaders(request, 'fatou.ndiaye@residenceblue.sn');

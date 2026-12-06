@@ -442,6 +442,14 @@ test.describe('Équipe du jour — Administration & Carte Accueil (E2E)', () => 
         timeout: 6000,
       });
 
+      // Décaler le service du soir d'Ousmane à 16:00–23:00 (après les 08:00–16:00 d'Halima)
+      // pour tester la confirmation de double service sans chevauchement horaire (BUG-028).
+      const moveSoirRes = await request.patch(`/api/equipe-du-jour/services/${shiftSoir.id}/horaires`, {
+        headers: dirHeaders,
+        data: { heureDebut: '16:00', heureFin: '23:00' },
+      });
+      expect(moveSoirRes.status()).toBe(200);
+
       await pageRec.getByTestId(`btn-shift-absent-${shiftMatin.id}`).click();
       await expect(pageRec.getByTestId(`equipe-shift-${shiftMatin.id}`)).toContainText('Absent', {
         timeout: 8000,
@@ -452,7 +460,9 @@ test.describe('Équipe du jour — Administration & Carte Accueil (E2E)', () => 
       await pageRec.screenshot({ path: path.join(capturesDir, 'equipe-absence-1440.png'), fullPage: true });
 
       // Cliquer sur « Ajouter un remplaçant » -> choisir Ousmane déjà prévu le soir -> avertissement double service
-      await pageRec.getByTestId('btn-alert-add-replacement-CUISINE').click();
+      // Plusieurs bandeaux cuisine peuvent coexister : le premier bouton ouvre
+      // le même formulaire de remplacement.
+      await pageRec.getByTestId('btn-alert-add-replacement-CUISINE').first().click();
       await pageRec.getByTestId('select-modal-replacement').selectOption(cookSoir.id);
       await pageRec.getByTestId('btn-submit-replacement').click();
       await expect(pageRec.getByTestId('double-shift-warning')).toContainText(

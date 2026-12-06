@@ -58,15 +58,16 @@ test.describe('Menu latéral : couleurs des 7 icônes SVG et suppression de Expo
     await page.setViewportSize({ width: 1440, height: 900 });
     await loginViaUi(page, dir.email, dir.password);
 
-    // 1. « Exports » absent du menu et /exports redirige vers /accueil
+    // 1. « Exports » absent du menu et /exports redirige vers /tableau-de-bord (BUG-047)
     const navLinks = page.locator('[data-testid="sidebar-nav"] a');
     expect(await navLinks.count()).toBe(9);
     await expect(page.locator('[data-testid="nav-cuisine"]')).toHaveCount(0);
 
     await page.goto('/exports');
-    await expect(page).toHaveURL(/\/accueil$/);
-    await page.goto('/tableau-de-bord');
-    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveURL(/\/tableau-de-bord$/);
+    await page.goto('/tableau-de-bord', { waitUntil: 'domcontentloaded' });
+    await page.locator('[data-testid="nav-administration"]').waitFor({ state: 'visible' });
+    await expect(page.locator('[data-testid="nav-dashboard"]')).toHaveCSS('color', 'rgb(255, 255, 255)');
 
     // 2. Vérifier --icone-menu: 26px, les 7 couleurs distinctes égales à leurs variables CSS, parties .accent à 30 %, contraste >= 3:1 sur #2A3338
     const colorAudit = await page.evaluate((expectedList) => {

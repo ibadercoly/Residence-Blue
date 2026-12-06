@@ -54,6 +54,10 @@ export class RestaurantV3Service {
   private ordersAbort: AbortController | null = null;
   private sseAbort: AbortController | null = null;
   private sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private sseDesired = false;
+  private sseEventHandler:
+    | ((evt?: { type?: string; orderId?: string; order?: RestaurantOrderV3 }) => void)
+    | undefined = undefined;
   private syncingOutbox = false;
   private lastSseEventId: number | null = null;
   private userInteracted = false;
@@ -168,9 +172,15 @@ export class RestaurantV3Service {
 
   constructor() {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('offline', () => {
+        this.pauseSseForOffline();
+      });
       window.addEventListener('online', () => {
         setTimeout(() => {
           void this.syncOfflineOrders();
+          if (this.sseDesired && !this.sseAbort) {
+            this.connectKitchenStream(this.sseEventHandler);
+          }
         }, 50);
       });
       const markInteracted = () => {
@@ -819,7 +829,9 @@ export class RestaurantV3Service {
   connectKitchenStream(
     onEvent?: (evt?: { type?: string; orderId?: string; order?: RestaurantOrderV3 }) => void,
   ): void {
-    this.disconnectKitchenStream();
+    this.pauseSseForOffline();
+    this.sseDesired = true;
+    this.sseEventHandler = onEvent;
     if (!this.isOnline() || typeof fetch === 'undefined') return;
 
     const controller = new AbortController();
@@ -934,7 +946,7 @@ export class RestaurantV3Service {
     }, 3000);
   }
 
-  disconnectKitchenStream(): void {
+  private pauseSseForOffline(): void {
     if (this.sseReconnectTimer) {
       clearTimeout(this.sseReconnectTimer);
       this.sseReconnectTimer = null;
@@ -942,6 +954,12 @@ export class RestaurantV3Service {
     this.sseAbort?.abort();
     this.sseAbort = null;
     this.sseConnected.set(false);
+  }
+
+  disconnectKitchenStream(): void {
+    this.sseDesired = false;
+    this.sseEventHandler = undefined;
+    this.pauseSseForOffline();
   }
 
   // --- CARTE (réservée DIRECTION) ---

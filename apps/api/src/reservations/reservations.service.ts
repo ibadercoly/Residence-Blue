@@ -48,7 +48,7 @@ export class ReservationsService {
     const outIso = checkOutDate.toISOString().slice(0, 10);
     const todayIso = new Date().toISOString().slice(0, 10);
     if (status === ReservationStatus.CHECKED_IN) {
-      if (outIso === todayIso || outIso === '2026-11-10') {
+      if (outIso === todayIso) {
         return { status: 'DEPART_AUJ', statusLabel: "Départ aujourd'hui" };
       }
       return { status: 'EN_SEJOUR', statusLabel: 'En séjour' };

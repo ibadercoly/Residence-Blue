@@ -31,8 +31,8 @@ let nextModalId = 0;
         <div
           #modalContainer
           class="relative w-full max-[767px]:h-full max-[767px]:max-h-full max-[767px]:rounded-none md:rounded-2xl bg-surface-container-lowest text-on-surface shadow-[0_24px_48px_-12px_rgba(10,37,64,0.28)] flex flex-col overflow-hidden modal-shell-window"
-          [style.maxWidth]="containerMaxWidth()"
-          [style.maxHeight]="containerMaxHeight()"
+          [style.--modal-max-width]="containerMaxWidth()"
+          [style.--modal-max-height]="containerMaxHeight()"
           (click)="$event.stopPropagation()"
         >
           <!-- Fixed Header (~72px) -->
@@ -99,6 +99,24 @@ let nextModalId = 0;
     }
     .modal-shell-window {
       animation: modalScaleIn 150ms ease-out forwards;
+    }
+    /* Ordinateur / tablette : largeur max 960 px, hauteur max 88dvh */
+    @media (min-width: 768px) {
+      .modal-shell-window {
+        max-width: var(--modal-max-width, min(960px, calc(100vw - 32px)));
+        max-height: var(--modal-max-height, 88dvh);
+      }
+    }
+    /* Mobile (< 768 px) : plein écran strict */
+    @media (max-width: 767px) {
+      .modal-shell-window {
+        animation: none;
+        width: 100%;
+        max-width: 100%;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+      }
     }
     @keyframes modalFadeIn {
       from { opacity: 0; }

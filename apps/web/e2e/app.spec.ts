@@ -17,9 +17,9 @@ test.describe('Résidence Blue - Navigation, Accessibilité & Mode Hors Ligne du
     await expect(page.locator('aside')).toContainText('Résidence Blue');
     await expect(page.locator('aside')).toContainText('Thiès');
 
-    // Les 7 liens de navigation actifs en V1 (Tableau de bord, Planning, Chambres, Clients, Facturation, Restaurant, Exports)
+    // Les 6 liens de navigation actifs en V1 pour Réception (Tableau de bord, Planning, Chambres, Clients, Facturation, Restaurant)
     const navLinks = page.locator('aside nav a');
-    await expect(navLinks).toHaveCount(7);
+    await expect(navLinks).toHaveCount(6);
 
     // Le lien Accueil / Tableau de bord est actif
     const activeLink = page.locator('aside nav a[aria-current="page"]');
@@ -75,7 +75,7 @@ test.describe('Résidence Blue - Navigation, Accessibilité & Mode Hors Ligne du
     });
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/tableau-de-bord', { waitUntil: 'networkidle' });
+    await page.goto('/tableau-de-bord', { waitUntil: 'domcontentloaded' });
 
     // Aucune requête externe (polices, icônes, styles et images 100% locaux)
     expect(externalRequests).toEqual([]);
@@ -86,6 +86,9 @@ test.describe('Résidence Blue - Navigation, Accessibilité & Mode Hors Ligne du
       return document.fonts.size > 0;
     });
     expect(fontsLoaded).toBe(true);
+
+    // Attendre que les 12 chambres soient chargées en ligne avant de couper le réseau
+    await expect(page.locator('main')).toContainText('12 Chambres');
 
     // Passage en mode hors ligne : la navigation interne continue de fonctionner
     await context.setOffline(true);

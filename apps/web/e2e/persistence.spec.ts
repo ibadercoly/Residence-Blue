@@ -113,7 +113,7 @@ test.describe('Persistance de Bout en Bout (chore/audit-persistance)', () => {
       await route.fallback();
     });
 
-    await page.goto('/chambres', { waitUntil: 'networkidle' });
+    await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="rooms-page-subtitle"]')).toContainText('1 chambres');
 
     // 1. Créer la chambre 404 avec photo par l'interface
@@ -122,7 +122,7 @@ test.describe('Persistance de Bout en Bout (chore/audit-persistance)', () => {
     await expect(drawer).toBeVisible();
 
     await page.locator('[data-testid="input-room-number"]').fill('404');
-    await page.locator('[data-testid="input-room-price"]').fill('55000');
+    // Les tarifs ne sont plus saisis dans le formulaire chambre (Administration → Tarifs).
     await page.locator('[data-testid="input-room-photo"]').setInputFiles({
       name: 'chambre-404.png',
       mimeType: 'image/png',
@@ -137,7 +137,7 @@ test.describe('Persistance de Bout en Bout (chore/audit-persistance)', () => {
     await expect(page.locator('app-room-status-card').filter({ hasText: '404' })).toBeVisible();
 
     // 2. Recharger la page et vérifier que la chambre 404 est toujours affichée
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="rooms-page-subtitle"]')).toContainText('2 chambres');
     await expect(page.locator('app-room-status-card').filter({ hasText: '404' })).toBeVisible();
 
@@ -168,7 +168,7 @@ test.describe('Persistance de Bout en Bout (chore/audit-persistance)', () => {
     await expect(modal).toBeHidden();
 
     await expect(page.locator('[data-testid="rooms-page-subtitle"]')).toContainText('1 chambres');
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="rooms-page-subtitle"]')).toContainText('1 chambres');
   });
 
@@ -189,12 +189,12 @@ test.describe('Persistance de Bout en Bout (chore/audit-persistance)', () => {
     });
 
     // 1. Écran Chambres avec base vide : 0 chambres, aucune fausse carte affichée
-    await page.goto('/chambres', { waitUntil: 'networkidle' });
+    await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="rooms-page-subtitle"]')).toContainText('0 chambres');
     await expect(page.locator('app-room-status-card')).toHaveCount(0);
 
     // 2. Écran Restaurant avec base vide : aucun faux plat affiché
-    await page.goto('/restaurant', { waitUntil: 'networkidle' });
+    await page.goto('/restaurant', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid^="dish-card-"]')).toHaveCount(0);
   });
 });

@@ -173,11 +173,6 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'exports',
-    pathMatch: 'full',
-    redirectTo: 'accueil',
-  },
-  {
     path: 'parametres',
     canActivate: [authGuard],
     loadComponent: () =>

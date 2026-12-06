@@ -458,7 +458,7 @@ describe('Persistance Complète de Bout en Bout (chore/audit-persistance)', () =
       await request(app.getHttpServer())
         .patch('/api/hotel-settings')
         .set('Authorization', `Bearer ${roleTokens['DIRECTION']}`)
-        .send({ supportPhone: '+221 33 957 00 00', tourismTaxIncludesChildren: false, vatRatePercent: 10 })
+        .send({ supportPhone: '+221 33 954 18 68', tourismTaxIncludesChildren: false, vatRatePercent: 10 })
         .expect(200);
 
       await prisma.payment.deleteMany({ where: { invoiceId } });

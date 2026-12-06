@@ -781,6 +781,34 @@ function getTodayIso(): string {
 
         <!-- Zone 3 : Pied de fenêtre fixe -->
         <footer class="shrink-0 px-4 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-end gap-2">
+          @if (confirmDiscardOpen()) {
+            <div
+              class="w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold"
+              role="alertdialog"
+              aria-label="Confirmer la fermeture"
+              data-testid="reservation-discard-confirm"
+            >
+              <span>Vous avez des modifications non enregistrées. Voulez-vous vraiment fermer cette fenêtre ?</span>
+              <span class="flex gap-2">
+                <button
+                  type="button"
+                  (click)="cancelDiscardClose()"
+                  class="rb-res-btn px-3 rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100"
+                  data-testid="reservation-discard-keep"
+                >
+                  Continuer la saisie
+                </button>
+                <button
+                  type="button"
+                  (click)="confirmDiscardClose()"
+                  class="rb-res-btn px-3 rounded-lg bg-red-700 text-white hover:bg-red-800"
+                  data-testid="reservation-discard-confirm-btn"
+                >
+                  Fermer sans enregistrer
+                </button>
+              </span>
+            </div>
+          }
           <button
             type="button"
             (click)="requestClose()"
@@ -881,6 +909,8 @@ export class ReservationModalComponent implements OnInit, AfterViewInit, OnDestr
   readonly source = signal<ReservationSourceType>('RECEPTION');
   readonly notes = signal<string>('');
   readonly localError = signal<string | null>(null);
+  /** Confirmation intégrée de perte des modifications (remplace window.confirm). */
+  readonly confirmDiscardOpen = signal(false);
   readonly isDirty = signal<boolean>(false);
 
   private previousActiveEl: HTMLElement | null = null;
@@ -1403,16 +1433,22 @@ export class ReservationModalComponent implements OnInit, AfterViewInit, OnDestr
 
   requestClose(): void {
     if (this.modalService.isSubmitting()) return;
-    if (
-      this.isDirty() &&
-      typeof window !== 'undefined' &&
-      !window.confirm(
-        'Vous avez des modifications non enregistrées. Voulez-vous vraiment fermer cette fenêtre ?',
-      )
-    ) {
+    // Confirmation intégrée à la fenêtre (plus de window.confirm natif)
+    if (this.isDirty() && !this.confirmDiscardOpen()) {
+      this.confirmDiscardOpen.set(true);
       return;
     }
+    this.confirmDiscardOpen.set(false);
     this.modalService.close();
+  }
+
+  confirmDiscardClose(): void {
+    this.confirmDiscardOpen.set(false);
+    this.modalService.close();
+  }
+
+  cancelDiscardClose(): void {
+    this.confirmDiscardOpen.set(false);
   }
 
   async submitForm(): Promise<void> {
@@ -1565,6 +1601,11 @@ export class ReservationModalComponent implements OnInit, AfterViewInit, OnDestr
   private handleKeyDown(ev: KeyboardEvent): void {
     if (ev.key === 'Escape') {
       ev.preventDefault();
+      // Échap sur la confirmation intégrée = garder la fenêtre ouverte
+      if (this.confirmDiscardOpen()) {
+        this.cancelDiscardClose();
+        return;
+      }
       this.requestClose();
       return;
     }

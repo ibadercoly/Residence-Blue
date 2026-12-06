@@ -141,7 +141,7 @@ const SENEGAL_PHONE_RE =
                   (click)="onFilterChange(f.value)"
                   [attr.data-testid]="'filter-' + f.value.toLowerCase()"
                   [attr.aria-pressed]="clientsService.statusFilter() === f.value"
-                  class="h-8 px-3 rounded-full text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[#00666f]"
+                  class="min-h-[44px] px-3.5 rounded-full text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[#00666f]"
                   [class]="
                     clientsService.statusFilter() === f.value
                       ? 'bg-[#00666f] text-white'
