@@ -16,6 +16,7 @@ import { AuthService, ConnectedSessionItem } from '../../../core/services/auth.s
 import { RoomsService } from '../../../core/services/rooms.service';
 import { PlanningService } from '../../../core/services/planning.service';
 import { NotificationsService } from '../../../core/services/notifications.service';
+import { ThemeService } from '../../../core/services/theme.service';
 import { ModalShellComponent } from '../modal-shell/modal-shell.component';
 import {
   AppNotificationDto,
@@ -321,6 +322,20 @@ interface GlobalSearchResultItem {
             </div>
           }
         </div>
+
+        <button
+          type="button"
+          (click)="toggleTheme()"
+          data-testid="theme-toggle"
+          [attr.aria-label]="isDarkMode() ? 'Passer au mode clair' : 'Passer au mode nuit'"
+          [attr.aria-pressed]="isDarkMode()"
+          [title]="isDarkMode() ? 'Mode clair' : 'Mode nuit'"
+          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-surface-container-lowest border border-outline-variant/40 flex items-center justify-center text-on-surface-variant hover:text-on-surface shadow-[0_2px_8px_rgba(10,37,64,0.04)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+        >
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">
+            {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
+          </span>
+        </button>
       </div>
     </header>
 
@@ -362,6 +377,18 @@ interface GlobalSearchResultItem {
         </div>
         <div class="flex items-center gap-space-xs flex-shrink-0">
           @if (isSingleScreenProfile()) {
+            <button
+              type="button"
+              (click)="toggleTheme()"
+              data-testid="theme-toggle-mobile"
+              [attr.aria-label]="isDarkMode() ? 'Passer au mode clair' : 'Passer au mode nuit'"
+              [attr.aria-pressed]="isDarkMode()"
+              class="min-w-[44px] min-h-[44px] rounded-xl bg-surface-container-lowest border border-outline-variant/40 text-on-surface flex items-center justify-center shadow-sm cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+                {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
+              </span>
+            </button>
             <button
               type="button"
               (click)="logout()"
@@ -428,6 +455,17 @@ interface GlobalSearchResultItem {
                   <span class="text-[11px] text-outline block truncate">{{ displayRoleLabel() }}</span>
                 </div>
                 <div class="py-1">
+                  <button
+                    type="button"
+                    (click)="toggleTheme(); closeMenu()"
+                    data-testid="theme-toggle-mobile"
+                    class="w-full min-h-[44px] text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-container-low text-sm text-on-surface cursor-pointer"
+                  >
+                    <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                      {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
+                    </span>
+                    <span>{{ isDarkMode() ? 'Mode clair' : 'Mode nuit' }}</span>
+                  </button>
                   <button
                     type="button"
                     (click)="openSessionsModal()"
@@ -679,6 +717,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   readonly roomsService = inject(RoomsService, { optional: true });
   readonly planningService = inject(PlanningService, { optional: true });
   readonly notificationsService = inject(NotificationsService, { optional: true });
+  readonly themeService = inject(ThemeService, { optional: true });
   private readonly router = inject(Router, { optional: true });
 
   readonly isMenuOpen = signal<boolean>(false);
@@ -690,6 +729,12 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   readonly nowMs = signal<number>(Date.now());
   private relativeTimeTimer: ReturnType<typeof setInterval> | null = null;
+
+  readonly isDarkMode = computed(() => Boolean(this.themeService?.isDark()));
+
+  toggleTheme(): void {
+    this.themeService?.toggleTheme();
+  }
 
   readonly canShowBell = computed(() => {
     const user = this.currentUser();

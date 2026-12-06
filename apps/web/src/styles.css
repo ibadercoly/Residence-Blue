@@ -135,3 +135,65 @@
   background: rgba(255, 255, 255, 0.5);
 }
 
+/* Mode nuit (.dark sur <html>) : adaptation des surfaces et contrastes sans affecter le mode clair */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: rgb(var(--rb-surface));
+  color: rgb(var(--rb-on-surface));
+}
+
+html.dark .bg-white {
+  background-color: rgb(var(--rb-surface-container-lowest)) !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-\[\#f8fbfc\],
+html.dark .bg-\[\#f3fafe\],
+html.dark .bg-\[\#eef6f8\] {
+  background-color: rgb(var(--rb-surface-container-low)) !important;
+}
+
+html.dark .bg-slate-100 {
+  background-color: rgb(var(--rb-surface-container)) !important;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-\[\#161d20\] {
+  color: rgb(var(--rb-on-surface)) !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600,
+html.dark .text-slate-500,
+html.dark .text-\[\#3d494a\],
+html.dark .text-\[\#4a5759\] {
+  color: rgb(var(--rb-on-surface-variant)) !important;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-300,
+html.dark .border-\[\#bdc9ca\],
+html.dark .border-\[\#d6e2e4\],
+html.dark .border-\[\#e3ecee\],
+html.dark .border-\[\#7c8c8e\] {
+  border-color: rgb(var(--rb-outline-variant)) !important;
+}
+
+html.dark input:not([type='checkbox']):not([type='radio']),
+html.dark select,
+html.dark textarea {
+  background-color: rgb(var(--rb-surface-container-low));
+  color: rgb(var(--rb-on-surface));
+  border-color: rgb(var(--rb-outline-variant));
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: rgb(var(--rb-outline));
+}
+
+

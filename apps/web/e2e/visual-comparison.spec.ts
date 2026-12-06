@@ -418,7 +418,7 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     await page.screenshot({ path: actualShotPath, animations: 'disabled', fullPage: false });
   });
 
-  test('Vérification du profil utilisateur et du thème clair unique (aucun mode sombre)', async ({ page }) => {
+  test('Vérification du profil utilisateur, du thème clair par défaut et de la bascule en mode nuit', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginViaUi(page, dirUser.email, dirUser.password);
     await page.goto('/tableau-de-bord', { waitUntil: 'domcontentloaded' });
@@ -426,12 +426,36 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     const userProfile = page.getByTestId('user-profile');
     await expect(userProfile).toBeVisible();
 
-    // Règle AGENTS.md : pas de classe 'dark', pas de mode sombre
-    const isDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
-    expect(isDark).toBe(false);
+    // Thème clair actif par défaut au chargement initial
+    const isDarkInitially = await page.evaluate(() => document.documentElement.classList.contains('dark'));
+    expect(isDarkInitially).toBe(false);
 
-    // Vérifier l'absence de bouton de bascule de thème sombre
+    // Bascule en mode nuit via le bouton d'en-tête
     const toggleButton = page.getByTestId('theme-toggle');
-    await expect(toggleButton).toHaveCount(0);
+    await expect(toggleButton).toBeVisible();
+    await toggleButton.click();
+
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(darkBg).toBe('rgb(18, 24, 27)');
+
+    // Persistance après rechargement complet
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+
+    // Retour au thème clair
+    await page.getByTestId('theme-toggle').click();
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+
+    // Vérification sur mobile (360px) via le menu utilisateur
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.getByTestId('user-profile-dropdown-mobile-btn').click();
+    await page.getByTestId('theme-toggle-mobile').click();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    const ovMobile = await page.evaluate(() => ({
+      sw: document.documentElement.scrollWidth,
+      cw: document.documentElement.clientWidth,
+    }));
+    expect(ovMobile.sw).toBeLessThanOrEqual(ovMobile.cw);
   });
 });
