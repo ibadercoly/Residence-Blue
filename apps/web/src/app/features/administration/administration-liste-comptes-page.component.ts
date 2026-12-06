@@ -495,10 +495,10 @@ export class AdministrationListeComptesPageComponent implements OnInit {
 
   shortProfileLabel(acc: ManagedAccount): string {
     if (acc.isProtectedDirector) {
+      // Vérification par rôle/fonction (plus de test sur un prénom en dur)
       const title = (acc.jobTitle || '').toLowerCase();
-      return title.includes('directrice') || (acc.fullName || '').toLowerCase().includes('aïssatou')
-        ? 'Directrice'
-        : 'Directeur';
+      if (title.includes('directrice')) return 'Directrice';
+      return 'Directeur';
     }
     if (acc.starterProfile === 'NON_PRINCIPAL_DIRECTION') {
       return 'Accès test';

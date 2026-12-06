@@ -109,6 +109,15 @@ describe('PlanningPageComponent', () => {
     expect(cancelSpy).toHaveBeenCalledWith('res-201-moreau');
   });
 
+  it('devrait demander une confirmation intégrée avant annulation (sans window.confirm)', () => {
+    const cancelSpy = jest.spyOn(service, 'cancelReservation');
+    component.requestCancel('res-201-moreau');
+    expect(component.pendingCancelId()).toBe('res-201-moreau');
+    expect(cancelSpy).not.toHaveBeenCalled();
+    component.dismissCancel();
+    expect(component.pendingCancelId()).toBeNull();
+  });
+
   it('devrait calculer les sections du jour mobile sélectionné', () => {
     component.selectedMobileDayIndex.set(0); // 10 nov 2026
     const sections = component.mobileSectionReservations();

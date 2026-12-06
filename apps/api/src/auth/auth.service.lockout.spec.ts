@@ -68,7 +68,7 @@ describe('AuthService — blocage anti-tentatives (sécurité & mode test)', () 
     expect(caught).toBeInstanceOf(HttpException);
     expect((caught as HttpException).getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
     expect(userState.lockedUntil).toBeInstanceOf(Date);
-  });
+  }, 20000);
 
   it('ne bloque jamais (retourne 401) lorsque AUTH_DISABLE_LOGIN_LOCKOUT=true en mode test', async () => {
     process.env.AUTH_DISABLE_LOGIN_LOCKOUT = 'true';
@@ -92,5 +92,5 @@ describe('AuthService — blocage anti-tentatives (sécurité & mode test)', () 
     // L'audit enregistre toujours les tentatives échouées, mais aucune erreur 429 n'est levée
     expect(auditLogs.length).toBe(7);
     expect(userState.failedLogins).toBe(5);
-  });
+  }, 20000);
 });

@@ -374,6 +374,10 @@ export class NotificationsService {
         }
 
         this.sseConnected.set(true);
+        if (this.lastEventId === null) {
+          // Rattraper les messages émis pendant le délai initial d'ouverture SSE (4 s)
+          void this.loadNotifications();
+        }
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';

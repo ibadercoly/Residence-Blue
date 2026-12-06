@@ -55,7 +55,7 @@ test.describe('Sécurité En Ligne — Vérifications Navigateur E2E', () => {
     expect(docCookie).not.toContain('rb_refresh_token');
 
     // 3. Rechargement complet F5 -> session restaurée silencieusement par rotation de cookie
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForURL('**/tableau-de-bord', { timeout: 25000 });
 
     // 4. Déconnexion -> redirection /connexion et impossibilité d'accéder à /facturation

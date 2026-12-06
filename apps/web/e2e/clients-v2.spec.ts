@@ -26,7 +26,7 @@ test.describe('Clients V2 Fluide (E2E & Responsive)', () => {
   test('aucun débordement horizontal à 360, 768, 1024 et 1440 px', async ({ page }) => {
     for (const width of [360, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 860 });
-      await page.goto('/clients', { waitUntil: 'networkidle' });
+      await page.goto('/clients', { waitUntil: 'domcontentloaded' });
       await expect(page.getByTestId('clients-v2-root')).toBeVisible();
 
       const overflow = await page.evaluate(() => ({
@@ -46,7 +46,7 @@ test.describe('Clients V2 Fluide (E2E & Responsive)', () => {
     const updatedCity = `Grand Standing, Thiès ${suffix}`;
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/clients', { waitUntil: 'networkidle' });
+    await page.goto('/clients', { waitUntil: 'domcontentloaded' });
 
     // Capture écran d'accueil (aucun client sélectionné)
     await expect(page.getByTestId('welcome-panel')).toBeVisible();
@@ -84,7 +84,7 @@ test.describe('Clients V2 Fluide (E2E & Responsive)', () => {
     expect(patchRes.ok()).toBe(true);
     await expect(page.getByTestId('inline-display-address')).toContainText(updatedCity);
 
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('inline-display-address')).toContainText(updatedCity);
 
     // 3. Rollback sur échec de l'API
@@ -122,7 +122,7 @@ test.describe('Clients V2 Fluide (E2E & Responsive)', () => {
     await page.keyboard.press('ArrowDown');
 
     // 6. Lien direct vers une fiche
-    await page.goto(`/clients/${createdId}`, { waitUntil: 'networkidle' });
+    await page.goto(`/clients/${createdId}`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('inline-display-fullName')).toContainText(fullName);
 
     // 7. Suppression (DIRECTION + saisie du nom de famille)
@@ -151,7 +151,7 @@ test.describe('Clients V2 Fluide (E2E & Responsive)', () => {
     const created = await createRes.json();
 
     await page.setViewportSize({ width: 360, height: 780 });
-    await page.goto('/clients', { waitUntil: 'networkidle' });
+    await page.goto('/clients', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByTestId('directory-pane')).toBeVisible();
     await page.getByTestId('directory-search').fill(suffix);

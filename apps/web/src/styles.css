@@ -89,13 +89,6 @@
   app-sidebar,
   app-header,
   app-dashboard-page,
-  app-hero-banner,
-  app-kpi-grid,
-  app-weekly-revenue-chart,
-  app-expected-arrivals,
-  app-priority-alerts,
-  app-weather-widget,
-  app-mobile-dashboard,
   app-stat-card {
     display: block;
   }

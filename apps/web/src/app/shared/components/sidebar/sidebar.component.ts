@@ -1,5 +1,6 @@
 import { Component, EventEmitter, Input, Output, inject, signal, computed, Signal } from '@angular/core';
 import { RoomsService } from '../../../core/services/rooms.service';
+import { HotelSettingsService } from '../../../core/services/hotel-settings.service';
 import { CommonModule } from '@angular/common';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { getAuthorizedScreens, isKitchenOnlyRole } from '@residence-blue/shared';
@@ -59,14 +60,18 @@ export interface NavItem {
                 Résidence Blue
               </span>
               <span class="font-label-md text-label-md text-outline-variant uppercase tracking-wider truncate">
-                Hôtel {{ roomsCount() }} Clés &bull; Thiès
+                @if (canViewRoomsCount()) {
+                  Hôtel {{ roomsCount() }} Clés &bull; Thiès
+                } @else {
+                  Thiès &bull; Sénégal
+                }
               </span>
             </div>
           </div>
 
           <button
             type="button"
-            class="md:hidden w-9 h-9 rounded-lg text-surface-container-high hover:bg-surface-variant/20 flex items-center justify-center shrink-0"
+            class="md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-lg text-surface-container-high hover:bg-surface-variant/20 flex items-center justify-center shrink-0 cursor-pointer"
             aria-label="Fermer le menu"
             data-testid="sidebar-close-mobile"
             (click)="closeMobile.emit()"
@@ -308,7 +313,9 @@ export class SidebarComponent {
   @Output() closeMobile = new EventEmitter<void>();
 
   readonly roomsService: RoomsService | null;
+  readonly hotelSettingsService: HotelSettingsService | null;
   readonly roomsCount: Signal<number>;
+  readonly canViewRoomsCount: Signal<boolean>;
   private readonly authService: AuthService | null;
   private readonly moduleConfig: ModuleConfigService | null;
   private readonly restaurantService: RestaurantV3Service | null;
@@ -340,11 +347,13 @@ export class SidebarComponent {
     authServiceOverride?: AuthService,
     moduleConfigOverride?: ModuleConfigService,
     restaurantServiceOverride?: RestaurantV3Service,
+    hotelSettingsOverride?: HotelSettingsService,
   ) {
     let injectedRooms: RoomsService | null = null;
     let injectedAuth: AuthService | null = null;
     let injectedModuleConfig: ModuleConfigService | null = null;
     let injectedRestaurant: RestaurantV3Service | null = null;
+    let injectedHotelSettings: HotelSettingsService | null = null;
 
     try {
       injectedRooms = inject(RoomsService, { optional: true });
@@ -366,13 +375,32 @@ export class SidebarComponent {
     } catch {
       injectedRestaurant = null;
     }
+    try {
+      injectedHotelSettings = inject(HotelSettingsService, { optional: true });
+    } catch {
+      injectedHotelSettings = null;
+    }
 
     this.roomsService = roomsServiceOverride ?? injectedRooms;
+    this.hotelSettingsService = hotelSettingsOverride ?? injectedHotelSettings;
     this.authService = authServiceOverride ?? injectedAuth;
     this.moduleConfig = moduleConfigOverride ?? injectedModuleConfig;
     this.restaurantService = restaurantServiceOverride ?? injectedRestaurant;
 
-    this.roomsCount = computed(() => (this.roomsService ? this.roomsService.rooms().length : 12));
+    // BUG-038 : toujours lire le nombre de clés depuis les paramètres de l'hôtel (12 par défaut),
+    // jamais 0 quand un rôle sans accès aux chambres (Cuisinier) ouvre l'application.
+    this.canViewRoomsCount = computed(() => {
+      if (!this.authService) return true;
+      return this.authService.hasScreen('chambres', 'LECTURE');
+    });
+    this.roomsCount = computed(() => {
+      const configured = this.hotelSettingsService?.settings()?.roomCount;
+      if (typeof configured === 'number' && configured > 0) {
+        return configured;
+      }
+      const loaded = this.roomsService?.rooms()?.length ?? 0;
+      return loaded > 0 ? loaded : 12;
+    });
     this.isKitchenOnly = computed(() => isKitchenOnlyRole(this.authService?.currentRole()));
     this.isDirector = computed(() => this.authService?.isDirector() ?? false);
     this.isAuthenticated = computed(() => this.authService?.isAuthenticated() ?? false);

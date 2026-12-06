@@ -372,7 +372,7 @@ export class ModuleConfigService {
         allowedModules: ['rooms'],
         enabled: true,
         version: 'v1',
-        description: 'Personnel de m?nage : consultation et mise ? jour simple de l??tat des chambres.',
+        description: 'Personnel de ménage : consultation et mise à jour simple de l’état des chambres.',
         canExportClients: false,
         canManageMenu: false
       },

@@ -22,196 +22,6 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     if (dirUser.email) deleteE2eUsers([dirUser.email]);
   });
 
-  test('Fidélité Tableau de Bord Bureau (1280x1600) vs design/reference/tableau_de_bord.html', async ({ page }) => {
-    test.skip(true, 'À relancer à la réactivation : météo, actions prioritaires, graphique hebdomadaire, RevPAR (V2)');
-    const width = 1280;
-    const height = 1600;
-    await page.setViewportSize({ width, height });
-
-    // 1. Charger la référence hors ligne
-    const refFileUrl = 'file:///' + path.resolve(repoRoot, 'design/reference/tableau_de_bord.html').replace(/\\/g, '/');
-    await page.goto(refFileUrl, { waitUntil: 'load' });
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(300);
-
-    // Masquage des zones adaptées et visuels sur la référence
-    await page.evaluate(() => {
-      // Masquer la bannière hero (visuel et adaptation textuelle pour Thiès)
-      const hero = document.querySelector('section.relative.w-full.rounded-2xl');
-      if (hero) (hero as HTMLElement).style.visibility = 'hidden';
-
-      // Masquer le widget météo de la barre latérale
-      const sidebarFooter = document.querySelector('aside');
-      if (sidebarFooter) (sidebarFooter as HTMLElement).style.display = 'none';
-      // masked
-
-      // Masquer la carte météo
-      const weatherWidget = document.querySelector('#weather-widget-title')?.closest('section');
-      if (weatherWidget) (weatherWidget as HTMLElement).style.visibility = 'hidden';
-
-      // Masquer les zones balisées
-      document.querySelectorAll('[data-photo-zone], [data-adapted-zone]').forEach(el => {
-        (el as HTMLElement).style.visibility = 'hidden';
-      });
-    });
-    await page.waitForTimeout(200);
-
-    const refShotPath = path.join(compDir, 'ref_tableau_de_bord.png');
-    await page.screenshot({ path: refShotPath, animations: 'disabled', fullPage: false });
-
-    // 2. Charger l'application Angular
-    await page.goto('/tableau-de-bord', { waitUntil: 'networkidle' });
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(300);
-
-    // Masquage des zones adaptées et visuels sur l'application Angular
-    await page.evaluate(() => {
-      const heroEl = document.querySelector('app-hero-banner');
-      if (heroEl) (heroEl as HTMLElement).style.visibility = 'hidden';
-
-      const asideEl = document.querySelector('app-sidebar');
-      if (asideEl) (asideEl as HTMLElement).style.display = 'none';
-      // masked
-
-      const weatherEl = document.querySelector('app-weather-widget');
-      if (weatherEl) (weatherEl as HTMLElement).style.visibility = 'hidden';
-
-      document.querySelectorAll('[data-photo-zone], [data-adapted-zone]').forEach(el => {
-        (el as HTMLElement).style.visibility = 'hidden';
-      });
-    });
-    await page.waitForTimeout(200);
-
-    const actualShotPath = path.join(compDir, 'actual_tableau_de_bord.png');
-    await page.screenshot({ path: actualShotPath, animations: 'disabled', fullPage: false });
-
-    // 3. Comparer pixel à pixel avec pixelmatch
-    const refImg = PNG.sync.read(fs.readFileSync(refShotPath));
-    const actualImg = PNG.sync.read(fs.readFileSync(actualShotPath));
-
-    expect(actualImg.width).toBe(refImg.width);
-    expect(actualImg.height).toBe(refImg.height);
-
-    const diff = new PNG({ width, height });
-    const diffPixels = pixelmatch(
-      refImg.data,
-      actualImg.data,
-      diff.data,
-      width,
-      height,
-      { threshold: 0.2 }
-    );
-
-    const totalPixels = width * height;
-    const diffPercent = (diffPixels / totalPixels) * 100;
-
-    const diffPath = path.join(compDir, 'diff_tableau_de_bord.png');
-    fs.writeFileSync(diffPath, PNG.sync.write(diff));
-
-    console.log(
-      `Fidélité Bureau (1280x1600) - Diff: ${diffPixels} / ${totalPixels} (${diffPercent.toFixed(2)}%)`
-    );
-    expect(diffPercent).toBeLessThanOrEqual(2.0);
-  });
-
-  test('Fidélité Tableau de Bord Mobile (390x1600) vs design/reference/tableau_de_bord_mode_clair.html', async ({ page }) => {
-    test.skip(true, 'À relancer à la réactivation du module mobile_complete (V2)');
-    const width = 390;
-    const height = 1600;
-    await page.setViewportSize({ width, height });
-
-    // 1. Charger la référence mobile hors ligne
-    const refFileUrl = 'file:///' + path.resolve(repoRoot, 'design/reference/tableau_de_bord_mode_clair.html').replace(/\\/g, '/');
-    await page.goto(refFileUrl, { waitUntil: 'load' });
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(300);
-
-    // Masquage sur la référence mobile
-    await page.evaluate(() => {
-      // Masquer les en-têtes photos si présentes
-      document.querySelectorAll('[data-photo-zone]').forEach(el => {
-        (el as HTMLElement).style.display = 'none';
-      });
-
-      // Masquer le bandeau de statut et les zones adaptées
-      const statusStrip = document.querySelector('section > div.relative.overflow-hidden.rounded-xl.bg-gradient-to-r');
-      if (statusStrip) (statusStrip as HTMLElement).style.visibility = 'hidden';
-
-      const subTitle = document.querySelector('section div.flex.flex-col.min-w-0 > p');
-      if (subTitle) (subTitle as HTMLElement).style.visibility = 'hidden';
-
-      const roomsSub = document.querySelector('h3.font-headline-sm')?.parentElement?.querySelector('p');
-      if (roomsSub) (roomsSub as HTMLElement).style.visibility = 'hidden';
-
-      const logoImg = document.querySelector('header img');
-      if (logoImg) (logoImg as HTMLElement).style.visibility = 'hidden';
-      const avatarImg = document.querySelector('header .pl-1 img');
-      if (avatarImg) (avatarImg as HTMLElement).style.visibility = 'hidden';
-
-      document.querySelectorAll('[data-adapted-zone]').forEach(el => {
-        (el as HTMLElement).style.visibility = 'hidden';
-      });
-    });
-    await page.waitForTimeout(200);
-
-    const refMobilePath = path.join(compDir, 'ref_tableau_de_bord_mode_clair.png');
-    await page.screenshot({ path: refMobilePath, animations: 'disabled', fullPage: false });
-
-    // 2. Charger l'application Angular en vue mobile 390px
-    await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/tableau-de-bord', { waitUntil: 'networkidle' });
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(300);
-
-    // Masquage sur l'application Angular
-    await page.evaluate(() => {
-      document.querySelectorAll('[data-photo-zone]').forEach(el => {
-        (el as HTMLElement).style.display = 'none';
-      });
-
-      document.querySelectorAll('[data-adapted-zone]').forEach(el => {
-        (el as HTMLElement).style.visibility = 'hidden';
-      });
-
-      const logoImg = document.querySelector('header img');
-      if (logoImg) (logoImg as HTMLElement).style.visibility = 'hidden';
-      const avatarImg = document.querySelector('header [data-testid="user-profile-mobile"]');
-      if (avatarImg) (avatarImg as HTMLElement).style.visibility = 'hidden';
-    });
-    await page.waitForTimeout(200);
-
-    const actualMobilePath = path.join(compDir, 'actual_tableau_de_bord_mode_clair.png');
-    await page.screenshot({ path: actualMobilePath, animations: 'disabled', fullPage: false });
-
-    // 3. Comparer pixel à pixel avec pixelmatch
-    const refImg = PNG.sync.read(fs.readFileSync(refMobilePath));
-    const actualImg = PNG.sync.read(fs.readFileSync(actualMobilePath));
-
-    expect(actualImg.width).toBe(refImg.width);
-    expect(actualImg.height).toBe(refImg.height);
-
-    const diff = new PNG({ width, height });
-    const diffPixels = pixelmatch(
-      refImg.data,
-      actualImg.data,
-      diff.data,
-      width,
-      height,
-      { threshold: 0.2 }
-    );
-
-    const totalPixels = width * height;
-    const diffPercent = (diffPixels / totalPixels) * 100;
-
-    const diffPath = path.join(compDir, 'diff_tableau_de_bord_mode_clair.png');
-    fs.writeFileSync(diffPath, PNG.sync.write(diff));
-
-    console.log(
-      `Fidélité Mobile (390x1600) - Diff: ${diffPixels} / ${totalPixels} (${diffPercent.toFixed(2)}%)`
-    );
-    expect(diffPercent).toBeLessThanOrEqual(2.0);
-  });
-
   test('Fidélité Page Connexion (1280x900) vs design/reference/connexion_r_sidence_blue_pms.html', async ({ page }) => {
     const width = 1280;
     const height = 900;
@@ -276,7 +86,7 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     await page.screenshot({ path: refShotPath, animations: 'disabled', fullPage: false });
 
     // 2. Charger la page Angular /connexion
-    await page.goto('/connexion', { waitUntil: 'networkidle' });
+    await page.goto('/connexion', { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(300);
 
@@ -390,7 +200,8 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
 
     // 2. Charger l'application Angular
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/planning', { waitUntil: 'networkidle' });
+    await page.goto('/planning', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="planning-page"]')).toBeVisible({ timeout: 15000 });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(300);
 
@@ -450,7 +261,7 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     const height = 960;
     await page.setViewportSize({ width, height });
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/tableau-de-bord', { waitUntil: 'networkidle' });
+    await page.goto('/tableau-de-bord', { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(200);
 
@@ -460,6 +271,11 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
 
     const actualModal = page.locator('[data-testid="reservation-modal-dialog"]');
     await expect(actualModal).toBeVisible();
+
+    // Sélectionner une chambre classée pour vérifier le calcul FCFA dans le récapitulatif
+    const firstRoomOption = actualModal.locator('[data-testid^="room-option-"]').first();
+    await expect(firstRoomOption).toBeVisible({ timeout: 10000 });
+    await firstRoomOption.click();
 
     // Zone 1 : En-tête fixe
     const actualHeader = actualModal.locator('header');
@@ -498,9 +314,10 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     const height = 900;
     await page.setViewportSize({ width, height });
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/clients', { waitUntil: 'networkidle' });
+    await page.goto('/clients', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="clients-v2-root"]')).toBeVisible({ timeout: 10000 });
     await page.evaluate(() => (document as any).fonts.ready);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(200);
 
     const metrics = await page.evaluate(() => {
       const root = document.querySelector('[data-testid="clients-v2-root"]') as HTMLElement | null;
@@ -535,7 +352,9 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     await page.setViewportSize({ width, height });
 
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/facturation', { waitUntil: 'networkidle' });
+    await page.goto('/facturation', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="facturation-comptoir"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-testid="comptoir-table-scroll"]')).toBeVisible({ timeout: 15000 });
     await page.evaluate(() => (document as any).fonts.ready);
     await page.waitForTimeout(300);
 
@@ -580,7 +399,7 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     await page.setViewportSize({ width, height });
 
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/restaurant', { waitUntil: 'networkidle' });
+    await page.goto('/restaurant', { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => (document as any).fonts.ready);
     await page.waitForTimeout(250);
 
@@ -602,7 +421,7 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
   test('Vérification du profil utilisateur et du thème clair unique (aucun mode sombre)', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/tableau-de-bord', { waitUntil: 'networkidle' });
+    await page.goto('/tableau-de-bord', { waitUntil: 'domcontentloaded' });
 
     const userProfile = page.getByTestId('user-profile');
     await expect(userProfile).toBeVisible();

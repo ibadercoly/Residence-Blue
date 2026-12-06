@@ -12,21 +12,67 @@ function cleanupBulkNotes() {
         select: { id: true },
       });
       const gIds = guests.map((g) => g.id);
-      if (gIds.length) {
+      if (!gIds.length) {
+        await p.$disconnect();
+        return;
+      }
+      const reservations = await p.reservation.findMany({
+        where: { guestId: { in: gIds } },
+        select: { id: true },
+      });
+      const resIds = reservations.map((r) => r.id);
+      const deleteInvoices = async () => {
         const invs = await p.invoice.findMany({
-          where: { guestId: { in: gIds } },
+          where: {
+            OR: [{ guestId: { in: gIds } }, { reservationId: { in: resIds } }],
+          },
           select: { id: true },
         });
-        const invIds = invs.map((i) => i.id);
-        if (invIds.length) {
-          await p.payment.deleteMany({ where: { invoiceId: { in: invIds } } });
-          await p.invoiceLine.deleteMany({ where: { invoiceId: { in: invIds } } });
-          await p.invoice.deleteMany({ where: { parentInvoiceId: { in: invIds } } });
-          await p.invoice.deleteMany({ where: { id: { in: invIds } } });
+        const invIds = new Set(invs.map((i) => i.id));
+        // Inclure aussi les avoirs (factures enfants) rattachés à ces factures.
+        let frontier = [...invIds];
+        while (frontier.length) {
+          const children = await p.invoice.findMany({
+            where: { parentInvoiceId: { in: frontier } },
+            select: { id: true },
+          });
+          const fresh = children.map((c) => c.id).filter((id) => !invIds.has(id));
+          fresh.forEach((id) => invIds.add(id));
+          frontier = fresh;
         }
-        await p.reservation.deleteMany({ where: { guestId: { in: gIds } } });
-        await p.guest.deleteMany({ where: { id: { in: gIds } } });
+        const ids = [...invIds];
+        if (!ids.length) return;
+        await p.payment.deleteMany({ where: { invoiceId: { in: ids } } });
+        await p.invoiceLine.deleteMany({ where: { invoiceId: { in: ids } } });
+        // Supprimer d'abord les factures sans enfant, puis remonter.
+        let remaining = ids;
+        while (remaining.length) {
+          const rows = await p.invoice.findMany({
+            where: { id: { in: remaining } },
+            select: { id: true, parentInvoiceId: true },
+          });
+          const idsSet = new Set(remaining);
+          const leaves = rows
+            .filter((r) => !r.parentInvoiceId || !idsSet.has(r.parentInvoiceId))
+            .map((r) => r.id);
+          if (!leaves.length) break;
+          await p.invoice.deleteMany({ where: { id: { in: leaves } } });
+          remaining = remaining.filter((id) => !leaves.includes(id));
+        }
+      };
+      // Une requête de synchronisation encore en vol peut créer une facture juste
+      // après la purge : on réessaie tant que la FK bloque (P2003).
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await deleteInvoices();
+        try {
+          await p.reservation.deleteMany({ where: { guestId: { in: gIds } } });
+          break;
+        } catch (e) {
+          if (e.code !== 'P2003' || attempt === 9) throw e;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
       }
+      await p.guest.deleteMany({ where: { id: { in: gIds } } });
       await p.$disconnect();
     })();
   `);
@@ -43,7 +89,7 @@ function seedBulkNotes(count: number, startIdx: number) {
       const twoDaysAgo = new Date(now.getTime() - 48 * 3600 * 1000);
       const tomorrowUtc = new Date(todayUtc.getTime() + 86400000);
 
-      for (let i = 0; i < ${count}; i++) {
+      const seedOne = async (i) => {
         const idx = ${startIdx} + i;
         const pad = String(idx).padStart(3, '0');
         const isDepartureToday = idx === 17;
@@ -75,10 +121,12 @@ function seedBulkNotes(count: number, startIdx: number) {
         const balanceFcfa = totalFcfa - paidFcfa;
         const status = balanceFcfa === 0 ? 'PAID' : paidFcfa > 0 ? 'PARTIAL' : 'OPEN';
 
-        const dayStep = Math.floor((idx - 1) / 12) + 1;
+        // Chaque note reçoit une plage de dates unique et ancienne : elle ne peut
+        // jamais chevaucher une réservation de démonstration (nov. 2026) ni une
+        // autre note du lot (contrainte d'exclusion anti-chevauchement en base).
         const checkIn = isDepartureToday
           ? new Date(todayUtc.getTime() - 2 * 86400000)
-          : new Date(todayUtc.getTime() - (dayStep * 4 + 10) * 86400000);
+          : new Date(todayUtc.getTime() - (40 + idx) * 86400000);
         const checkOut = isDepartureToday
           ? todayUtc
           : new Date(checkIn.getTime() + 2 * 86400000);
@@ -111,6 +159,18 @@ function seedBulkNotes(count: number, startIdx: number) {
             settledAt: balanceFcfa === 0 ? now : null,
             createdAt: isOverdue ? twoDaysAgo : now,
             issuedAt: now,
+            lines: {
+              create: {
+                dateLabel: 'Séjour E2E',
+                description: 'Hébergement Chambre ' + room.number,
+                category: 'HEBERGEMENT',
+                quantity: 2,
+                quantityLabel: '2 nuits',
+                unitPriceFcfa: Math.floor(totalFcfa / 2),
+                totalPriceFcfa: totalFcfa,
+                isSystem: true,
+              },
+            },
           },
         });
 
@@ -125,6 +185,15 @@ function seedBulkNotes(count: number, startIdx: number) {
             },
           });
         }
+      };
+
+      const batchSize = 20;
+      for (let i = 0; i < ${count}; i += batchSize) {
+        const batch = [];
+        for (let j = i; j < Math.min(i + batchSize, ${count}); j++) {
+          batch.push(seedOne(j));
+        }
+        await Promise.all(batch);
       }
       await p.$disconnect();
     })();
@@ -156,8 +225,10 @@ test.describe('Comptoir Tableau Unique & Archives (300 notes, base E2E séparée
     seedBulkNotes(15, 1);
     await page.setViewportSize({ width: 1440, height: 900 });
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/facturation', { waitUntil: 'networkidle' });
-    await expect(page.locator('[data-testid="comptoir-rows"] > [role="row"]').first()).toBeVisible();
+    await page.goto('/facturation', { waitUntil: 'domcontentloaded' });
+    await expect(
+      page.locator('[data-testid="comptoir-rows"] > [role="row"]').first(),
+    ).toBeVisible({ timeout: 30000 });
 
     const height15 = await page.evaluate(() => ({
       docHeight: document.documentElement.scrollHeight,
@@ -167,7 +238,7 @@ test.describe('Comptoir Tableau Unique & Archives (300 notes, base E2E séparée
 
     // 2. Seed +285 notes => 300 notes en base E2E
     seedBulkNotes(285, 16);
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="comptoir-count"]')).toContainText('50 sur');
 
     const metrics300 = await page.evaluate(() => {
@@ -239,7 +310,9 @@ test.describe('Comptoir Tableau Unique & Archives (300 notes, base E2E séparée
     await expect(settledRow.locator('button', { hasText: 'Clôturer' })).toBeVisible();
     await settledRow.locator('button', { hasText: 'Clôturer' }).click();
     await expect(page.locator('[data-testid="comptoir-success-banner"]')).toBeVisible();
-    await expect(page.locator('[data-testid="comptoir-rows"]')).not.toContainText('TableauBulk_016');
+    await expect(
+      page.locator('[data-testid="comptoir-rows"] > [role="row"]', { hasText: 'TableauBulk_016' }),
+    ).toHaveCount(0);
 
     // 6. Recherche côté serveur
     await page.locator('[data-testid="filter-pill-TO_PROCESS"]').click();

@@ -163,7 +163,6 @@ test.describe('Facturation V3 — E2E complet, Responsive & Rupture', () => {
       'FacturationMockService',
       'shared/components/action-button',
       'shared/components/status-badge',
-      'shared/components/modal-shell',
       'shared/components/room-status-card',
     ];
 
@@ -182,7 +181,7 @@ test.describe('Facturation V3 — E2E complet, Responsive & Rupture', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     test.setTimeout(120000);
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/facturation', { waitUntil: 'networkidle' });
+    await page.goto('/facturation', { waitUntil: 'domcontentloaded' });
 
     // Vérifier absence de menus cachés, onglets et accordéons
     await expect(page.locator('[data-testid="comptoir-kpis"]')).toBeVisible();
@@ -225,7 +224,7 @@ test.describe('Facturation V3 — E2E complet, Responsive & Rupture', () => {
 
     // Ouvrir la Note du séjour à 1440 px
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/facturation/${invoiceId}`, { waitUntil: 'networkidle' });
+    await page.goto(`/facturation/${invoiceId}`, { waitUntil: 'domcontentloaded' });
 
     await expect(page.locator('[data-testid="note-display-number"]')).toContainText('Note ouverte');
     // Vérifier que la commande restaurant chambre est bien arrivée automatiquement
@@ -285,7 +284,7 @@ test.describe('Facturation V3 — E2E complet, Responsive & Rupture', () => {
     });
 
     // Rechargement complet de la page : vérifier persistance PostgreSQL réelle
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     const issuedNumber = (await page.locator('[data-testid="note-display-number"]').innerText()).trim();
     expect(issuedNumber).toMatch(/^FA-\d{4}-\d{4}$/);
 

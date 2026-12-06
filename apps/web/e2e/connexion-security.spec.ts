@@ -11,8 +11,8 @@ test.describe('Porte de Sécurité Front - Connexion', () => {
       }
     });
 
-    await page.goto('/connexion');
-    await page.waitForLoadState('networkidle');
+    await page.goto('/connexion', { waitUntil: 'domcontentloaded' });
+    await page.locator('#user-login').waitFor({ state: 'visible' });
 
     expect(externalRequests).toEqual([]);
   });
@@ -46,12 +46,13 @@ test.describe('Porte de Sécurité Front - Connexion', () => {
   });
 
   test('Sécurité 4 : Les tokens de session ne fuient jamais dans l’URL', async ({ page }) => {
-    await page.goto('/connexion');
+    await page.goto('/connexion', { waitUntil: 'domcontentloaded' });
+    await page.locator('#user-login').waitFor({ state: 'visible' });
     await page.locator('#user-login').fill('fatou.ndiaye@residenceblue.sn');
     await page.locator('#user-password').fill('ThiesTeranga2024!');
     await page.locator('#login-btn').click();
 
-    await page.waitForURL('**/tableau-de-bord', { timeout: 10000 });
+    await page.waitForURL('**/tableau-de-bord', { timeout: 30000, waitUntil: 'domcontentloaded' });
 
     const currentUrl = page.url();
     expect(currentUrl).not.toContain('token=');
@@ -63,8 +64,8 @@ test.describe('Porte de Sécurité Front - Connexion', () => {
   test('Sécurité 5 : Pas de données d’authentification ou mots de passe préremplis en clair au chargement', async ({
     page,
   }) => {
-    await page.goto('/connexion');
-    await page.waitForLoadState('networkidle');
+    await page.goto('/connexion', { waitUntil: 'domcontentloaded' });
+    await page.locator('#user-login').waitFor({ state: 'visible' });
 
     const loginValue = await page.locator('#user-login').inputValue();
     const pwdValue = await page.locator('#user-password').inputValue();

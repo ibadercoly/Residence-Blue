@@ -114,7 +114,7 @@ describe('ConnexionPageComponent', () => {
   });
 
   it('devrait exposer le numéro de support issu des paramètres de l’hôtel', () => {
-    expect(component.settingsService.supportPhone).toBe('+221 33 957 00 00');
-    expect(component.settingsService.supportPhoneLink).toBe('tel:+221339570000');
+    expect(component.settingsService.supportPhone).toBe('+221 33 954 18 68');
+    expect(component.settingsService.supportPhoneLink).toBe('tel:+221339541868');
   });
 });

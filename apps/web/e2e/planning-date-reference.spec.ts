@@ -31,13 +31,13 @@ test.describe('Planning — date de référence en heure de Dakar (E2E)', () => 
 
   const scenarios = [
     {
-      label: '15 juillet 2026 (jour ordinaire)',
-      clockIso: '2026-07-15T10:00:00.000Z',
-      expectedTodayIso: '2026-07-15',
-      expectedNextWeekFirstIso: '2026-07-22',
-      expectedPrevWeekFirstIso: '2026-07-08',
-      resCheckIn: '2026-07-16',
-      resCheckOut: '2026-07-18',
+      label: '15 février 2027 (jour ordinaire)',
+      clockIso: '2027-02-15T10:00:00.000Z',
+      expectedTodayIso: '2027-02-15',
+      expectedNextWeekFirstIso: '2027-02-22',
+      expectedPrevWeekFirstIso: '2027-02-08',
+      resCheckIn: '2027-02-16',
+      resCheckOut: '2027-02-18',
     },
     {
       label: '1er janvier 2027 à 00h01 (changement d’année)',
@@ -80,7 +80,7 @@ test.describe('Planning — date de référence en heure de Dakar (E2E)', () => 
 
         // Installer l'horloge simulée avant le chargement complet du planning
         await page.clock.install({ time: new Date(scenario.clockIso) });
-        await page.goto('/planning', { waitUntil: 'networkidle' });
+        await page.goto('/planning', { waitUntil: 'domcontentloaded' });
 
         await expect(page.locator('[data-testid="planning-desktop-grid"]')).toBeVisible({
           timeout: 15_000,

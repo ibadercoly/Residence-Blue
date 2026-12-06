@@ -14,19 +14,15 @@ test.describe('Chambres - Boutons d\'action et Pastilles d\'état réutilisables
   });
 
   test.beforeEach(async ({ page }) => {
-    await loginViaUi(page, 'aissatou.ba@residenceblue.sn', 'ThiesTeranga2024!');
-    page.on('console', (msg) => console.log('PAGE LOG:', msg.text()));
-    page.on('pageerror', (err) => console.log('PAGE ERROR:', err.message));
-
-    // Réinitialisation propre de la base IndexedDB pour éviter les collisions d'IDs résiduels
+    // Réinitialisation propre de la base IndexedDB avant toute navigation
     await page.addInitScript(() => {
       try {
         indexedDB.deleteDatabase('residence_blue_db');
       } catch {}
     });
 
-    // Interception des routes API pour fournir les 4 états de chambre + cas extrême de nom très long
-    await page.route(/\/api\/rooms(\/.*)?$/, async (route) => {
+    // Interception des routes API (sur le contexte avant loginViaUi pour inclure le Service Worker)
+    await page.context().route(/\/api\/rooms(\?.*)?$/, async (route) => {
       const method = route.request().method();
       if (method === 'GET') {
         await route.fulfill({
@@ -88,6 +84,8 @@ test.describe('Chambres - Boutons d\'action et Pastilles d\'état réutilisables
         });
       }
     });
+
+    await loginViaUi(page, 'aissatou.ba@residenceblue.sn', 'ThiesTeranga2024!');
   });
 
   test('Vérification à 360, 768, 1024 et 1440 px : non-débordement, texte sur une seule ligne et non-chevauchement', async ({ page }) => {
@@ -187,19 +185,19 @@ test.describe('Chambres - Boutons d\'action et Pastilles d\'état réutilisables
 
     const checkOverlapLong = await cardLong.evaluate((cardEl) => {
       const titleEl = cardEl.querySelector('.room-title') as HTMLElement;
-      const badgeEl = cardEl.querySelector('.status-badge-root') as HTMLElement;
+      const menuBtnEl = cardEl.querySelector('.menu-btn-trigger') as HTMLElement;
       const tRect = titleEl.getBoundingClientRect();
-      const bRect = badgeEl.getBoundingClientRect();
-      const overlapX = Math.max(0, Math.min(tRect.right, bRect.right) - Math.max(tRect.left, bRect.left));
-      const overlapY = Math.max(0, Math.min(tRect.bottom, bRect.bottom) - Math.max(tRect.top, bRect.top));
+      const mRect = menuBtnEl.getBoundingClientRect();
+      const overlapX = Math.max(0, Math.min(tRect.right, mRect.right) - Math.max(tRect.left, mRect.left));
+      const overlapY = Math.max(0, Math.min(tRect.bottom, mRect.bottom) - Math.max(tRect.top, mRect.top));
       return {
         overlap: overlapX > 0 && overlapY > 0,
         titleRight: tRect.right,
-        badgeLeft: bRect.left,
+        menuLeft: mRect.left,
       };
     });
-    expect(checkOverlapLong.overlap, 'Le titre très long ne doit jamais chevaucher la pastille').toBe(false);
-    expect(checkOverlapLong.titleRight).toBeLessThanOrEqual(checkOverlapLong.badgeLeft + 1);
+    expect(checkOverlapLong.overlap, 'Le titre très long ne doit jamais chevaucher le menu').toBe(false);
+    expect(checkOverlapLong.titleRight).toBeLessThanOrEqual(checkOverlapLong.menuLeft + 1);
 
     // 2. Texte agrandi à 125 %
     await page.evaluate(() => {
@@ -242,8 +240,13 @@ test.describe('Chambres - Boutons d\'action et Pastilles d\'état réutilisables
     for (const s of states) {
       const card = page.locator(`.room-card[data-room-number="${s.num}"]`);
       await expect(card).toBeVisible();
-      await expect(card.locator('.status-badge-root')).toContainText(s.badgeText);
       await expect(card.locator('.actions-footer')).toContainText(s.expectedBtn);
+
+      // La pastille d'état est désormais affichée dans le menu ⋯ (chambres-etat-dans-menu)
+      const menuTrigger = card.locator('.menu-btn-trigger');
+      await menuTrigger.click();
+      await expect(card.locator('.status-badge-root')).toContainText(s.badgeText);
+      await menuTrigger.click();
 
       const shotPath = path.join(capturesDir, s.name);
       await card.screenshot({ path: shotPath });

@@ -262,7 +262,7 @@ test.describe('Cuisine strictement réservée au Cuisinier (UI, API, SSE & Admin
       await expect(dirPage.getByTestId('preview-menu-cuisine')).toBeVisible();
       await expect(dirPage.locator('[data-testid^="preview-menu-"]')).toHaveCount(1);
 
-      // 2) Alerte « Aucun compte cuisinier actif » visible pour DIRECTION seulement quand 0 cuisinier actif
+      // 2) Alerte « Aucun cuisinier n'est en service » visible pour DIRECTION seulement quand 0 cuisinier actif
       const restoCtx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
       const activeCookIdsJson = execE2eNodeScript(`
         const { PrismaClient } = require('@prisma/client');
@@ -294,15 +294,15 @@ test.describe('Cuisine strictement réservée au Cuisinier (UI, API, SSE & Admin
         expect(catZeroRes.status()).toBe(200);
         expect((await catZeroRes.json()).activeCooksCount).toBe(0);
 
-        await dirPage.goto('/restaurant', { waitUntil: 'networkidle' });
+        await dirPage.goto('/restaurant', { waitUntil: 'domcontentloaded' });
         const noCookWarning = dirPage.getByTestId('pos-no-active-cook-warning');
         await expect(noCookWarning).toBeVisible({ timeout: 10000 });
         await expect(noCookWarning).toContainText(
-          'Aucun compte cuisinier actif : les commandes ne seront pas préparées',
+          "Aucun cuisinier n'est en service : la commande attend",
         );
-        await expect(dirPage.getByTestId('link-create-cook-account')).toHaveAttribute(
+        await expect(dirPage.getByTestId('link-equipe-du-jour-dashboard')).toHaveAttribute(
           'href',
-          '/administration/comptes/nouveau',
+          '/tableau-de-bord',
         );
 
         const restoPageOnly = await restoCtx.newPage();
@@ -311,7 +311,7 @@ test.describe('Cuisine strictement réservée au Cuisinier (UI, API, SSE & Admin
         await restoPageOnly.locator('#user-password').fill(restoUser.password);
         await restoPageOnly.locator('#login-btn').click();
         await expect(restoPageOnly).toHaveURL(/\/(tableau-de-bord|restaurant)$/, { timeout: 25000 });
-        await restoPageOnly.goto('/restaurant', { waitUntil: 'networkidle' });
+        await restoPageOnly.goto('/restaurant', { waitUntil: 'domcontentloaded' });
         await expect(restoPageOnly.getByTestId('restaurant-pos-page')).toBeVisible();
         await expect(restoPageOnly.getByTestId('pos-no-active-cook-warning')).toHaveCount(0);
       } finally {

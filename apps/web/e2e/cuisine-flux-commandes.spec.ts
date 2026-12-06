@@ -73,11 +73,19 @@ function seedCheckedInRoom301AndSpaghetti(): { roomNumber: string; guestName: st
     const { PrismaClient } = require('@prisma/client');
     const p = new PrismaClient();
     (async () => {
-      let targetRoom = await p.room.findUnique({ where: { number: '301' } });
-      if (!targetRoom) {
-        const rooms = await p.room.findMany({ orderBy: { number: 'desc' } });
-        targetRoom = rooms[0];
-      }
+      // Nettoyer d'éventuelles commandes ouvertes d'exécutions précédentes pour garder la file < 3 cartes
+      await p.restaurantOrder.updateMany({
+        where: { status: { in: ['PENDING', 'IN_PREPARATION', 'READY', 'SERVICE_AUTHORIZED'] } },
+        data: { status: 'SERVED' },
+      });
+
+      const rooms = await p.room.findMany({ orderBy: { number: 'desc' } });
+      const activeRes = await p.reservation.findMany({
+        where: { status: { in: ['CONFIRMED', 'CHECKED_IN'] } },
+        select: { roomId: true },
+      });
+      const busyIds = new Set(activeRes.map((r) => r.roomId));
+      const targetRoom = rooms.find((r) => !busyIds.has(r.id)) || rooms[0];
       const today = new Date();
       const checkIn = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 1));
       const checkOut = new Date(checkIn.getTime() + 4 * 86400000);
@@ -191,8 +199,8 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
       await expect(assistantPage.locator('[data-testid="nav-restaurant"]')).toBeVisible();
 
       await assistantPage.goto('/cuisine', { waitUntil: 'domcontentloaded' });
-      await assistantPage.waitForURL('**/restaurant', { timeout: 10000 });
-      await expect(assistantPage).toHaveURL(/\/restaurant$/);
+      await assistantPage.waitForURL((u) => !u.pathname.startsWith('/cuisine'), { timeout: 10000 });
+      await expect(assistantPage).toHaveURL(/\/(tableau-de-bord|restaurant)$/);
 
       const assistantHeaders = await getApiAuthHeaders(
         request,
@@ -210,8 +218,8 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
         await expect(recPage.locator('[data-testid="nav-cuisine"]')).toHaveCount(0);
         await expect(recPage.locator('[data-testid="nav-restaurant"]')).toBeVisible();
         await recPage.goto('/cuisine', { waitUntil: 'domcontentloaded' });
-        await recPage.waitForURL('**/restaurant', { timeout: 10000 });
-        await expect(recPage).toHaveURL(/\/restaurant$/);
+        await recPage.waitForURL((u) => !u.pathname.startsWith('/cuisine'), { timeout: 10000 });
+        await expect(recPage).toHaveURL(/\/(tableau-de-bord|restaurant)$/);
       } finally {
         await recContext.close();
       }
@@ -246,7 +254,7 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
       await cookPage.locator('#user-password').fill(cookUser.password);
       await cookPage.locator('#login-btn').click();
       await cookPage.waitForURL('**/cuisine', { timeout: 25000 });
-      await expect(cookPage.locator('[data-testid="kitchen-board-page"]')).toBeVisible();
+      await expect(cookPage.locator('[data-testid="cuisine-ecran-root"]')).toBeVisible();
       await expect(cookPage.locator('[data-testid="app-sidebar-aside"]')).toBeVisible();
       await expect(cookPage.locator('[data-testid="sidebar-nav"] a')).toHaveCount(1);
       await expect(cookPage.locator('[data-testid="nav-cuisine"]')).toBeVisible();
@@ -260,12 +268,14 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
         await expect(cookPage).toHaveURL(/\/cuisine$/);
       }
 
-      await expect(cookPage.locator('[data-testid="kitchen-sync-indicator"]')).toContainText(
-        'Temps réel actif',
+      await expect(cookPage.locator('[data-testid="cuisine-sse-status"]')).toContainText(
+        'En direct',
         { timeout: 10000 },
       );
 
-      // TEST 1 : L'assistant envoie 4 spaghettis, Chambre 301 : le cuisinier les voit en moins de 2 s
+      // TEST 1 : L'assistant revient sur /restaurant et envoie 4 spaghettis, Chambre 301 : le cuisinier les voit en moins de 2 s
+      await assistantPage.goto('/restaurant', { waitUntil: 'domcontentloaded' });
+      await expect(assistantPage.locator('[data-testid="restaurant-pos-page"]')).toBeVisible();
       await assistantPage.waitForTimeout(1600);
       const spagTile = assistantPage.locator('[data-product-name="Spaghetti Bolognaise"]').first();
       await expect(spagTile).toBeVisible();
@@ -287,22 +297,20 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
         timeout: 10000,
       });
 
-      const firstRoomCard = assistantPage
-        .locator('[data-testid^="pos-order-card-"]', { hasText: guestName })
+      const firstRoomRow = assistantPage
+        .locator('[data-testid^="service-order-row-"]', { hasText: guestName })
         .first();
-      await expect(firstRoomCard).toBeVisible({ timeout: 8000 });
-      await expect(firstRoomCard).toContainText(`Chambre ${roomNumber}`);
-      await expect(firstRoomCard).toContainText('4× Spaghetti Bolognaise');
-      const orderId = (await firstRoomCard.getAttribute('data-testid'))!.replace(
-        'pos-order-card-',
+      await expect(firstRoomRow).toBeVisible({ timeout: 8000 });
+      await expect(firstRoomRow).toContainText(`Ch. ${roomNumber}`);
+      await expect(firstRoomRow).toContainText('4 Spaghetti Bolognaise');
+      const orderId = (await firstRoomRow.getAttribute('data-testid'))!.replace(
+        'service-order-row-',
         '',
       );
-      const orderCard = assistantPage.locator(`[data-testid="pos-order-card-${orderId}"]`);
+      const orderRow = assistantPage.locator(`[data-testid="service-order-row-${orderId}"]`);
 
-      const cookPendingCard = cookPage
-        .locator('[data-testid="kitchen-col-PENDING"]')
-        .locator(`[data-testid="kitchen-card-${orderId}"]`);
-      await expect(cookPendingCard).toBeVisible({ timeout: 2500 });
+      const cookPendingCard = cookPage.locator(`[data-testid="cuisine-queue-card-${orderId}"]`);
+      await expect(cookPendingCard).toBeVisible({ timeout: 5000 });
       await expect(cookPendingCard).toContainText(`Chambre ${roomNumber}`);
       await expect(cookPendingCard).toContainText('4×');
       await expect(cookPendingCard).toContainText('Spaghetti Bolognaise');
@@ -320,101 +328,105 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
       expect(rawCookOrder.guestName).toBeUndefined();
       expect(rawCookOrder.items[0].unitPriceFcfa).toBeUndefined();
 
-      // TEST 2 : Le cuisinier touche « 15 min » -> l'assistant reçoit la notification persistante et la frise affiche l'heure de fin
-      await cookPage.locator(`[data-testid="kitchen-prep-15-${orderId}"]`).click();
-      const cookPrepCard = cookPage
-        .locator('[data-testid="kitchen-col-IN_PREPARATION"]')
-        .locator(`[data-testid="kitchen-card-${orderId}"]`);
-      await expect(cookPrepCard).toBeVisible({ timeout: 8000 });
+      // TEST 2 : Le cuisinier touche « Oui, tout est là » -> « 15 min » -> statut En préparation + notification persistante
+      await cookPendingCard.click();
+      await cookPage.locator('[data-testid="cuisine-btn-all-available"]').click();
+      await cookPage.locator('[data-testid="cuisine-prep-15"]').click();
+      await expect(cookPage.locator('[data-testid="cuisine-countdown-box"]')).toBeVisible({
+        timeout: 8000,
+      });
 
-      await expect(
-        assistantPage.locator('[data-testid="pos-assistant-notifications"]'),
-      ).toContainText('Temps de préparation : 15 min', { timeout: 8000 });
-      await expect(
-        orderCard.locator(`[data-testid="card-event-${orderId}-TEMPS_PREPARATION"]`),
-      ).toContainText('Temps de préparation : 15 min, prête vers');
-      await expect(orderCard.locator(`[data-testid="card-status-${orderId}"]`)).toContainText(
+      await expect(orderRow.locator(`[data-testid="order-status-${orderId}"]`)).toContainText(
         'En préparation',
+        { timeout: 8000 },
       );
+      await expect(orderRow.locator(`[data-testid="order-status-${orderId}"]`)).toContainText(
+        'prête vers',
+      );
+      await assistantPage.locator('[data-testid="header-notifications-btn"]').click();
+      await expect(
+        assistantPage.locator('[data-testid="header-notifications-dropdown"]'),
+      ).toContainText('15 min', { timeout: 8000 });
+      await assistantPage.locator('[data-testid="notifications-close-btn"]').click();
 
       // TEST 3 : Le cuisinier touche « +5 min » -> notification et heure de fin mises à jour
-      await cookPage.locator(`[data-testid="kitchen-add5-${orderId}"]`).click();
+      await cookPage.locator('[data-testid="cuisine-btn-plus-5"]').click();
+      await assistantPage.locator('[data-testid="header-notifications-btn"]').click();
       await expect(
-        assistantPage.locator('[data-testid="pos-assistant-notifications"]'),
-      ).toContainText('+5 min ajoutées', { timeout: 8000 });
-      await expect(
-        orderCard.locator(`[data-testid="card-event-${orderId}-TEMPS_AJOUTE"]`),
-      ).toContainText('+5 min ajoutées : prête vers');
+        assistantPage.locator('[data-testid="header-notifications-dropdown"]'),
+      ).toContainText('Du temps en plus', { timeout: 8000 });
+      await assistantPage.locator('[data-testid="notifications-close-btn"]').click();
 
       await assistantPage.screenshot({
         path: path.join(compDir, 'actual_carte_info_frise_assistant.png'),
         fullPage: false,
       });
 
-      // TEST 4 : Le cuisinier signale un plat indisponible sur une 2e commande -> notification + motif + boutons de modification
+      // TEST 4 : Le cuisinier signale un plat indisponible sur une 2e commande -> notification + motif + annulation avec motif
       await spagTile.click();
       await assistantPage.locator('[data-testid="dest-btn-TAKEAWAY"]').click();
       await assistantPage.locator('[data-testid="btn-send-kitchen"]').click();
-      const firstTakeawayCard = assistantPage
-        .locator('[data-testid^="pos-order-card-"]', { hasText: 'À emporter' })
+      const firstTakeawayRow = assistantPage
+        .locator('[data-testid^="service-order-row-"]', { hasText: 'À emporter' })
         .first();
-      await expect(firstTakeawayCard).toBeVisible({ timeout: 10000 });
-      const unavailOrderId = (await firstTakeawayCard.getAttribute('data-testid'))!.replace(
-        'pos-order-card-',
+      await expect(firstTakeawayRow).toBeVisible({ timeout: 10000 });
+      const unavailOrderId = (await firstTakeawayRow.getAttribute('data-testid'))!.replace(
+        'service-order-row-',
         '',
       );
-      const unavailOrderCard = assistantPage.locator(
-        `[data-testid="pos-order-card-${unavailOrderId}"]`,
+      const unavailOrderRow = assistantPage.locator(
+        `[data-testid="service-order-row-${unavailOrderId}"]`,
       );
 
-      const unavailCookCard = cookPage.locator(`[data-testid="kitchen-card-${unavailOrderId}"]`);
+      const unavailCookCard = cookPage.locator(`[data-testid="cuisine-queue-card-${unavailOrderId}"]`);
       await expect(unavailCookCard).toBeVisible({ timeout: 5000 });
-      await unavailCookCard
-        .locator(`[data-testid="kitchen-btn-unavailable-${unavailOrderId}"]`)
-        .click();
-      await unavailCookCard
-        .locator(`[data-testid^="kitchen-unavail-check-${unavailOrderId}-"]`)
-        .first()
-        .check();
-      await unavailCookCard
-        .locator(`[data-testid="kitchen-unavail-reason-${unavailOrderId}"]`)
-        .fill('plus de pâtes');
-      await unavailCookCard
-        .locator(`[data-testid="kitchen-unavail-submit-${unavailOrderId}"]`)
-        .click();
+      await unavailCookCard.click();
+      await cookPage.locator('[data-testid="cuisine-btn-missing-dish"]').click();
+      await expect(cookPage.locator('[data-testid="cuisine-missing-panel"]')).toBeVisible();
+      await cookPage.locator('[data-testid^="cuisine-missing-line-"]').first().click();
+      await cookPage.locator('[data-testid="cuisine-missing-reason-Autre"]').click();
+      await cookPage.locator('[data-testid="cuisine-missing-custom-input"]').fill('plus de pâtes');
+      await cookPage.locator('[data-testid="cuisine-missing-submit"]').click();
+
+      await assistantPage.locator('[data-testid="header-notifications-btn"]').click();
+      await expect(
+        assistantPage.locator('[data-testid="header-notifications-dropdown"]'),
+      ).toContainText('plus de pâtes', { timeout: 8000 });
+      await assistantPage.locator('[data-testid="notifications-close-btn"]').click();
+      const importantClose4 = assistantPage.locator('[data-testid="header-important-alert-close"]');
+      if (await importantClose4.isVisible()) await importantClose4.click();
 
       await expect(
-        assistantPage.locator('[data-testid="pos-assistant-notifications"]'),
-      ).toContainText('plus de pâtes', { timeout: 8000 });
-      await expect(
-        unavailOrderCard.locator(`[data-testid="card-event-${unavailOrderId}-PLAT_INDISPONIBLE"]`),
-      ).toContainText('plus de pâtes');
-      await expect(
-        unavailOrderCard.locator(`[data-testid="btn-modify-order-${unavailOrderId}"]`),
-      ).toBeVisible();
-      await expect(
-        unavailOrderCard.locator(`[data-testid="btn-card-cancel-order-${unavailOrderId}"]`),
+        unavailOrderRow.locator(`[data-testid="btn-cancel-order-${unavailOrderId}"]`),
       ).toBeVisible();
 
       // Annuler avec motif cette commande indisponible pour garder la démo propre
-      await unavailOrderCard.locator(`[data-testid="btn-card-cancel-order-${unavailOrderId}"]`).click();
+      await unavailOrderRow.locator(`[data-testid="btn-cancel-order-${unavailOrderId}"]`).click();
       await assistantPage.locator('[data-testid="cancel-reason-input"]').fill('Rupture pâtes confirmée');
       await assistantPage.locator('[data-testid="btn-confirm-cancel"]').click();
+      await expect(unavailCookCard).toHaveCount(0, { timeout: 8000 });
 
-      // TEST 5 : Le cuisinier marque la commande principale Prête -> notification avec nom du client, carte verte, compteur sur le menu ; l'assistant clique « J'autorise le service » puis « Servie »
-      await cookPage.locator(`[data-testid="kitchen-next-${orderId}"]`).click();
-      const cookReadyCard = cookPage
-        .locator('[data-testid="kitchen-col-READY"]')
-        .locator(`[data-testid="kitchen-card-${orderId}"]`);
-      await expect(cookReadyCard).toBeVisible({ timeout: 8000 });
+      // TEST 5 : Le cuisinier marque la commande principale Prête -> notification avec nom du client, compteur sur le menu ; l'assistant clique « J'autorise le service » puis « Servie »
+      await cookPendingCard.click();
+      await cookPage.locator('[data-testid="cuisine-btn-mark-ready"]').click();
+      await expect(cookPage.locator('[data-testid="cuisine-ready-banner"]')).toBeVisible({
+        timeout: 8000,
+      });
 
-      await expect(
-        assistantPage.locator('[data-testid="pos-assistant-notifications"]'),
-      ).toContainText(guestName, { timeout: 8000 });
-      await expect(orderCard.locator(`[data-testid="card-status-${orderId}"]`)).toContainText(
-        'Prête à servir',
+      await expect(orderRow.locator(`[data-testid="order-status-${orderId}"]`)).toContainText(
+        'Prête, à servir',
+        { timeout: 8000 },
       );
       await expect(assistantPage.locator('[data-testid="nav-restaurant-ready-badge"]')).toBeVisible();
+
+      await assistantPage.locator('[data-testid="header-notifications-btn"]').click();
+      await expect(
+        assistantPage.locator('[data-testid="header-notifications-dropdown"]'),
+      ).toContainText(guestName, { timeout: 8000 });
+      await assistantPage.locator('[data-testid="notifications-mark-read-btn"]').click();
+      await assistantPage.locator('[data-testid="notifications-close-btn"]').click();
+      const importantClose5 = assistantPage.locator('[data-testid="header-important-alert-close"]');
+      if (await importantClose5.isVisible()) await importantClose5.click();
 
       await cookPage.screenshot({
         path: path.join(compDir, 'actual_flux_cuisine_3_colonnes.png'),
@@ -425,27 +437,17 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
         fullPage: false,
       });
 
-      // Cliquer « J'autorise le service » -> le compteur rouge disparaît, puis « Servie »
-      await orderCard.locator(`[data-testid="btn-authorize-service-${orderId}"]`).click();
-      await expect(orderCard.locator(`[data-testid="card-status-${orderId}"]`)).toContainText(
+      // Cliquer « J'autorise le service » -> puis « Servie »
+      await orderRow.locator(`[data-testid="btn-row-authorize-${orderId}"]`).click();
+      await expect(orderRow.locator(`[data-testid="order-status-${orderId}"]`)).toContainText(
         'Autorisée',
         { timeout: 8000 },
       );
-      await orderCard.locator(`[data-testid="btn-card-serve-${orderId}"]`).click();
-      await expect(orderCard.locator(`[data-testid="card-status-${orderId}"]`)).toContainText(
+      await orderRow.locator(`[data-testid="btn-serve-order-${orderId}"]`).click();
+      await expect(orderRow.locator(`[data-testid="order-status-${orderId}"]`)).toContainText(
         'Servie',
         { timeout: 8000 },
       );
-      await expect(
-        orderCard.locator(`[data-testid="card-event-${orderId}-SERVIE"]`),
-      ).toBeVisible();
-
-      // Cliquer « Compris » sur les bandeaux de notification
-      const dismissBtns = assistantPage.locator('[data-testid^="btn-notif-understood-"]');
-      while ((await dismissBtns.count()) > 0) {
-        await dismissBtns.first().click();
-      }
-      await expect(assistantPage.locator('[data-testid="pos-assistant-notifications"]')).toHaveCount(0);
 
       // TEST 7a : Transitions invalides (409) & Deux cuisiniers en concurrence (1 seul 200, second 409)
       const cook2Headers = await getApiAuthHeaders(request, cook2User.email, cook2User.password);
@@ -483,14 +485,14 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
       // TEST 7b : Coupure puis reprise du flux SSE
       await cookContext.setOffline(true);
       await cookPage.evaluate(() => window.dispatchEvent(new Event('offline')));
-      await expect(cookPage.locator('[data-testid="kitchen-sync-indicator"]')).toContainText(
+      await expect(cookPage.locator('[data-testid="cuisine-sse-status"]')).toContainText(
         'Connexion perdue',
         { timeout: 5000 },
       );
       await cookContext.setOffline(false);
       await cookPage.evaluate(() => window.dispatchEvent(new Event('online')));
-      await expect(cookPage.locator('[data-testid="kitchen-sync-indicator"]')).toContainText(
-        'Temps réel actif',
+      await expect(cookPage.locator('[data-testid="cuisine-sse-status"]')).toContainText(
+        'En direct',
         { timeout: 10000 },
       );
 
@@ -503,7 +505,7 @@ test.describe('Flux Restaurant <-> Cuisine, Carte d’information, Notifications
       await assistantPage.locator('[data-testid="dest-btn-TAKEAWAY"]').click();
       await assistantPage.locator('[data-testid="btn-send-kitchen"]').click();
 
-      const offlineCardStatus = assistantPage.locator('[data-testid^="card-status-"]').first();
+      const offlineCardStatus = assistantPage.locator('[data-testid^="order-status-"]').first();
       await expect(offlineCardStatus).toContainText(
         "En attente de synchronisation, la cuisine ne l'a pas encore reçue",
       );

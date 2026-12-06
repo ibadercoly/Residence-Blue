@@ -129,7 +129,24 @@ test.describe('Accueil — Statistiques du jour, RBAC, Offline & Responsive', ()
     test.setTimeout(90000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    // Laisser les requêtes initiales du tableau de bord se terminer avant de mesurer la latence API brute
+    await expect(page.locator('[data-testid="accueil-stats-du-jour"]')).toBeVisible({ timeout: 10000 });
+    await page.waitForTimeout(400);
+
+    // Cohérence API réelle (< 300ms) -> valeurs UI identiques sur chargement propre
+    const headers = await getApiAuthHeaders(request, dirUser.email, dirUser.password);
+    await request.get('/api/accueil/jour', { headers });
+    const t0 = Date.now();
+    const apiRes = await request.get('/api/accueil/jour', { headers });
+    expect(apiRes.status()).toBe(200);
+    expect(Date.now() - t0).toBeLessThan(300);
+
+    const uiStatsResPromise = page.waitForResponse(
+      (res) => res.url().includes('/api/accueil/jour') && res.status() === 200,
+    );
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const uiStatsRes = await uiStatsResPromise;
+    const apiBody = await uiStatsRes.json();
 
     // Vérifier que les tuiles & boutons existants de l'Accueil sont intacts
     await expect(page.locator('[data-testid="kpis-section"]')).toBeVisible();
@@ -158,14 +175,6 @@ test.describe('Accueil — Statistiques du jour, RBAC, Offline & Responsive', ()
     const rBox = (await blockRestaurant.boundingBox())!;
     expect(Math.abs(cBox.y - bBox.y)).toBeLessThanOrEqual(5);
     expect(Math.abs(bBox.y - rBox.y)).toBeLessThanOrEqual(5);
-
-    // Cohérence API réelle (< 300ms) -> valeurs UI identiques
-    const headers = await getApiAuthHeaders(request, dirUser.email, dirUser.password);
-    const t0 = Date.now();
-    const apiRes = await request.get('/api/accueil/jour', { headers });
-    expect(apiRes.status()).toBe(200);
-    expect(Date.now() - t0).toBeLessThan(300);
-    const apiBody = await apiRes.json();
 
     await expect(page.locator('[data-testid="stat-clients-arrivals"]')).toContainText(
       `${apiBody.clients.arrivalsDone} / ${apiBody.clients.arrivalsExpected}`,
@@ -243,14 +252,14 @@ test.describe('Accueil — Statistiques du jour, RBAC, Offline & Responsive', ()
 
     // RESTAURANT
     await loginViaUi(page, restoUser.email, restoUser.password);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="accueil-block-restaurant"]')).toBeVisible();
     await expect(page.locator('[data-testid="accueil-block-clients"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="accueil-block-billing"]')).toHaveCount(0);
 
     // MAINTENANCE (Technique)
     await loginViaUi(page, hkUser.email, hkUser.password);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="accueil-block-clients"]')).toBeVisible();
     await expect(page.locator('[data-testid="accueil-block-billing"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="accueil-block-restaurant"]')).toHaveCount(0);

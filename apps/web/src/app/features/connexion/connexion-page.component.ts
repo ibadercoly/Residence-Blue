@@ -34,16 +34,6 @@ import { HotelSettingsService } from '../../core/services/hotel-settings.service
                   <span class="font-label-md text-label-md text-surface/90">Chambres d'Exception • Restaurant La Teranga</span>
                 </div>
               </div>
-              <div class="flex items-center gap-3 px-3 py-1.5 rounded-full bg-surface-container-lowest/15 backdrop-blur-md" data-adapted-zone="true">
-                <div class="flex items-center gap-1.5 text-surface">
-                  <span class="material-symbols-outlined text-[16px] text-secondary-fixed-dim">sunny</span>
-                  <span class="font-body-sm text-body-sm">Ciel dégagé</span>
-                </div>
-                <span class="w-1 h-1 rounded-full bg-surface/50"></span>
-                <div class="flex items-center gap-1 text-surface font-label-md text-label-md">
-                  <span>28°C</span>
-                </div>
-              </div>
             </div>
 
             <!-- Bottom Content -->
@@ -235,6 +225,16 @@ import { HotelSettingsService } from '../../core/services/hotel-settings.service
                     </button>
                   </div>
 
+                  @if (forgotPasswordMessage()) {
+                    <div
+                      class="p-3 rounded-lg bg-surface-container-low text-on-surface-variant font-body-sm text-body-sm"
+                      role="status"
+                      data-testid="forgot-password-message"
+                    >
+                      {{ forgotPasswordMessage() }}
+                    </div>
+                  }
+
                   <button
                     id="login-btn"
                     type="submit"
@@ -296,6 +296,7 @@ export class ConnexionPageComponent implements OnInit {
   readonly loginInvalid = signal<boolean>(false);
   readonly passwordInvalid = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly forgotPasswordMessage = signal<string | null>(null);
 
   ngOnInit(): void {
     const reason = this.route?.snapshot?.queryParamMap?.get('reason');
@@ -325,7 +326,8 @@ export class ConnexionPageComponent implements OnInit {
   }
 
   onForgotPassword(): void {
-    alert(
+    // Message affiché dans la page (plus de alert() natif du navigateur)
+    this.forgotPasswordMessage.set(
       `Veuillez vous adresser au support informatique (${this.settingsService.supportPhone}) pour la réinitialisation de vos accès sécurisés Résidence Blue.`,
     );
   }

@@ -292,7 +292,7 @@ export class AuthService {
         ipAddress,
         tx,
       );
-    });
+    }, { maxWait: 10000, timeout: 15000 });
 
     const accessToken = signJwt(
       {

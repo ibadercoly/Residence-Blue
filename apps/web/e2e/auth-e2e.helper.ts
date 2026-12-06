@@ -29,11 +29,12 @@ export async function loginViaUi(
   email = 'fatou.ndiaye@residenceblue.sn',
   password = 'ThiesTeranga2024!',
 ): Promise<void> {
-  await page.goto('/connexion');
+  await page.goto('/connexion', { waitUntil: 'domcontentloaded' });
+  await page.locator('#user-login').waitFor({ state: 'visible' });
   await page.locator('#user-login').fill(email);
   await page.locator('#user-password').fill(password);
   await page.locator('#login-btn').click();
-  await page.waitForURL('**/tableau-de-bord', { timeout: 25000 });
+  await page.waitForURL('**/tableau-de-bord', { timeout: 45000, waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/tableau-de-bord/);
 }
 

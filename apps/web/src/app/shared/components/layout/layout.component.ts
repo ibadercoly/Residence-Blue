@@ -10,7 +10,8 @@ import { ReservationModalComponent } from '../../../features/reservation-modal/r
 import { ReservationModalService } from '../../../core/services/reservation-modal.service';
 
 interface MobileNavItem {
-  path: string;
+  path?: string;
+  action?: 'new-reservation';
   label: string;
   icon: string;
   colorClass?: string;
@@ -96,27 +97,48 @@ interface MobileNavItem {
         aria-label="Navigation mobile"
       >
         <div class="flex justify-around items-center h-16 px-space-xs">
-          @for (item of visibleMobileNavItems(); track item.path) {
-            <a
-              [routerLink]="item.path"
-              #rla="routerLinkActive"
-              routerLinkActive
-              [routerLinkActiveOptions]="{ exact: item.path === '/tableau-de-bord' }"
-              [attr.aria-current]="rla.isActive ? 'page' : null"
-              [class]="
-                (item.colorClass || 'rb-menu-color-dashboard') +
-                (rla.isActive
-                  ? ' flex flex-col items-center justify-center min-w-[56px] h-12 gap-0.5 transition-colors text-primary font-title-md'
-                  : ' flex flex-col items-center justify-center min-w-[56px] h-12 gap-0.5 text-on-surface-variant hover:text-primary transition-colors')
-              "
-            >
-              <span
-                class="material-symbols-outlined text-[22px]"
-                style="color: var(--couleur-menu-item)"
-                aria-hidden="true"
-              >{{ item.icon }}</span>
-              <span class="font-label-md text-[11px] leading-tight">{{ item.label }}</span>
-            </a>
+          @for (item of visibleMobileNavItems(); track item.label) {
+            @if (item.action === 'new-reservation') {
+              <button
+                type="button"
+                (click)="openNewReservation()"
+                data-testid="mobile-nav-resas"
+                [attr.aria-label]="item.label"
+                [class]="
+                  (item.colorClass || 'rb-menu-color-facturation') +
+                  ' flex flex-col items-center justify-center min-w-[56px] min-h-[44px] h-12 gap-0.5 text-on-surface-variant hover:text-primary transition-colors cursor-pointer bg-transparent border-0'
+                "
+              >
+                <span
+                  class="material-symbols-outlined text-[22px]"
+                  style="color: var(--couleur-menu-item)"
+                  aria-hidden="true"
+                >{{ item.icon }}</span>
+                <span class="font-label-md text-[11px] leading-tight">{{ item.label }}</span>
+              </button>
+            } @else {
+              <a
+                [routerLink]="item.path"
+                #rla="routerLinkActive"
+                routerLinkActive
+                [routerLinkActiveOptions]="{ exact: item.path === '/tableau-de-bord' }"
+                [attr.aria-current]="rla.isActive ? 'page' : null"
+                [attr.data-testid]="'mobile-nav-' + (item.path || '').replace('/', '')"
+                [class]="
+                  (item.colorClass || 'rb-menu-color-dashboard') +
+                  (rla.isActive
+                    ? ' flex flex-col items-center justify-center min-w-[56px] min-h-[44px] h-12 gap-0.5 transition-colors text-primary font-title-md'
+                    : ' flex flex-col items-center justify-center min-w-[56px] min-h-[44px] h-12 gap-0.5 text-on-surface-variant hover:text-primary transition-colors')
+                "
+              >
+                <span
+                  class="material-symbols-outlined text-[22px]"
+                  style="color: var(--couleur-menu-item)"
+                  aria-hidden="true"
+                >{{ item.icon }}</span>
+                <span class="font-label-md text-[11px] leading-tight">{{ item.label }}</span>
+              </a>
+            }
           }
         </div>
       </nav>
@@ -142,9 +164,14 @@ export class LayoutComponent implements OnDestroy {
     { path: '/tableau-de-bord', label: 'Bord', icon: 'dashboard', colorClass: 'rb-menu-color-dashboard', screen: 'accueil' },
     { path: '/planning', label: 'Planning', icon: 'calendar_month', colorClass: 'rb-menu-color-planning', screen: 'planning' },
     { path: '/chambres', label: 'Chambres', icon: 'bed', colorClass: 'rb-menu-color-rooms', screen: 'chambres' },
-    { path: '/reservations', label: 'Résas', icon: 'book_online', colorClass: 'rb-menu-color-facturation', screen: 'planning' },
+    { action: 'new-reservation', label: 'Résas', icon: 'book_online', colorClass: 'rb-menu-color-facturation', screen: 'planning' },
     { path: '/parametres', label: 'Plus', icon: 'widgets', colorClass: 'rb-menu-color-rapports', directorOnly: true },
   ];
+
+  openNewReservation(): void {
+    this.mobileMenuOpen.set(false);
+    this.modalService?.open();
+  }
 
   readonly visibleMobileNavItems = computed(() => {
     if (!this.authService?.currentUser()) return [];

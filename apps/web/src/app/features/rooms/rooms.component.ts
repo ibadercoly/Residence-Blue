@@ -1073,6 +1073,43 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
         (submittedWithTarget)="submitInterventionWithTarget($event)"
       ></app-report-intervention-modal>
 
+      <!-- 6 bis. MODALE DE CONFIRMATION DE DÉSACTIVATION (remplace window.confirm) -->
+      @if (roomToDeactivate(); as roomDeact) {
+        <app-modal-shell
+          [isOpen]="true"
+          [title]="'Désactiver la chambre ' + roomDeact.number"
+          subtitle="Elle ne sera plus proposée aux réservations"
+          icon="block"
+          maxWidth="560px"
+          testId="modal-deactivate-room"
+          (closed)="cancelDeactivateRoom()"
+        >
+          <div modal-body class="space-y-3">
+            <p class="text-sm text-on-surface">
+              Voulez-vous vraiment désactiver la chambre {{ roomDeact.number }} ? Elle ne sera plus proposée aux réservations.
+            </p>
+          </div>
+          <div modal-footer class="w-full flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              (click)="cancelDeactivateRoom()"
+              data-testid="btn-cancel-deactivate-room"
+              class="min-h-[44px] px-4 rounded-xl border border-outline-variant/60 bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-semibold cursor-pointer"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              (click)="confirmDeactivateRoom()"
+              data-testid="btn-confirm-deactivate-room"
+              class="min-h-[44px] px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+            >
+              Désactiver
+            </button>
+          </div>
+        </app-modal-shell>
+      }
+
       <!-- 7. MODALE REFUS DE DEMANDE D'INTERVENTION (ModalShellComponent — Direction) -->
       @if (rejectingIntervention(); as req) {
         <app-modal-shell
@@ -1915,15 +1952,21 @@ export class RoomsComponent implements OnInit {
     }
   }
 
-  async deactivateRoom(room: RoomUiItem): Promise<void> {
-    const confirmDeactivation =
-      typeof window !== 'undefined' && typeof window.confirm === 'function'
-        ? window.confirm(
-            `Voulez-vous vraiment désactiver la chambre ${room.number} ? Elle ne sera plus proposée aux réservations.`
-          )
-        : true;
+  /** Chambre en attente de confirmation de désactivation (plus de window.confirm natif). */
+  readonly roomToDeactivate = signal<RoomUiItem | null>(null);
 
-    if (!confirmDeactivation) return;
+  deactivateRoom(room: RoomUiItem): void {
+    this.roomToDeactivate.set(room);
+  }
+
+  cancelDeactivateRoom(): void {
+    this.roomToDeactivate.set(null);
+  }
+
+  async confirmDeactivateRoom(): Promise<void> {
+    const room = this.roomToDeactivate();
+    if (!room) return;
+    this.roomToDeactivate.set(null);
     await this.roomsService.deactivateRoom(room.id);
   }
 

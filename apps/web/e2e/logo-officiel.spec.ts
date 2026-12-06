@@ -43,21 +43,21 @@ test.describe('Logo circulaire officiel Résidences Blue', () => {
   }) => {
     // 1. Page de connexion (1280x900)
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/connexion', { waitUntil: 'networkidle' });
+    await page.goto('/connexion', { waitUntil: 'domcontentloaded' });
     await expectCircularLoadedLogo(page.getByTestId('connexion-brand-logo'));
 
     // 2. Connexion & barre latérale bureau
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/tableau-de-bord', { waitUntil: 'networkidle' });
+    await page.goto('/tableau-de-bord', { waitUntil: 'domcontentloaded' });
     await expectCircularLoadedLogo(page.getByTestId('sidebar-brand-logo'));
 
     // 3. Page Paramètres de l'hôtel
-    await page.goto('/parametres', { waitUntil: 'networkidle' });
+    await page.goto('/parametres', { waitUntil: 'domcontentloaded' });
     await expectCircularLoadedLogo(page.getByTestId('hotel-settings-brand-logo'));
 
     // 4. Vue mobile (390x844) : logo dans l'en-tête mobile
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/tableau-de-bord', { waitUntil: 'networkidle' });
+    await page.goto('/tableau-de-bord', { waitUntil: 'domcontentloaded' });
     await expectCircularLoadedLogo(page.getByTestId('mobile-header-brand-logo'));
 
     // 5. Favicon, manifeste PWA et icônes accessibles en local (HTTP 200)

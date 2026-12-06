@@ -219,7 +219,10 @@ export async function appendChainedAuditLog(
   };
 
   if (typeof client.$transaction === 'function') {
-    return client.$transaction(async (tx: any) => writeInsideClient(tx));
+    return client.$transaction(async (tx: any) => writeInsideClient(tx), {
+      maxWait: 10000,
+      timeout: 15000,
+    });
   }
   return writeInsideClient(client);
 }

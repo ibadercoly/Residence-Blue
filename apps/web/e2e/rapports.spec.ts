@@ -435,7 +435,7 @@ test.describe('Écran Rapports (/rapports) — Diagrammes, Tableau, Responsive &
     await expect(page.getByTestId('explain-chart-revenue-evolution')).toHaveCount(0);
     await expect(page.getByTestId('rapports-reading-note')).toBeVisible();
 
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('toggle-explanations-btn')).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByTestId('explain-tile-revenue')).toHaveCount(0);
     await expect(page.getByTestId('rapports-reading-note')).toBeVisible();

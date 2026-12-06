@@ -9,11 +9,8 @@ test.describe('Isolation et Exclusion des Modules Reportés (V2 / V3)', () => {
   });
 
   test('aucun code ou symbole des modules reportés n\'est présent dans le bundle initial', () => {
-    const distBrowserDir = path.resolve(process.cwd(), 'apps/web/dist/residence-blue-web/browser');
-    if (!fs.existsSync(distBrowserDir)) {
-      test.skip();
-      return;
-    }
+    const distBrowserDir = path.resolve(__dirname, '../dist/residence-blue-web/browser');
+    expect(fs.existsSync(distBrowserDir)).toBe(true);
 
     const files = fs.readdirSync(distBrowserDir);
     const mainJs = files.find(f => f.startsWith('main-') && f.endsWith('.js'));
@@ -42,7 +39,8 @@ test.describe('Isolation et Exclusion des Modules Reportés (V2 / V3)', () => {
     await loginViaUi(page, 'fatou.ndiaye@residenceblue.sn', 'ThiesTeranga2024!');
     await page.goto('/');
     await expect(page).toHaveURL(/.*tableau-de-bord/);
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('domcontentloaded');
+    await page.locator('aside nav').waitFor({ state: 'visible' });
 
     // Vérifier l'absence formelle de tout lien de navigation vers les modules reportés
     const deferredRoutes = ['/housekeeping', '/maintenance', '/stocks', '/parametres', '/marketing', '/comptabilite'];

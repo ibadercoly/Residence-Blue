@@ -11,6 +11,7 @@ import { SeminarAccueilTodayDto } from '@residence-blue/shared';
 import { AccueilStatsDuJourComponent } from '../../components/accueil-stats-du-jour/accueil-stats-du-jour.component';
 import { EquipeDuJourCardComponent } from '../../components/equipe-du-jour-card/equipe-du-jour-card.component';
 import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-attente-card/demandes-en-attente-card.component';
+import { ModalShellComponent } from '../../../../shared/components/modal-shell/modal-shell.component';
 
 @Component({
   selector: 'app-dashboard-page',
@@ -21,6 +22,7 @@ import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-att
     AccueilStatsDuJourComponent,
     EquipeDuJourCardComponent,
     DemandesEnAttenteCardComponent,
+    ModalShellComponent,
   ],
   host: { class: 'block w-full' },
   template: `
@@ -275,44 +277,30 @@ import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-att
       }
 
       <!-- 5. Modale Arrivée / Départ reliée aux vrais séjours du jour (BUG-003) -->
-      <div
-        *ngIf="activeModal()"
-        class="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
-        data-testid="dashboard-action-modal"
+      <app-modal-shell
+        [isOpen]="!!activeModal()"
+        [title]="activeModal()?.title ?? ''"
+        [icon]="activeModal()?.icon ?? ''"
+        maxWidth="640px"
+        testId="dashboard-action-modal"
+        (closed)="activeModal.set(null)"
       >
-        <div class="bg-white rounded-2xl max-w-lg w-full max-h-[85dvh] flex flex-col shadow-2xl border border-stone-200 animate-scaleUp overflow-hidden">
-          <div class="flex items-center justify-between gap-3 px-6 py-4 border-b border-stone-200 shrink-0">
-            <div class="flex items-center gap-3">
-              <span class="material-symbols-outlined text-2xl text-[#135bec]">{{ activeModal()!.icon }}</span>
-              <h3 class="text-base font-bold text-stone-900" data-testid="modal-title">
-                {{ activeModal()!.title }}
-              </h3>
-            </div>
-            <button
-              type="button"
-              (click)="activeModal.set(null)"
-              class="h-9 w-9 rounded-lg text-stone-500 hover:bg-stone-100 flex items-center justify-center cursor-pointer"
-              aria-label="Fermer"
-              data-testid="btn-modal-close"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div class="p-6 overflow-y-auto space-y-4">
+        @if (activeModal(); as modal) {
+          <div modal-body class="space-y-4">
+            <h3 class="sr-only" data-testid="modal-title">{{ modal.title }}</h3>
             <p class="text-sm text-stone-600" data-testid="modal-message">
-              {{ activeModal()!.message }}
+              {{ modal.message }}
             </p>
 
-            @if (activeModal()!.error) {
+            @if (modal.error) {
               <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium" role="alert" data-testid="modal-error">
-                {{ activeModal()!.error }}
+                {{ modal.error }}
               </div>
             }
 
-            @if (activeModal()!.items.length > 0) {
+            @if (modal.items.length > 0) {
               <div class="space-y-2.5" data-testid="dashboard-stay-list">
-                @for (item of activeModal()!.items; track item.id) {
+                @for (item of modal.items; track item.id) {
                   <div class="p-3.5 rounded-xl border border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-3">
                     <div class="min-w-0">
                       <p class="text-sm font-bold text-stone-900 truncate">{{ item.guestName }}</p>
@@ -326,11 +314,11 @@ import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-att
                       </p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                      @if (activeModal()!.mode === 'departure' && canAccessFacturation()) {
+                      @if (modal.mode === 'departure' && canAccessFacturation()) {
                         <button
                           type="button"
                           (click)="goToFacturation()"
-                          class="h-10 px-3 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-800 text-xs font-semibold cursor-pointer"
+                          class="min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-800 text-xs font-semibold cursor-pointer"
                         >
                           Facturation
                         </button>
@@ -338,11 +326,11 @@ import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-att
                       <button
                         type="button"
                         [disabled]="modalBusy()"
-                        (click)="executeStayAction(activeModal()!.mode, item.id, item.guestName, item.roomNumber)"
-                        class="h-10 px-4 rounded-lg bg-[#135bec] hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                        (click)="executeStayAction(modal.mode, item.id, item.guestName, item.roomNumber)"
+                        class="min-h-[44px] px-4 rounded-lg bg-[#135bec] hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                         [attr.data-testid]="'btn-stay-action-' + item.id"
                       >
-                        {{ activeModal()!.mode === 'arrival' ? 'Enregistrer check-in' : 'Valider check-out' }}
+                        {{ modal.mode === 'arrival' ? 'Enregistrer check-in' : 'Valider check-out' }}
                       </button>
                     </div>
                   </div>
@@ -350,8 +338,9 @@ import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-att
               </div>
             }
           </div>
-
-          <div class="flex items-center justify-end gap-2 px-6 py-4 border-t border-stone-200 bg-stone-50 shrink-0">
+        }
+        @if (activeModal(); as modal) {
+          <div modal-footer class="flex items-center justify-end gap-2 w-full">
             <button
               type="button"
               (click)="activeModal.set(null)"
@@ -366,11 +355,11 @@ import { DemandesEnAttenteCardComponent } from '../../components/demandes-en-att
               class="h-11 min-h-[44px] px-5 rounded-xl bg-[#135bec] hover:bg-blue-700 text-white font-bold text-xs shadow-sm cursor-pointer"
               data-testid="btn-modal-confirm"
             >
-              {{ activeModal()!.confirmText }}
+              {{ modal.confirmText }}
             </button>
           </div>
-        </div>
-      </div>
+        }
+      </app-modal-shell>
 
       </div>
     </div>
