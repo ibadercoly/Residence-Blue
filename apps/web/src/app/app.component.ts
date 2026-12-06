@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router, NavigationEnd, RouterOutlet } from '@angular/router';
 import { LayoutComponent } from './shared/components/layout/layout.component';
+import { ThemeService } from './core/services/theme.service';
 
 @Component({
   selector: 'app-root',
@@ -18,6 +19,7 @@ import { LayoutComponent } from './shared/components/layout/layout.component';
 })
 export class AppComponent {
   private readonly router = inject(Router);
+  private readonly themeService = inject(ThemeService);
 
   readonly isConnexion = signal<boolean>(
     typeof window !== 'undefined'

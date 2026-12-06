@@ -90,8 +90,8 @@ export const BILLING_SHARED_TABLE_STYLES = `
     display: block;
     width: 100%;
     min-width: 0;
-    background-color: #f3fafe;
-    color: #161d20;
+    background-color: rgb(var(--rb-surface, 243 250 254));
+    color: rgb(var(--rb-on-surface, 22 29 32));
     font-family: 'Manrope', sans-serif;
   }
 
@@ -111,13 +111,13 @@ export const BILLING_SHARED_TABLE_STYLES = `
 
   .rb-title {
     font-family: 'Newsreader', serif;
-    color: #161d20;
+    color: rgb(var(--rb-on-surface, 22 29 32));
     letter-spacing: -0.01em;
   }
 
   .rb-card {
-    background-color: #ffffff;
-    border: 1px solid #bdc9ca;
+    background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+    border: 1px solid rgb(var(--rb-outline-variant, 189 201 202));
     border-radius: 12px;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -174,13 +174,13 @@ export const BILLING_SHARED_TABLE_STYLES = `
   }
 
   .rb-btn-outline {
-    background-color: #ffffff;
-    color: #00666f;
-    border: 1px solid #00666f;
+    background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+    color: rgb(var(--rb-primary, 0 102 111));
+    border: 1px solid rgb(var(--rb-primary, 0 102 111));
   }
 
   .rb-btn-outline:hover {
-    background-color: #e6f3f4;
+    background-color: rgb(var(--rb-surface-container-low, 230 243 244));
   }
 
   .rb-pill {
@@ -189,9 +189,9 @@ export const BILLING_SHARED_TABLE_STYLES = `
     border-radius: 999px;
     font-size: 13px;
     font-weight: 700;
-    border: 1px solid #bdc9ca;
-    background-color: #ffffff;
-    color: #161d20;
+    border: 1px solid rgb(var(--rb-outline-variant, 189 201 202));
+    background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+    color: rgb(var(--rb-on-surface, 22 29 32));
     cursor: pointer;
     transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
   }
@@ -209,8 +209,8 @@ export const BILLING_SHARED_TABLE_STYLES = `
     overflow-x: hidden;
     scrollbar-gutter: stable;
     scrollbar-width: auto;
-    scrollbar-color: #4f6264 #e6f0f2;
-    background-color: #ffffff;
+    scrollbar-color: rgb(var(--rb-outline, 79 98 100)) rgb(var(--rb-surface-container, 230 240 242));
+    background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
   }
 
   .rb-table-scroll::-webkit-scrollbar {
@@ -218,18 +218,18 @@ export const BILLING_SHARED_TABLE_STYLES = `
   }
 
   .rb-table-scroll::-webkit-scrollbar-track {
-    background-color: #e6f0f2;
-    border-left: 1px solid #d6e2e4;
+    background-color: rgb(var(--rb-surface-container, 230 240 242));
+    border-left: 1px solid rgb(var(--rb-outline-variant, 214 226 228));
   }
 
   .rb-table-scroll::-webkit-scrollbar-thumb {
-    background-color: #4f6264;
+    background-color: rgb(var(--rb-outline, 79 98 100));
     border-radius: 6px;
-    border: 2px solid #e6f0f2;
+    border: 2px solid rgb(var(--rb-surface-container, 230 240 242));
   }
 
   .rb-table-scroll::-webkit-scrollbar-thumb:hover {
-    background-color: #00666f;
+    background-color: rgb(var(--rb-primary, 0 102 111));
   }
 
   .rb-table-head {
@@ -237,8 +237,8 @@ export const BILLING_SHARED_TABLE_STYLES = `
     top: 0;
     z-index: 10;
     min-height: 44px;
-    background-color: #eef6f8;
-    border-bottom: 2px solid #bdc9ca;
+    background-color: rgb(var(--rb-surface-container-low, 238 246 248));
+    border-bottom: 2px solid rgb(var(--rb-outline-variant, 189 201 202));
   }
 
   .rb-table-grid {
@@ -259,13 +259,13 @@ export const BILLING_SHARED_TABLE_STYLES = `
 
   .rb-table-row {
     min-height: 48px;
-    border-bottom: 1px solid #e3ecee;
+    border-bottom: 1px solid rgb(var(--rb-surface-container-high, 227 236 238));
     cursor: pointer;
     transition: background-color 120ms ease;
   }
 
   .rb-table-row:hover {
-    background-color: #f3fafe;
+    background-color: rgb(var(--rb-surface-container-low, 243 250 254));
   }
 
   .rb-cell {
@@ -281,7 +281,7 @@ export const BILLING_SHARED_TABLE_STYLES = `
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.03em;
-    color: #161d20;
+    color: rgb(var(--rb-on-surface, 22 29 32));
     background: transparent;
     border: none;
     padding: 4px 0;
@@ -290,11 +290,11 @@ export const BILLING_SHARED_TABLE_STYLES = `
   }
 
   .rb-sort-btn:hover {
-    color: #00666f;
+    color: rgb(var(--rb-primary, 0 102 111));
   }
 
   .rb-skeleton {
-    background-color: #e2ecef;
+    background-color: rgb(var(--rb-surface-container-high, 226 236 239));
     border-radius: 8px;
   }
 

@@ -7,7 +7,7 @@
  * celles de la maquette).
  */
 const plugin = require('tailwindcss/plugin');
-const { light, toChannels } = require('./src/theme/palette.js');
+const { light, dark, toChannels } = require('./src/theme/palette.js');
 
 const colors = Object.fromEntries(
   Object.keys(light).map(name => [name, `rgb(var(--rb-${name}) / <alpha-value>)`])
@@ -18,6 +18,7 @@ const toVars = palette =>
 
 /** @type {import('tailwindcss').Config} */
 module.exports = {
+  darkMode: 'class',
   content: ['./src/**/*.{html,ts}'],
   theme: {
     extend: {
@@ -81,7 +82,7 @@ module.exports = {
   },
   plugins: [
     plugin(({ addBase }) => {
-      addBase({ ':root': toVars(light) });
+      addBase({ ':root': toVars(light), '.dark': toVars(dark) });
     })
   ]
 };

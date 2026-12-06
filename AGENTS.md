@@ -20,8 +20,9 @@ Docker Compose pour lancer l'ensemble.
   Tailwind. Le fichier design/maquettes/saly_coastal_boutique_hospitality/DESIGN.md
   documente le système, mais en cas de différence, la config Tailwind du code.html
   gagne.
-- Il n'y a QU'UN SEUL thème (clair, barre latérale bleu nuit). N'ajoute aucun
-  mode sombre. Il existe une version mobile (tableau_de_bord_mode_clair/) : sous
+- Thème clair par défaut (fidèle aux maquettes, barre latérale bleu nuit) avec
+  bascule vers un mode nuit (`.dark`, palette sombre dédiée, persistance locale).
+  Il existe une version mobile (tableau_de_bord_mode_clair/) : sous
   768 px, la barre latérale devient une barre de navigation en bas.
 - Tailwind, polices (Manrope, Newsreader) et icônes (Material Symbols) installés en
   local, jamais de CDN. Toutes les images en local dans les assets.
