@@ -344,19 +344,25 @@ interface GlobalSearchResultItem {
       class="md:hidden fixed top-0 w-full z-50 pt-safe bg-surface-container-lowest/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]"
       role="banner"
     >
-      <div class="h-16 px-gutter-sm flex items-center justify-between gap-space-sm">
+      <div
+        [class]="
+          (isSingleScreenProfile() ? 'px-2.5 sm:px-gutter-sm' : 'px-gutter-sm') +
+          ' h-16 flex items-center justify-between gap-space-sm'
+        "
+      >
         <div class="flex items-center gap-space-sm min-w-0">
-          @if (!isSingleScreenProfile()) {
-            <button
-              type="button"
-              (click)="menuToggle.emit()"
-              data-testid="mobile-menu-toggle"
-              aria-label="Ouvrir le menu principal"
-              class="w-10 h-10 rounded-xl bg-surface-container-low text-on-surface flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">menu</span>
-            </button>
-          }
+          <button
+            type="button"
+            (click)="menuToggle.emit()"
+            data-testid="mobile-menu-toggle"
+            aria-label="Ouvrir le menu principal"
+            [class]="
+              (isSingleScreenProfile() ? 'w-11 h-11 min-w-[44px] min-h-[44px]' : 'w-10 h-10') +
+              ' rounded-xl bg-surface-container-low text-on-surface flex items-center justify-center shrink-0 cursor-pointer'
+            "
+          >
+            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">menu</span>
+          </button>
           <div
             class="w-9 h-9 rounded-full bg-[#e6f3f4] p-0.5 ring-1 ring-primary/30 flex items-center justify-center shadow-sm flex-shrink-0 overflow-hidden"
             data-adapted-zone="true"
@@ -370,7 +376,12 @@ interface GlobalSearchResultItem {
               class="w-full h-full rounded-full object-cover block"
             />
           </div>
-          <div class="flex flex-col min-w-0">
+          <div
+            [class]="
+              (isSingleScreenProfile() ? 'hidden min-[400px]:flex' : 'flex') +
+              ' flex-col min-w-0'
+            "
+          >
             <span class="font-title-md text-title-md text-primary tracking-tight truncate leading-tight">Résidence Blue</span>
             <span class="font-label-md text-label-md text-on-surface-variant truncate">{{ displayRoleLabel() }}</span>
           </div>
@@ -393,7 +404,7 @@ interface GlobalSearchResultItem {
               type="button"
               (click)="logout()"
               data-testid="mobile-logout-btn"
-              class="min-h-[48px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              class="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
             >
               <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
               <span>Se déconnecter</span>
@@ -432,60 +443,62 @@ interface GlobalSearchResultItem {
               }
             </button>
           }
-          <div class="relative" data-testid="user-profile-mobile">
-            <button
-              type="button"
-              (click)="toggleMenu($event)"
-              data-testid="user-profile-dropdown-mobile-btn"
-              class="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer"
-              aria-label="Menu utilisateur"
-            >
-              <span class="material-symbols-outlined text-[20px]">person</span>
-            </button>
-
-            @if (isMenuOpen()) {
-              <div
-                class="absolute right-0 top-12 w-64 bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/60 py-2 z-50"
-                role="menu"
-                data-testid="user-profile-dropdown-mobile"
-                (click)="$event.stopPropagation()"
+          @if (!isSingleScreenProfile()) {
+            <div class="relative" data-testid="user-profile-mobile">
+              <button
+                type="button"
+                (click)="toggleMenu($event)"
+                data-testid="user-profile-dropdown-mobile-btn"
+                class="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer"
+                aria-label="Menu utilisateur"
               >
-                <div class="px-3 py-1.5 border-b border-outline-variant/40">
-                  <span class="text-xs font-bold text-on-surface block truncate">{{ displayName() }}</span>
-                  <span class="text-[11px] text-outline block truncate">{{ displayRoleLabel() }}</span>
+                <span class="material-symbols-outlined text-[20px]">person</span>
+              </button>
+
+              @if (isMenuOpen()) {
+                <div
+                  class="absolute right-0 top-12 w-64 bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/60 py-2 z-50"
+                  role="menu"
+                  data-testid="user-profile-dropdown-mobile"
+                  (click)="$event.stopPropagation()"
+                >
+                  <div class="px-3 py-1.5 border-b border-outline-variant/40">
+                    <span class="text-xs font-bold text-on-surface block truncate">{{ displayName() }}</span>
+                    <span class="text-[11px] text-outline block truncate">{{ displayRoleLabel() }}</span>
+                  </div>
+                  <div class="py-1">
+                    <button
+                      type="button"
+                      (click)="toggleTheme(); closeMenu()"
+                      data-testid="theme-toggle-mobile"
+                      class="w-full min-h-[44px] text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-container-low text-sm text-on-surface cursor-pointer"
+                    >
+                      <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                        {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
+                      </span>
+                      <span>{{ isDarkMode() ? 'Mode clair' : 'Mode nuit' }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      (click)="openSessionsModal()"
+                      class="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-container-low text-sm text-on-surface"
+                    >
+                      <span class="material-symbols-outlined text-[18px] text-primary">devices</span>
+                      <span>Appareils connectés</span>
+                    </button>
+                    <button
+                      type="button"
+                      (click)="logout()"
+                      class="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-error-container/20 text-sm text-error"
+                    >
+                      <span class="material-symbols-outlined text-[18px]">logout</span>
+                      <span>Déconnexion</span>
+                    </button>
+                  </div>
                 </div>
-                <div class="py-1">
-                  <button
-                    type="button"
-                    (click)="toggleTheme(); closeMenu()"
-                    data-testid="theme-toggle-mobile"
-                    class="w-full min-h-[44px] text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-container-low text-sm text-on-surface cursor-pointer"
-                  >
-                    <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                      {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
-                    </span>
-                    <span>{{ isDarkMode() ? 'Mode clair' : 'Mode nuit' }}</span>
-                  </button>
-                  <button
-                    type="button"
-                    (click)="openSessionsModal()"
-                    class="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-container-low text-sm text-on-surface"
-                  >
-                    <span class="material-symbols-outlined text-[18px] text-primary">devices</span>
-                    <span>Appareils connectés</span>
-                  </button>
-                  <button
-                    type="button"
-                    (click)="logout()"
-                    class="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-error-container/20 text-sm text-error"
-                  >
-                    <span class="material-symbols-outlined text-[18px]">logout</span>
-                    <span>Déconnexion</span>
-                  </button>
-                </div>
-              </div>
-            }
-          </div>
+              }
+            </div>
+          }
         </div>
       </div>
     </header>
