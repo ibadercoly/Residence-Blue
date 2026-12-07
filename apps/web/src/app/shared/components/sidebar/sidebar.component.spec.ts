@@ -73,4 +73,27 @@ describe('SidebarComponent - Navigation et Menu Paramètres', () => {
 
     expect(sidebar.activeMenuItems()).toEqual([]);
   });
+
+  it('autorise le menu "Planning personnel" pour DIRECTION et RECEPTION (Assistant(e) de réception), mais pas pour CUISINIER', () => {
+    const dirSidebar = new SidebarComponent(
+      undefined,
+      createMockAuthService(Role.DIRECTION, true),
+      new ModuleConfigService(createMockAuthService(Role.DIRECTION, true)),
+    );
+    expect(dirSidebar.canAccessPlanningPersonnel()).toBe(true);
+
+    const recSidebar = new SidebarComponent(
+      undefined,
+      createMockAuthService(Role.RECEPTION, false),
+      new ModuleConfigService(createMockAuthService(Role.RECEPTION, false)),
+    );
+    expect(recSidebar.canAccessPlanningPersonnel()).toBe(true);
+
+    const cookSidebar = new SidebarComponent(
+      undefined,
+      createMockAuthService(Role.CUISINIER, false),
+      new ModuleConfigService(createMockAuthService(Role.CUISINIER, false)),
+    );
+    expect(cookSidebar.canAccessPlanningPersonnel()).toBe(false);
+  });
 });

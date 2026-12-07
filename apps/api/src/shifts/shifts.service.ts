@@ -230,9 +230,10 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
   async listEmployees(actor: ShiftActor, sameRoleOnly = false) {
     const normalizedActorRole = String(normalizeLegacyRole(actor?.role || '')).toUpperCase();
     const isDirection = normalizedActorRole === 'DIRECTION';
+    const canListFullTeam = isDirection || normalizedActorRole === 'RECEPTION';
 
     let roleFilter: Role[] | undefined;
-    if (!isDirection || sameRoleOnly) {
+    if (!canListFullTeam || sameRoleOnly) {
       roleFilter = expandRoleFilter(actor.role || undefined) ?? [];
     } else {
       roleFilter = [
@@ -251,7 +252,7 @@ export class ShiftsService implements OnModuleInit, OnModuleDestroy {
         isActive: true,
         deletedAt: null,
         role: { in: roleFilter },
-        id: isDirection && !sameRoleOnly ? undefined : { not: actor.id },
+        id: canListFullTeam && !sameRoleOnly ? undefined : { not: actor.id },
       },
       select: EMPLOYEE_SELECT,
       orderBy: [{ role: 'asc' }, { fullName: 'asc' }],

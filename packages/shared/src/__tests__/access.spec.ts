@@ -1,9 +1,11 @@
 import {
+  canViewTeamPlanning,
   getAuthorizedScreens,
   STARTER_PROFILES,
   getFirstAuthorizedRoute,
   hasScreenAccess,
   hasSpecialPermission,
+  isReceptionAccount,
   normalizeLegacyRole,
   resolveDefaultAccessForRole,
 } from '../access';
@@ -228,5 +230,17 @@ describe('access model (@residence-blue/shared)', () => {
       },
     });
     expect(cookScreens.map((s) => s.key)).toEqual(['cuisine']);
+  });
+
+  it('autorise le menu Planning personnel pour Direction et Assistant(e) de réception uniquement', () => {
+    expect(isReceptionAccount({ role: Role.RECEPTION })).toBe(true);
+    expect(isReceptionAccount({ role: Role.CUISINIER, starterProfile: 'ASSISTANT_RECEPTION' })).toBe(true);
+    expect(canViewTeamPlanning({ role: Role.DIRECTION, isPrimaryAdmin: false })).toBe(true);
+    expect(canViewTeamPlanning({ role: Role.RECEPTION, isPrimaryAdmin: false })).toBe(true);
+    expect(canViewTeamPlanning({ role: Role.CUISINIER })).toBe(false);
+    expect(canViewTeamPlanning({ role: Role.HOUSEKEEPING })).toBe(false);
+    expect(canViewTeamPlanning({ role: Role.RESTAURANT })).toBe(false);
+    expect(canViewTeamPlanning({ role: Role.COMPTABLE })).toBe(false);
+    expect(canViewTeamPlanning(null)).toBe(false);
   });
 });
