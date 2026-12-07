@@ -294,7 +294,11 @@ export class AdministrationService {
     return found.key;
   }
 
-  private formatManagedUser(u: any, hasPrimaryAdminInDb = true) {
+  private formatManagedUser(
+    u: any,
+    hasPrimaryAdminInDb = true,
+    pairLockedUntil: Date | null = null,
+  ) {
     const isPrimary = Boolean(u.isPrimaryAdmin);
     const isDirector = isPrimary || (!hasPrimaryAdminInDb && u.role === Role.DIRECTION);
     const defaults = resolveDefaultAccessForRole(u.role, isDirector);
@@ -316,6 +320,19 @@ export class AdministrationService {
             : 'NON_PRINCIPAL_DIRECTION')
         : u.starterProfile || defaults.starterProfile;
 
+    const now = new Date();
+    const accountLockedUntil =
+      u.lockedUntil && new Date(u.lockedUntil) > now ? new Date(u.lockedUntil) : null;
+    const resolvedPairLock =
+      pairLockedUntil && pairLockedUntil > now ? pairLockedUntil : null;
+    let effectiveLockedUntil: Date | null = accountLockedUntil;
+    if (
+      resolvedPairLock &&
+      (!effectiveLockedUntil || resolvedPairLock.getTime() > effectiveLockedUntil.getTime())
+    ) {
+      effectiveLockedUntil = resolvedPairLock;
+    }
+
     return {
       id: u.id,
       email: u.email,
@@ -325,6 +342,8 @@ export class AdministrationService {
       isActive: Boolean(u.isActive),
       isPrimaryAdmin: isPrimary,
       isProtectedDirector: isDirector,
+      isLocked: Boolean(effectiveLockedUntil),
+      lockedUntil: effectiveLockedUntil,
       mustChangePassword: Boolean(u.mustChangePassword),
       starterProfile: resolvedStarter as StarterProfileKey,
       screenAccess,
@@ -346,6 +365,7 @@ export class AdministrationService {
 
   async listAccounts(search?: string) {
     const q = search?.trim();
+    const now = new Date();
     const [users, primaryCount] = await Promise.all([
       this.prisma.user.findMany({
         where: {
@@ -365,10 +385,39 @@ export class AdministrationService {
         where: { isPrimaryAdmin: true, deletedAt: null },
       }),
     ]);
-    return users.map((u) => this.formatManagedUser(u, primaryCount > 0));
+
+    const emails = users.map((u) => u.email.trim().toLowerCase()).filter(Boolean);
+    const activePairBuckets =
+      emails.length > 0
+        ? await this.prisma.loginAttemptBucket.findMany({
+            where: {
+              scope: 'PAIR',
+              email: { in: emails },
+              lockedUntil: { gt: now },
+            },
+            select: { email: true, lockedUntil: true },
+          })
+        : [];
+    const pairLockByEmail = new Map<string, Date>();
+    for (const bucket of activePairBuckets) {
+      if (!bucket.email || !bucket.lockedUntil) continue;
+      const existingLock = pairLockByEmail.get(bucket.email);
+      if (!existingLock || bucket.lockedUntil.getTime() > existingLock.getTime()) {
+        pairLockByEmail.set(bucket.email, bucket.lockedUntil);
+      }
+    }
+
+    return users.map((u) =>
+      this.formatManagedUser(
+        u,
+        primaryCount > 0,
+        pairLockByEmail.get(u.email.trim().toLowerCase()) ?? null,
+      ),
+    );
   }
 
   async getAccount(id: string) {
+    const now = new Date();
     const [user, primaryCount] = await Promise.all([
       this.prisma.user.findFirst({
         where: { id, deletedAt: null },
@@ -380,7 +429,21 @@ export class AdministrationService {
     if (!user) {
       throw new NotFoundException('Compte introuvable.');
     }
-    return this.formatManagedUser(user, primaryCount > 0);
+    const pairLocks = await this.prisma.loginAttemptBucket.findMany({
+      where: {
+        scope: 'PAIR',
+        email: user.email.trim().toLowerCase(),
+        lockedUntil: { gt: now },
+      },
+      orderBy: { lockedUntil: 'desc' },
+      take: 1,
+      select: { lockedUntil: true },
+    });
+    return this.formatManagedUser(
+      user,
+      primaryCount > 0,
+      pairLocks[0]?.lockedUntil ?? null,
+    );
   }
 
   async createAccount(
@@ -581,8 +644,12 @@ export class AdministrationService {
           passwordHash,
           mustChangePassword: true,
           failedLogins: 0,
+          failedLoginsWindowAt: null,
           lockedUntil: null,
         },
+      });
+      await tx.loginAttemptBucket.deleteMany({
+        where: { scope: 'PAIR', email: user.email.trim().toLowerCase() },
       });
 
       await tx.refreshToken.updateMany({
@@ -690,8 +757,12 @@ export class AdministrationService {
         data: {
           isActive: true,
           failedLogins: 0,
+          failedLoginsWindowAt: null,
           lockedUntil: null,
         },
+      });
+      await tx.loginAttemptBucket.deleteMany({
+        where: { scope: 'PAIR', email: user.email.trim().toLowerCase() },
       });
 
       await this.logAudit(
@@ -707,6 +778,69 @@ export class AdministrationService {
     });
 
     return this.formatManagedUser(updated);
+  }
+
+  /**
+   * Débloque manuellement un compte bloqué (verrou en base ou couple IP+e-mail).
+   * Interdit pour le compte directeur principal qui dispose de sa procédure d'urgence dédiée.
+   */
+  async unlockAccount(id: string, actorId: string, ip?: string) {
+    const [existing, primaryCount] = await Promise.all([
+      this.prisma.user.findFirst({
+        where: { id, deletedAt: null },
+      }),
+      this.prisma.user.count({
+        where: { isPrimaryAdmin: true, deletedAt: null },
+      }),
+    ]);
+    if (!existing) {
+      throw new NotFoundException('Compte introuvable.');
+    }
+
+    const hasPrimaryAdmin = primaryCount > 0;
+    const isProtectedDirector =
+      Boolean(existing.isPrimaryAdmin) ||
+      (!hasPrimaryAdmin && existing.role === Role.DIRECTION);
+    if (isProtectedDirector) {
+      throw new ForbiddenException(
+        'Le compte directeur principal ne peut pas être débloqué ici ; utilisez la procédure d’urgence dédiée.',
+      );
+    }
+
+    const cleanEmail = existing.email.trim().toLowerCase();
+    const hadAccountLock = Boolean(existing.lockedUntil && existing.lockedUntil > new Date());
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id },
+        data: {
+          failedLogins: 0,
+          failedLoginsWindowAt: null,
+          lockedUntil: null,
+        },
+      });
+
+      const clearedPairs = await tx.loginAttemptBucket.deleteMany({
+        where: { scope: 'PAIR', email: cleanEmail },
+      });
+
+      await this.logAudit(
+        actorId,
+        'ADMIN_COMPTE_DEBLOQUE',
+        id,
+        {
+          email: user.email,
+          hadAccountLock,
+          clearedPairBuckets: clearedPairs.count,
+        },
+        ip,
+        tx,
+      );
+
+      return user;
+    });
+
+    return this.formatManagedUser(updated, hasPrimaryAdmin, null);
   }
 
   async deleteAccount(

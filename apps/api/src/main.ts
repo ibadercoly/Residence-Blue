@@ -3,6 +3,7 @@ import { ValidationPipe } from '@nestjs/common';
 import * as express from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { resolveExpressTrustProxySetting } from './auth/client-ip.util';
 import { SanitizedExceptionFilter } from './common/filters/http-exception.filter';
 
 function resolveAllowedOrigins(): string[] {
@@ -24,7 +25,7 @@ async function bootstrap() {
 
   const expressApp = app.getHttpAdapter().getInstance();
   expressApp.disable('x-powered-by');
-  expressApp.set('trust proxy', 1);
+  expressApp.set('trust proxy', resolveExpressTrustProxySetting());
 
   // Limite stricte de taille des corps de requête (anti-DoS JSON/URL-encoded)
   app.use(express.json({ limit: '1mb' }));

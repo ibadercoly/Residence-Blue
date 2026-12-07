@@ -25,6 +25,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/security/crypto.service';
 import { AuditService, appendChainedAuditLog } from '../common/audit/audit.service';
 import { ChangeInitialPasswordDto, LoginDto } from './dto/auth.dto';
+import { normalizeIp as normalizeClientIp } from './client-ip.util';
 import {
   hashPassword,
   isArgon2idHash,
@@ -68,25 +69,34 @@ export interface IssuedAuthResult {
   backupCodes?: string[];
 }
 
-interface ThrottleBucket {
+interface BucketIncrementResult {
   failures: number;
-  windowStartMs: number;
-  lockedUntilMs: number;
+  lockedUntil: Date | null;
+  newlyLocked: boolean;
 }
 
-const MAX_ATTEMPTS = 5;
-const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
-const LOCK_DURATION_MS = 15 * 60 * 1000;
+const PAIR_MAX_ATTEMPTS = 5;
+const PAIR_WINDOW_MS = 15 * 60 * 1000;
+const PAIR_LOCK_DURATION_MS = 15 * 60 * 1000;
+
+const ACCOUNT_MAX_ATTEMPTS = 10;
+const ACCOUNT_WINDOW_MS = 30 * 60 * 1000;
+const ACCOUNT_LOCK_DURATION_MS = 5 * 60 * 1000;
+
+const IP_MAX_ATTEMPTS = 30;
+const IP_WINDOW_MS = 15 * 60 * 1000;
+const IP_LOCK_DURATION_MS = 15 * 60 * 1000;
+
+const BUCKET_RETENTION_MS = 24 * 60 * 60 * 1000;
+const PURGE_THROTTLE_MS = 5 * 60 * 1000;
+
 const REFRESH_TTL_8H_MS = 8 * 60 * 60 * 1000;
 const REFRESH_TTL_2H_MS = 2 * 60 * 60 * 1000;
 const GENERIC_INVALID_CREDENTIALS_MSG = 'Identifiants incorrects.';
-const GENERIC_LOCKED_MSG =
-  'Trop de tentatives de connexion. Veuillez patienter avant de réessayer.';
 
 @Injectable()
 export class AuthService {
-  private readonly accountBuckets = new Map<string, ThrottleBucket>();
-  private readonly ipBuckets = new Map<string, ThrottleBucket>();
+  private lastBucketPurgeAtMs = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -151,50 +161,138 @@ export class AuthService {
   }
 
   private normalizeIp(ip?: string): string {
-    return (ip || 'unknown').split(',')[0].trim() || 'unknown';
+    return normalizeClientIp(ip);
+  }
+
+  private buildPairBucketKey(ipKey: string, emailNormalized: string): string {
+    return `pair:${ipKey}:${emailNormalized}`.slice(0, 400);
+  }
+
+  private buildIpBucketKey(ipKey: string): string {
+    return `ip:${ipKey}`.slice(0, 400);
   }
 
   /**
-   * Par défaut, la protection anti-force-brute (blocage 15 min après 5 échecs) est ACTIVE.
+   * Par défaut, la protection anti-force-brute est ACTIVE.
    * Elle ne peut être désactivée qu'en mode test local explicite via AUTH_DISABLE_LOGIN_LOCKOUT=true.
    */
   private isLoginLockoutDisabled(): boolean {
     return process.env.AUTH_DISABLE_LOGIN_LOCKOUT === 'true';
   }
 
-  private getBucketLockRemainingMs(map: Map<string, ThrottleBucket>, key: string): number {
-    const b = map.get(key);
-    if (!b) return 0;
-    const now = Date.now();
-    if (b.lockedUntilMs > now) {
-      return b.lockedUntilMs - now;
-    }
-    if (now - b.windowStartMs > ATTEMPT_WINDOW_MS) {
-      map.delete(key);
-      return 0;
-    }
-    return 0;
+  private formatLockedMessage(lockedUntil: Date): string {
+    const parts = new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'Africa/Dakar',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(lockedUntil);
+    const hour = parts.find((p) => p.type === 'hour')?.value ?? '00';
+    const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+    return `Trop d'essais. Réessayez à ${hour}:${minute}.`;
   }
 
-  private recordBucketFailure(map: Map<string, ThrottleBucket>, key: string): boolean {
-    const now = Date.now();
-    let b = map.get(key);
-    if (!b || now - b.windowStartMs > ATTEMPT_WINDOW_MS) {
-      b = { failures: 0, windowStartMs: now, lockedUntilMs: 0 };
+  private formatRemainingAttemptsMessage(pairFailures: number): string {
+    const remaining = PAIR_MAX_ATTEMPTS - pairFailures;
+    if (remaining === 2) {
+      return `${GENERIC_INVALID_CREDENTIALS_MSG} Attention : il vous reste 2 essais.`;
     }
-    b.failures += 1;
-    if (b.failures >= MAX_ATTEMPTS) {
-      b.lockedUntilMs = now + LOCK_DURATION_MS;
-      map.set(key, b);
-      return true;
+    if (remaining === 1) {
+      return `${GENERIC_INVALID_CREDENTIALS_MSG} Attention : il vous reste 1 essai.`;
     }
-    map.set(key, b);
-    return false;
+    return GENERIC_INVALID_CREDENTIALS_MSG;
   }
 
-  private clearThrottleForSuccess(loginKey: string, ipKey: string): void {
-    this.accountBuckets.delete(loginKey);
-    this.ipBuckets.delete(ipKey);
+  private async maybePurgeExpiredBuckets(now: Date): Promise<void> {
+    if (now.getTime() - this.lastBucketPurgeAtMs < PURGE_THROTTLE_MS) {
+      return;
+    }
+    this.lastBucketPurgeAtMs = now.getTime();
+    const cutoff = new Date(now.getTime() - BUCKET_RETENTION_MS);
+    try {
+      await this.prisma.loginAttemptBucket.deleteMany({
+        where: { updatedAt: { lt: cutoff } },
+      });
+    } catch {
+      // Ne bloque pas la connexion en cas de contention passagère sur la purge
+    }
+  }
+
+  private async incrementPersistentBucket(params: {
+    key: string;
+    scope: 'PAIR' | 'IP';
+    ipAddress: string;
+    email: string | null;
+    windowMs: number;
+    maxAttempts: number;
+    lockDurationMs: number;
+    now: Date;
+  }): Promise<BucketIncrementResult> {
+    const { key, scope, ipAddress, email, windowMs, maxAttempts, lockDurationMs, now } = params;
+    const existing = await this.prisma.loginAttemptBucket.findUnique({ where: { key } });
+
+    if (existing?.lockedUntil && existing.lockedUntil > now) {
+      return {
+        failures: existing.failures,
+        lockedUntil: existing.lockedUntil,
+        newlyLocked: false,
+      };
+    }
+
+    const windowExpired =
+      !existing ||
+      (existing.lockedUntil !== null && existing.lockedUntil <= now) ||
+      now.getTime() - existing.windowStart.getTime() > windowMs;
+
+    const nextFailures = windowExpired ? 1 : existing.failures + 1;
+    const nextWindowStart = windowExpired ? now : existing.windowStart;
+    const newlyLocked = nextFailures >= maxAttempts;
+    const nextLockedUntil = newlyLocked
+      ? new Date(now.getTime() + lockDurationMs)
+      : null;
+
+    await this.prisma.loginAttemptBucket.upsert({
+      where: { key },
+      create: {
+        key,
+        scope,
+        ipAddress: ipAddress.slice(0, 120),
+        email: email ? email.slice(0, 255) : null,
+        failures: nextFailures,
+        windowStart: nextWindowStart,
+        lockedUntil: nextLockedUntil,
+      },
+      update: {
+        scope,
+        ipAddress: ipAddress.slice(0, 120),
+        email: email ? email.slice(0, 255) : null,
+        failures: nextFailures,
+        windowStart: nextWindowStart,
+        lockedUntil: nextLockedUntil,
+      },
+    });
+
+    return {
+      failures: nextFailures,
+      lockedUntil: nextLockedUntil,
+      newlyLocked,
+    };
+  }
+
+  private async clearPairBucketOnSuccess(pairKey: string): Promise<void> {
+    await this.prisma.loginAttemptBucket.deleteMany({
+      where: { key: pairKey },
+    });
+  }
+
+  private pickLatestLockDate(dates: Array<Date | null | undefined>): Date | null {
+    let latest: Date | null = null;
+    for (const d of dates) {
+      if (d && (!latest || d.getTime() > latest.getTime())) {
+        latest = d;
+      }
+    }
+    return latest;
   }
 
   private async logAudit(
@@ -273,6 +371,7 @@ export class AuthService {
         where: { id: user.id },
         data: {
           failedLogins: 0,
+          failedLoginsWindowAt: null,
           lockedUntil: null,
           lastLoginAt: now,
         },
@@ -318,74 +417,188 @@ export class AuthService {
     };
   }
 
-  async login(
-    dto: LoginDto,
-    meta?: RequestMeta,
-  ): Promise<IssuedAuthResult> {
-    const loginNormalized = dto.login.trim().toLowerCase();
-    const ipKey = this.normalizeIp(meta?.ip);
-    const lockoutDisabled = this.isLoginLockoutDisabled();
+  private async handleFailedLoginAttempt(params: {
+    now: Date;
+    ipKey: string;
+    emailNormalized: string;
+    pairKey: string;
+    ipBucketKey: string;
+    lockoutDisabled: boolean;
+    user: { id: string; email: string; failedLogins: number; failedLoginsWindowAt: Date | null; lockedUntil: Date | null } | null;
+  }): Promise<never> {
+    const { now, ipKey, emailNormalized, pairKey, ipBucketKey, lockoutDisabled, user } = params;
 
-    // 1. Vérification du throttling par compte ET par IP avant toute fuite d'information
-    if (
-      !lockoutDisabled &&
-      (this.getBucketLockRemainingMs(this.ipBuckets, ipKey) > 0 ||
-        this.getBucketLockRemainingMs(this.accountBuckets, loginNormalized) > 0)
-    ) {
-      throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
+    let accountLocked = false;
+    let accountLockedUntil: Date | null = null;
+    let nextAccountFailures = user?.failedLogins ?? 0;
+
+    if (user && !lockoutDisabled) {
+      const accountWindowExpired =
+        (user.lockedUntil !== null && user.lockedUntil <= now) ||
+        !user.failedLoginsWindowAt ||
+        now.getTime() - user.failedLoginsWindowAt.getTime() > ACCOUNT_WINDOW_MS;
+
+      nextAccountFailures = accountWindowExpired ? 1 : user.failedLogins + 1;
+      const nextWindowAt = accountWindowExpired ? now : user.failedLoginsWindowAt;
+      accountLocked = nextAccountFailures >= ACCOUNT_MAX_ATTEMPTS;
+      accountLockedUntil = accountLocked
+        ? new Date(now.getTime() + ACCOUNT_LOCK_DURATION_MS)
+        : null;
+
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          failedLogins: nextAccountFailures,
+          failedLoginsWindowAt: nextWindowAt,
+          lockedUntil: accountLockedUntil,
+        },
+      });
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { email: loginNormalized },
-    });
-
-    if (!lockoutDisabled && user?.lockedUntil && user.lockedUntil > new Date()) {
-      throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
-    }
-
-    // 2. Compte absent, supprimé ou désactivé : même logique de comptage et même message
-    if (!user || !user.isActive || user.deletedAt) {
-      if (!lockoutDisabled) {
-        const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized);
-        const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey);
-        if (accLocked || ipLocked) {
-          throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
-        }
-      }
-      throw new UnauthorizedException(GENERIC_INVALID_CREDENTIALS_MSG);
-    }
-
-    // 3. Vérification mot de passe (argon2id ou migration depuis scrypt)
-    const passwordValid = await verifyPassword(dto.password, user.passwordHash);
-    if (!passwordValid) {
-      const nextFailures = lockoutDisabled ? 0 : user.failedLogins + 1;
-      const shouldLock = !lockoutDisabled && nextFailures >= MAX_ATTEMPTS;
-      if (!lockoutDisabled) {
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: {
-            failedLogins: nextFailures,
-            lockedUntil: shouldLock ? new Date(Date.now() + LOCK_DURATION_MS) : null,
-          },
-        });
-      }
+    if (user) {
       await this.logAudit(
         user.id,
         'LOGIN_FAILED',
         'User',
         user.id,
-        { failedLogins: nextFailures, locked: shouldLock },
+        { email: user.email, failedLogins: lockoutDisabled ? 0 : nextAccountFailures },
+        ipKey,
+      );
+    }
+
+    if (lockoutDisabled) {
+      throw new UnauthorizedException(GENERIC_INVALID_CREDENTIALS_MSG);
+    }
+
+    const [pairResult, ipResult] = await Promise.all([
+      this.incrementPersistentBucket({
+        key: pairKey,
+        scope: 'PAIR',
+        ipAddress: ipKey,
+        email: emailNormalized,
+        windowMs: PAIR_WINDOW_MS,
+        maxAttempts: PAIR_MAX_ATTEMPTS,
+        lockDurationMs: PAIR_LOCK_DURATION_MS,
+        now,
+      }),
+      this.incrementPersistentBucket({
+        key: ipBucketKey,
+        scope: 'IP',
+        ipAddress: ipKey,
+        email: null,
+        windowMs: IP_WINDOW_MS,
+        maxAttempts: IP_MAX_ATTEMPTS,
+        lockDurationMs: IP_LOCK_DURATION_MS,
+        now,
+      }),
+    ]);
+
+    const triggeredScopes: string[] = [];
+    if (pairResult.newlyLocked) triggeredScopes.push('PAIR');
+    if (ipResult.newlyLocked) triggeredScopes.push('IP');
+    if (accountLocked) triggeredScopes.push('ACCOUNT');
+
+    if (triggeredScopes.length > 0) {
+      const lockUntil = this.pickLatestLockDate([
+        pairResult.newlyLocked ? pairResult.lockedUntil : null,
+        ipResult.newlyLocked ? ipResult.lockedUntil : null,
+        accountLocked ? accountLockedUntil : null,
+      ])!;
+
+      await this.logAudit(
+        user?.id ?? null,
+        'LOGIN_LOCKED',
+        user ? 'User' : 'LoginAttempt',
+        user?.id ?? null,
+        {
+          email: emailNormalized,
+          scopes: triggeredScopes,
+          lockedUntil: lockUntil.toISOString(),
+          pairFailures: pairResult.failures,
+          ipFailures: ipResult.failures,
+          ...(user ? { accountFailures: nextAccountFailures } : {}),
+        },
         ipKey,
       );
 
-      if (!lockoutDisabled) {
-        const accLocked = this.recordBucketFailure(this.accountBuckets, loginNormalized);
-        const ipLocked = this.recordBucketFailure(this.ipBuckets, ipKey);
-        if (shouldLock || accLocked || ipLocked) {
-          throw new HttpException(GENERIC_LOCKED_MSG, HttpStatus.TOO_MANY_REQUESTS);
-        }
+      throw new HttpException(
+        this.formatLockedMessage(lockUntil),
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    throw new UnauthorizedException(
+      this.formatRemainingAttemptsMessage(pairResult.failures),
+    );
+  }
+
+  async login(
+    dto: LoginDto,
+    meta?: RequestMeta,
+  ): Promise<IssuedAuthResult> {
+    const now = new Date();
+    const loginNormalized = dto.login.trim().toLowerCase();
+    const ipKey = this.normalizeIp(meta?.ip);
+    const pairKey = this.buildPairBucketKey(ipKey, loginNormalized);
+    const ipBucketKey = this.buildIpBucketKey(ipKey);
+    const lockoutDisabled = this.isLoginLockoutDisabled();
+
+    if (!lockoutDisabled) {
+      await this.maybePurgeExpiredBuckets(now);
+    }
+
+    // 1. Vérification des compteurs persistés (couple IP+e-mail, plafond IP) et du compte DB
+    const [pairBucket, ipBucket, user] = await Promise.all([
+      lockoutDisabled
+        ? Promise.resolve(null)
+        : this.prisma.loginAttemptBucket.findUnique({ where: { key: pairKey } }),
+      lockoutDisabled
+        ? Promise.resolve(null)
+        : this.prisma.loginAttemptBucket.findUnique({ where: { key: ipBucketKey } }),
+      this.prisma.user.findUnique({
+        where: { email: loginNormalized },
+      }),
+    ]);
+
+    if (!lockoutDisabled) {
+      const activeLockUntil = this.pickLatestLockDate([
+        pairBucket?.lockedUntil && pairBucket.lockedUntil > now ? pairBucket.lockedUntil : null,
+        ipBucket?.lockedUntil && ipBucket.lockedUntil > now ? ipBucket.lockedUntil : null,
+        user?.lockedUntil && user.lockedUntil > now ? user.lockedUntil : null,
+      ]);
+      if (activeLockUntil) {
+        throw new HttpException(
+          this.formatLockedMessage(activeLockUntil),
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
       }
-      throw new UnauthorizedException(GENERIC_INVALID_CREDENTIALS_MSG);
+    }
+
+    // 2. Compte absent, supprimé ou désactivé : même logique de comptage et même message
+    if (!user || !user.isActive || user.deletedAt) {
+      return this.handleFailedLoginAttempt({
+        now,
+        ipKey,
+        emailNormalized: loginNormalized,
+        pairKey,
+        ipBucketKey,
+        lockoutDisabled,
+        user: null,
+      });
+    }
+
+    // 3. Vérification mot de passe (argon2id ou migration depuis scrypt)
+    const passwordValid = await verifyPassword(dto.password, user.passwordHash);
+    if (!passwordValid) {
+      return this.handleFailedLoginAttempt({
+        now,
+        ipKey,
+        emailNormalized: loginNormalized,
+        pairKey,
+        ipBucketKey,
+        lockoutDisabled,
+        user,
+      });
     }
 
     // Ré-encodage transparent en argon2id si l'ancien hash était encore en scrypt
@@ -400,9 +613,9 @@ export class AuthService {
       }
     }
 
-    this.clearThrottleForSuccess(loginNormalized, ipKey);
+    await this.clearPairBucketOnSuccess(pairKey);
 
-    // 4. Connexion directe par mot de passe vérifié (double authentification supprimée)
+    // 4. Connexion directe par mot de passe vérifié
     return this.issueSession(user, Boolean(dto.stayConnected8h), meta);
   }
 

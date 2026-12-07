@@ -92,6 +92,7 @@ model User {
   deletedDisplayName         String?         @map("deleted_display_name")
   isActive                   Boolean         @default(true) @map("is_active")
   failedLogins               Int             @default(0) @map("failed_logins")
+  failedLoginsWindowAt       DateTime?       @map("failed_logins_window_at")
   lockedUntil                DateTime?       @map("locked_until")
   totpEnabled                Boolean         @default(false) @map("totp_enabled")
   totpSecretEncrypted        String?         @map("totp_secret_encrypted")
@@ -843,6 +844,22 @@ model ShiftReplacementRequest {
   @@index([demandeurId, statut])
   @@index([statut, createdAt])
   @@map("shift_replacement_requests")
+}
+
+model LoginAttemptBucket {
+  key         String    @id @db.VarChar(400)
+  scope       String    @db.VarChar(16)
+  ipAddress   String    @map("ip_address") @db.VarChar(120)
+  email       String?   @db.VarChar(255)
+  failures    Int       @default(0)
+  windowStart DateTime  @map("window_start")
+  lockedUntil DateTime? @map("locked_until")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([updatedAt])
+  @@index([lockedUntil])
+  @@map("login_attempt_buckets")
 }
 
 

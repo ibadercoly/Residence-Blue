@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { Acces } from '../common/decorators/acces.decorator';
+import { resolveClientIp } from '../auth/client-ip.util';
 import { AdministrationService } from './administration.service';
 import {
   CreateManagedAccountDto,
@@ -28,11 +29,7 @@ export class AdministrationController {
   constructor(private readonly administrationService: AdministrationService) {}
 
   private extractIp(req: Request): string | undefined {
-    return (
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      req.ip ||
-      req.socket?.remoteAddress
-    );
+    return resolveClientIp(req);
   }
 
   @Get('modele')
@@ -102,6 +99,17 @@ export class AdministrationController {
   reactivateAccount(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
     const actor = (req as any).user as { id: string };
     return this.administrationService.reactivateAccount(
+      id,
+      actor.id,
+      this.extractIp(req),
+    );
+  }
+
+  @Post('comptes/:id/debloquer')
+  @HttpCode(HttpStatus.OK)
+  unlockAccount(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
+    const actor = (req as any).user as { id: string };
+    return this.administrationService.unlockAccount(
       id,
       actor.id,
       this.extractIp(req),

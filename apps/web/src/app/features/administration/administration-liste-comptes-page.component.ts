@@ -279,6 +279,16 @@ interface FilterPill {
                         </span>
                       }
 
+                      @if (!acc.isProtectedDirector && acc.isLocked) {
+                        <span
+                          data-testid="badge-locked-account"
+                          class="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-rose-100 px-3 py-1 text-base font-semibold text-rose-900"
+                        >
+                          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">lock</span>
+                          <span>Bloqué</span>
+                        </span>
+                      }
+
                       <span class="text-base text-slate-600">
                         {{ formatRelativeLastLogin(acc.lastLoginAt) }}
                       </span>
@@ -297,33 +307,47 @@ interface FilterPill {
                         <span>Modifier mon nom, e-mail et mot de passe</span>
                       </a>
                     } @else {
-                      <div class="grid grid-cols-2 gap-3">
-                        <a
-                          [routerLink]="['/administration/comptes', acc.id]"
-                          [attr.data-testid]="'btn-edit-' + acc.id"
-                          class="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[#005e6a] px-3 py-2 text-base font-bold text-white hover:bg-[#004c56] focus:outline-none focus:ring-2 focus:ring-[#005e6a]"
-                        >
-                          Modifier
-                        </a>
-                        @if (acc.isActive) {
+                      <div class="space-y-2.5">
+                        @if (acc.isLocked) {
                           <button
                             type="button"
-                            (click)="openDeactivateModal(acc)"
-                            [attr.data-testid]="'btn-deactivate-' + acc.id"
-                            class="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-base font-semibold text-[#0A2540] hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#005e6a]"
+                            [disabled]="actionBusy()"
+                            (click)="unlockAccount(acc)"
+                            [attr.data-testid]="'btn-unlock-' + acc.id"
+                            class="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-base font-bold text-amber-950 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-600 disabled:opacity-60"
                           >
-                            Désactiver
-                          </button>
-                        } @else {
-                          <button
-                            type="button"
-                            (click)="reactivateAccount(acc)"
-                            [attr.data-testid]="'btn-reactivate-' + acc.id"
-                            class="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[#005e6a] bg-white px-3 py-2 text-base font-semibold text-[#005e6a] hover:bg-[#005e6a]/5 focus:outline-none focus:ring-2 focus:ring-[#005e6a]"
-                          >
-                            Réactiver
+                            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">lock_open</span>
+                            <span>Débloquer</span>
                           </button>
                         }
+                        <div class="grid grid-cols-2 gap-3">
+                          <a
+                            [routerLink]="['/administration/comptes', acc.id]"
+                            [attr.data-testid]="'btn-edit-' + acc.id"
+                            class="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[#005e6a] px-3 py-2 text-base font-bold text-white hover:bg-[#004c56] focus:outline-none focus:ring-2 focus:ring-[#005e6a]"
+                          >
+                            Modifier
+                          </a>
+                          @if (acc.isActive) {
+                            <button
+                              type="button"
+                              (click)="openDeactivateModal(acc)"
+                              [attr.data-testid]="'btn-deactivate-' + acc.id"
+                              class="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-base font-semibold text-[#0A2540] hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#005e6a]"
+                            >
+                              Désactiver
+                            </button>
+                          } @else {
+                            <button
+                              type="button"
+                              (click)="reactivateAccount(acc)"
+                              [attr.data-testid]="'btn-reactivate-' + acc.id"
+                              class="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[#005e6a] bg-white px-3 py-2 text-base font-semibold text-[#005e6a] hover:bg-[#005e6a]/5 focus:outline-none focus:ring-2 focus:ring-[#005e6a]"
+                            >
+                              Réactiver
+                            </button>
+                          }
+                        </div>
                       </div>
                     }
                   </div>
@@ -615,6 +639,24 @@ export class AdministrationListeComptesPageComponent implements OnInit {
     } catch (err) {
       this.errorMessage.set(
         err instanceof Error ? err.message : 'Impossible de réactiver ce compte.',
+      );
+    } finally {
+      this.actionBusy.set(false);
+    }
+  }
+
+  async unlockAccount(acc: ManagedAccount): Promise<void> {
+    this.actionBusy.set(true);
+    this.errorMessage.set(null);
+    try {
+      await this.adminService.unlockAccount(acc.id);
+      this.feedbackMessage.set(
+        `Le compte de ${acc.fullName || acc.email} a été débloqué.`,
+      );
+      await this.loadAccounts();
+    } catch (err) {
+      this.errorMessage.set(
+        err instanceof Error ? err.message : 'Impossible de débloquer ce compte.',
       );
     } finally {
       this.actionBusy.set(false);
