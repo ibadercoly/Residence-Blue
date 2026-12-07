@@ -45,7 +45,7 @@ interface PeriodOption {
   styles: [
     `
       :host {
-        color: #161d20;
+        color: rgb(var(--rb-on-surface, 22 29 32));
         font-family: 'Manrope', sans-serif;
       }
 
@@ -65,7 +65,7 @@ interface PeriodOption {
 
       .rb-rapports-title {
         font-family: 'Newsreader', serif;
-        color: #161d20;
+        color: rgb(var(--rb-on-surface, 22 29 32));
         letter-spacing: -0.01em;
       }
 
@@ -75,16 +75,16 @@ interface PeriodOption {
         border-radius: 999px;
         font-size: 13px;
         font-weight: 700;
-        border: 1px solid #bdc9ca;
-        background-color: #ffffff;
-        color: #161d20;
+        border: 1px solid rgb(var(--rb-outline-variant, 189 201 202));
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+        color: rgb(var(--rb-on-surface, 22 29 32));
         cursor: pointer;
         white-space: nowrap;
         transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
       }
 
       .rb-period-btn:hover {
-        background-color: #eef5f9;
+        background-color: rgb(var(--rb-surface-container, 238 245 249));
       }
 
       .rb-period-btn--active {
@@ -108,7 +108,7 @@ interface PeriodOption {
         justify-content: center;
         gap: 6px;
         white-space: nowrap;
-        border: 1px solid #00666f;
+        border: 1px solid rgb(var(--rb-primary, 0 102 111));
         cursor: pointer;
         transition: opacity 150ms ease, background-color 150ms ease;
       }
@@ -119,25 +119,25 @@ interface PeriodOption {
       }
 
       .rb-action-btn--outline {
-        background-color: #ffffff;
-        color: #004f56;
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+        color: rgb(var(--rb-primary, 0 79 86));
       }
 
       .rb-action-btn:disabled {
         opacity: 0.45;
         cursor: not-allowed;
-        border-color: #bdc9ca;
-        background-color: #e8eff3;
-        color: #3d494a;
+        border-color: rgb(var(--rb-outline-variant, 189 201 202));
+        background-color: rgb(var(--rb-surface-container, 232 239 243));
+        color: rgb(var(--rb-on-surface-variant, 61 73 74));
       }
 
       .rb-toggle-explanations {
         min-height: 40px;
         padding: 6px 12px;
         border-radius: 10px;
-        border: 1px solid #00666f;
-        background-color: #e6f3f4;
-        color: #004f56;
+        border: 1px solid var(--rb-chart-accent, #00666f);
+        background-color: var(--rb-chart-card-accent-bg, #e6f3f4);
+        color: var(--rb-chart-accent-strong, #004f56);
         font-size: 14px;
         font-weight: 700;
         display: inline-flex;
@@ -148,9 +148,9 @@ interface PeriodOption {
       }
 
       .rb-toggle-explanations--off {
-        border-color: #95a5a8;
-        background-color: #ffffff;
-        color: #2b3638;
+        border-color: rgb(var(--rb-outline, 149 165 168));
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+        color: rgb(var(--rb-on-surface-variant, 43 54 56));
       }
 
       .rb-tiles-grid {

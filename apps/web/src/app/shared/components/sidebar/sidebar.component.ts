@@ -33,7 +33,7 @@ export interface NavItem {
     <aside
       data-testid="app-sidebar-aside"
       [class]="
-        'fixed left-0 top-0 h-full w-64 bg-inverse-surface z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(0,0,0,0.06)] transition-transform duration-200 md:translate-x-0 ' +
+        'fixed left-0 top-0 h-full w-64 bg-[#2A3135] border-r border-[#334155] z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(0,0,0,0.06)] transition-transform duration-200 md:translate-x-0 ' +
         (mobileOpen ? 'translate-x-0' : '-translate-x-full')
       "
       aria-label="Navigation principale"
@@ -43,7 +43,7 @@ export interface NavItem {
         <div class="h-20 flex items-center justify-between gap-space-md px-gutter shrink-0">
           <div class="flex items-center gap-space-md min-w-0">
             <div
-              class="w-11 h-11 rounded-full flex items-center justify-center shadow-sm shrink-0 overflow-hidden"
+              class="w-11 h-11 rounded-full bg-[#e6f3f4] p-0.5 ring-2 ring-[#4fd1c5]/40 flex items-center justify-center shadow-sm shrink-0 overflow-hidden"
               data-adapted-zone="true"
             >
               <img
@@ -56,10 +56,10 @@ export interface NavItem {
               />
             </div>
             <div class="flex flex-col justify-center min-w-0">
-              <span class="font-headline-sm text-headline-sm text-surface-bright tracking-tight truncate leading-tight">
+              <span class="font-headline-sm text-headline-sm text-[#f3fafe] tracking-tight truncate leading-tight">
                 Résidence Blue
               </span>
-              <span class="font-label-md text-label-md text-outline-variant uppercase tracking-wider truncate">
+              <span class="font-label-md text-label-md text-[#94a3b8] uppercase tracking-wider truncate">
                 @if (canViewRoomsCount()) {
                   Hôtel {{ roomsCount() }} Clés &bull; Thiès
                 } @else {
@@ -71,7 +71,7 @@ export interface NavItem {
 
           <button
             type="button"
-            class="md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-lg text-surface-container-high hover:bg-surface-variant/20 flex items-center justify-center shrink-0 cursor-pointer"
+            class="md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-lg text-[#cbd5e1] hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
             aria-label="Fermer le menu"
             data-testid="sidebar-close-mobile"
             (click)="closeMobile.emit()"
@@ -82,7 +82,7 @@ export interface NavItem {
 
         <!-- Navigation principale défilable avec barre de défilement visible -->
         <div class="flex-1 min-h-0 overflow-y-auto rb-sidebar-scroll px-space-md py-space-sm">
-          <div class="px-space-md py-space-xs mb-space-xs font-label-md text-label-md text-outline-variant uppercase tracking-wider">
+          <div class="px-space-md py-space-xs mb-space-xs font-label-md text-label-md text-[#94a3b8] uppercase tracking-wider">
             Menu Principal
           </div>
           <nav class="flex flex-col gap-space-xs pb-space-sm" data-testid="sidebar-nav">

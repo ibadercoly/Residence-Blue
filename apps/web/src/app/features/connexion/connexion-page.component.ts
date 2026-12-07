@@ -14,24 +14,24 @@ import { HotelSettingsService } from '../../core/services/hotel-settings.service
       <div class="flex flex-col w-full">
         <div class="w-full min-h-[calc(100vh-2rem)] flex flex-col lg:flex-row overflow-hidden rounded-2xl bg-surface shadow-xl">
           <!-- Left Column: Visual Showcase (55% desktop) -->
-          <div class="relative w-full lg:w-[55%] min-h-[440px] lg:min-h-full flex flex-col justify-between p-6 sm:p-8 lg:p-12 overflow-hidden text-on-primary">
+          <div class="relative w-full lg:w-[55%] min-h-[440px] lg:min-h-full flex flex-col justify-between p-6 sm:p-8 lg:p-12 overflow-hidden text-[#f3fafe]">
             <div
               class="absolute inset-0 bg-cover bg-center transition-transform duration-1000 scale-105 hover:scale-100"
               style="background-image: url('/assets/images/hero-dashboard.webp');"
               data-photo-zone="true"
             ></div>
-            <div class="absolute inset-0 bg-gradient-to-t from-on-background/95 via-on-background/40 to-on-background/60"></div>
-            <div class="absolute inset-0 bg-gradient-to-r from-primary-container/20 to-transparent mix-blend-overlay"></div>
+            <div class="absolute inset-0 bg-gradient-to-t from-[#161d20]/95 via-[#161d20]/40 to-[#161d20]/60"></div>
+            <div class="absolute inset-0 bg-gradient-to-r from-[#00818c]/20 to-transparent mix-blend-overlay"></div>
 
             <!-- Top Elements -->
             <div class="relative z-10 flex flex-wrap items-center justify-between gap-3" data-adapted-zone="true">
               <div class="flex items-center gap-2">
-                <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-lowest/15 backdrop-blur-md">
+                <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 backdrop-blur-md">
                   <span class="w-2 h-2 rounded-full bg-secondary-fixed-dim animate-pulse"></span>
-                  <span class="font-label-md text-label-md tracking-wider uppercase text-surface">Thiès (Grand Standing) • Sénégal</span>
+                  <span class="font-label-md text-label-md tracking-wider uppercase text-[#f3fafe]">Thiès (Grand Standing) • Sénégal</span>
                 </div>
-                <div class="hidden sm:flex items-center px-3 py-1.5 rounded-full bg-surface-container-lowest/10 backdrop-blur-md" data-adapted-zone="true">
-                  <span class="font-label-md text-label-md text-surface/90">Chambres d'Exception • Restaurant La Teranga</span>
+                <div class="hidden sm:flex items-center px-3 py-1.5 rounded-full bg-white/10 backdrop-blur-md" data-adapted-zone="true">
+                  <span class="font-label-md text-label-md text-[#f3fafe]/90">Chambres d'Exception • Restaurant La Teranga</span>
                 </div>
               </div>
             </div>
@@ -42,27 +42,27 @@ import { HotelSettingsService } from '../../core/services/hotel-settings.service
                 <span class="inline-block px-2.5 py-1 rounded bg-secondary-container/20 text-secondary-fixed-dim font-label-md text-label-md uppercase tracking-widest mb-3 backdrop-blur-sm">
                   Cadre Paisible &amp; Résidentiel
                 </span>
-                <p class="font-display-lg-mobile lg:font-display-lg text-display-lg-mobile lg:text-display-lg italic leading-tight text-surface drop-shadow-sm font-serif">
+                <p class="font-display-lg-mobile lg:font-display-lg text-display-lg-mobile lg:text-display-lg italic leading-tight text-[#f3fafe] drop-shadow-sm font-serif">
                   « Le raffinement hôtelier et l'art de recevoir la Teranga au cœur de Thiès. »
                 </p>
                 <div class="flex items-center gap-3 mt-4">
                   <div class="w-8 h-[2px] bg-secondary-fixed-dim"></div>
-                  <p class="font-title-md text-title-md text-surface/90 tracking-wide">
+                  <p class="font-title-md text-title-md text-[#f3fafe]/90 tracking-wide">
                     Résidence Blue, Hôtel Boutique &amp; Restaurant La Teranga
                   </p>
                 </div>
               </div>
 
-              <div class="flex flex-wrap items-center gap-6 pt-6 bg-surface-container-lowest/5 backdrop-blur-sm px-4 py-3 rounded-xl">
-                <div class="flex items-center gap-2 text-surface/85">
+              <div class="flex flex-wrap items-center gap-6 pt-6 bg-white/5 backdrop-blur-sm px-4 py-3 rounded-xl">
+                <div class="flex items-center gap-2 text-[#f3fafe]/85">
                   <span class="material-symbols-outlined text-[18px] text-primary-fixed-dim">yard</span>
                   <span class="font-body-sm text-body-sm">Espaces Végétalisés &amp; Patio</span>
                 </div>
-                <div class="flex items-center gap-2 text-surface/85">
+                <div class="flex items-center gap-2 text-[#f3fafe]/85">
                   <span class="material-symbols-outlined text-[18px] text-primary-fixed-dim">restaurant</span>
                   <span class="font-body-sm text-body-sm">Table Gastronomique La Teranga</span>
                 </div>
-                <div class="flex items-center gap-2 text-surface/85">
+                <div class="flex items-center gap-2 text-[#f3fafe]/85">
                   <span class="material-symbols-outlined text-[18px] text-primary-fixed-dim">pool</span>
                   <span class="font-body-sm text-body-sm">Bassin de Détente &amp; Sérénité</span>
                 </div>
@@ -86,7 +86,7 @@ import { HotelSettingsService } from '../../core/services/hotel-settings.service
               <!-- Brand Mark -->
               <div class="flex items-center gap-3 mb-6">
                 <div
-                  class="w-11 h-11 rounded-full flex items-center justify-center shadow-md shrink-0 overflow-hidden"
+                  class="w-11 h-11 rounded-full bg-[#e6f3f4] p-0.5 ring-1 ring-primary/25 flex items-center justify-center shadow-md shrink-0 overflow-hidden"
                   data-adapted-zone="true"
                 >
                   <img

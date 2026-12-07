@@ -730,7 +730,7 @@ const MONTHS_FULL_FR = [
                   class="w-full box-border rounded-2xl border border-outline-variant/35 bg-surface-container-lowest shadow-[0_2px_10px_rgba(10,37,64,0.06)] overflow-hidden"
                 >
                   <header class="flex items-center justify-between gap-2 bg-surface-container-low px-4 py-3.5 border-b border-outline-variant/25">
-                    <h3 class="text-[18px] font-extrabold text-inverse-surface capitalize">
+                    <h3 class="text-[18px] font-extrabold text-on-surface capitalize">
                       {{ col.dayCardTitle }}
                     </h3>
                     <span class="text-[16px] font-semibold text-on-surface-variant">
@@ -742,7 +742,7 @@ const MONTHS_FULL_FR = [
                     @for (emp of filteredEmployees(); track emp.id) {
                       <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div class="min-w-0">
-                          <p class="text-[16px] font-bold text-inverse-surface break-words">
+                          <p class="text-[16px] font-bold text-on-surface break-words">
                             {{ emp.fullName }}
                           </p>
                           <p class="text-[16px] text-on-surface-variant">
@@ -766,7 +766,7 @@ const MONTHS_FULL_FR = [
                                 [class]="shiftCardClass(shift.statut) + ' w-full sm:w-auto text-left'"
                               >
                                 <div class="flex flex-wrap items-center justify-between gap-3">
-                                  <span class="text-[16px] font-extrabold text-inverse-surface">
+                                  <span class="text-[16px] font-extrabold text-on-surface">
                                     {{ shift.heureDebut }} - {{ shift.heureFin }}
                                   </span>
                                   <span [class]="compactStatusBadgeClass(shift.statut)">
@@ -797,14 +797,14 @@ const MONTHS_FULL_FR = [
                 class="planning-grid-desktop bg-surface-container-low border-b border-outline-variant/35"
                 role="row"
               >
-                <div class="p-4 font-extrabold text-[16px] text-inverse-surface flex items-center">
+                <div class="p-4 font-extrabold text-[16px] text-on-surface flex items-center">
                   Employé
                 </div>
                 @for (col of weekDays(); track col.dateKey) {
                   <div
                     class="p-3 border-l border-outline-variant/25 flex flex-col items-center justify-center text-center min-w-0"
                   >
-                    <span class="text-[16px] font-extrabold text-inverse-surface leading-tight">
+                    <span class="text-[16px] font-extrabold text-on-surface leading-tight">
                       {{ col.dayNameShort }}
                     </span>
                     <span class="text-[14px] font-semibold text-on-surface-variant mt-0.5">
@@ -820,7 +820,7 @@ const MONTHS_FULL_FR = [
                   <div class="planning-grid-desktop items-stretch" role="row">
                     <!-- Nom de l'employé (passage sur 2 lignes autorisé sans élargir) -->
                     <div class="p-4 min-w-0 flex flex-col justify-center">
-                      <span class="text-[16px] font-bold text-inverse-surface leading-snug break-words">
+                      <span class="text-[16px] font-bold text-on-surface leading-snug break-words">
                         {{ emp.fullName }}
                       </span>
                       <span class="text-[15px] text-on-surface-variant mt-0.5 truncate">
@@ -845,7 +845,7 @@ const MONTHS_FULL_FR = [
                               [attr.data-testid]="'global-shift-cell-' + shift.id"
                               [class]="shiftCardClass(shift.statut) + ' w-full min-w-0 text-left'"
                             >
-                              <div class="text-[16px] font-extrabold text-inverse-surface leading-tight break-words">
+                              <div class="text-[16px] font-extrabold text-on-surface leading-tight break-words">
                                 {{ shift.heureDebut }} - {{ shift.heureFin }}
                               </div>
                               <div [class]="compactStatusBadgeClass(shift.statut) + ' mt-1.5'">

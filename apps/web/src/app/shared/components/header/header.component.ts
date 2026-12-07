@@ -358,7 +358,7 @@ interface GlobalSearchResultItem {
             </button>
           }
           <div
-            class="w-9 h-9 rounded-full flex items-center justify-center shadow-sm flex-shrink-0 overflow-hidden"
+            class="w-9 h-9 rounded-full bg-[#e6f3f4] p-0.5 ring-1 ring-primary/30 flex items-center justify-center shadow-sm flex-shrink-0 overflow-hidden"
             data-adapted-zone="true"
           >
             <img
@@ -510,16 +510,16 @@ interface GlobalSearchResultItem {
         aria-label="Messages"
         data-testid="header-notifications-dropdown"
         (click)="$event.stopPropagation()"
-        class="fixed z-[70] bg-white border border-[#cbd5e1] shadow-2xl flex flex-col overflow-hidden top-[76px] right-4 md:right-6 w-[420px] max-w-[calc(100vw-32px)] max-h-[min(78dvh,640px)] rounded-2xl max-[599px]:inset-0 max-[599px]:top-0 max-[599px]:right-0 max-[599px]:w-screen max-[599px]:max-w-none max-[599px]:h-[100dvh] max-[599px]:max-h-[100dvh] max-[599px]:rounded-none"
+        class="fixed z-[70] bg-surface-container-lowest border border-outline-variant shadow-2xl flex flex-col overflow-hidden top-[76px] right-4 md:right-6 w-[420px] max-w-[calc(100vw-32px)] max-h-[min(78dvh,640px)] rounded-2xl max-[599px]:inset-0 max-[599px]:top-0 max-[599px]:right-0 max-[599px]:w-screen max-[599px]:max-w-none max-[599px]:h-[100dvh] max-[599px]:max-h-[100dvh] max-[599px]:rounded-none"
       >
         <!-- En-tête du panneau : Titre 18 px + bouton Fermer >= 48 px -->
-        <div class="px-4 py-3 border-b border-[#cbd5e1] bg-white flex items-center justify-between gap-2 shrink-0">
-          <h2 class="text-[18px] font-bold text-[#161d20] leading-tight">Messages</h2>
+        <div class="px-4 py-3 border-b border-outline-variant bg-surface-container-lowest flex items-center justify-between gap-2 shrink-0">
+          <h2 class="text-[18px] font-bold text-on-surface leading-tight">Messages</h2>
           <button
             type="button"
             (click)="closeNotifications()"
             data-testid="notifications-close-btn"
-            class="min-h-[48px] min-w-[48px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-[16px] font-semibold text-[#161d20] bg-[#f1f5f9] hover:bg-[#e2e8f0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006875] cursor-pointer"
+            class="min-h-[48px] min-w-[48px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-[16px] font-semibold text-on-surface bg-surface-container hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
           >
             <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
             <span>Fermer</span>
@@ -527,18 +527,18 @@ interface GlobalSearchResultItem {
         </div>
 
         <!-- Barre actions : Tout marquer comme lu + Interrupteur Son (zones >= 48 px, texte >= 16 px) -->
-        <div class="px-4 py-2 border-b border-[#cbd5e1] bg-[#f8fafc] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="px-4 py-2 border-b border-outline-variant bg-surface-container-low flex flex-wrap items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             role="switch"
             [attr.aria-checked]="soundEnabled()"
             (click)="toggleAlertSound($event)"
             data-testid="notifications-sound-toggle"
-            class="min-h-[48px] px-3 rounded-xl inline-flex items-center gap-2 text-[16px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006875]"
+            class="min-h-[48px] px-3 rounded-xl inline-flex items-center gap-2 text-[16px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             [ngClass]="
               soundEnabled()
-                ? 'bg-[#006875] text-white'
-                : 'bg-white border border-[#94a3b8] text-[#161d20] hover:bg-[#f1f5f9]'
+                ? 'bg-primary text-on-primary'
+                : 'bg-surface-container-lowest border border-outline-variant text-on-surface hover:bg-surface-container'
             "
           >
             <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
@@ -552,7 +552,7 @@ interface GlobalSearchResultItem {
               type="button"
               (click)="markAllNotificationsRead($event)"
               data-testid="notifications-mark-read-btn"
-              class="min-h-[48px] px-3 rounded-xl text-[16px] font-semibold text-[#005a66] hover:bg-[#e0f2fe]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006875] cursor-pointer"
+              class="min-h-[48px] px-3 rounded-xl text-[16px] font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
             >
               Tout marquer comme lu
             </button>
@@ -562,19 +562,19 @@ interface GlobalSearchResultItem {
         <!-- Liste à défilement vertical interne uniquement -->
         <div
           data-testid="notifications-scroll-list"
-          class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden rb-notif-scroll divide-y divide-[#e2e8f0]"
+          class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden rb-notif-scroll divide-y divide-outline-variant/60"
         >
           @if (allMessages().length === 0) {
-            <div class="px-4 py-8 text-center text-[16px] text-[#334155]" data-testid="notifications-empty">
+            <div class="px-4 py-8 text-center text-[16px] text-on-surface-variant" data-testid="notifications-empty">
               Aucun message sur les dernières 24 heures.
             </div>
           } @else {
             @if (unreadMessages().length > 0) {
               <div data-testid="notifications-group-new">
-                <div class="px-4 py-2 bg-[#f1f5f9] border-b border-[#e2e8f0] text-[16px] font-bold text-[#0f172a]">
+                <div class="px-4 py-2 bg-surface-container border-b border-outline-variant text-[16px] font-bold text-on-surface">
                   Nouveaux
                 </div>
-                <div class="divide-y divide-[#e2e8f0]">
+                <div class="divide-y divide-outline-variant/60">
                   @for (notif of unreadMessages(); track notif.id) {
                     <button
                       type="button"
@@ -582,7 +582,7 @@ interface GlobalSearchResultItem {
                       [attr.data-testid]="'notification-card-' + notif.id"
                       [attr.data-notification-type]="notif.type"
                       [attr.data-read]="notif.read"
-                      class="w-full min-h-[48px] px-4 py-3.5 text-left bg-[#f0f9ff]/55 hover:bg-[#e0f2fe]/60 transition-colors flex items-start gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#006875]"
+                      class="w-full min-h-[48px] px-4 py-3.5 text-left bg-surface-container-low hover:bg-surface-container transition-colors flex items-start gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                     >
                       <span
                         class="material-symbols-outlined text-[24px] shrink-0 mt-0.5"
@@ -595,12 +595,12 @@ interface GlobalSearchResultItem {
                         <p class="text-[16px] font-bold leading-snug break-words" [ngClass]="severityTitleClass(notif.severity)">
                           {{ notif.title }}
                         </p>
-                        <p class="text-[16px] font-medium text-[#1e293b] leading-snug break-words" data-testid="notification-detail">
+                        <p class="text-[16px] font-medium text-on-surface leading-snug break-words" data-testid="notification-detail">
                           {{ notif.detail }}
                         </p>
-                        <p class="text-[16px] text-[#475569] leading-snug" data-testid="notification-time">
+                        <p class="text-[16px] text-on-surface-variant leading-snug" data-testid="notification-time">
                           <span>{{ formatRelativeTime(notif.createdAt) }}</span>
-                          <span class="ml-2 inline-block font-bold text-[#005a66]">• Nouveau</span>
+                          <span class="ml-2 inline-block font-bold text-primary">• Nouveau</span>
                         </p>
                       </div>
                     </button>
@@ -611,10 +611,10 @@ interface GlobalSearchResultItem {
 
             @if (olderMessages().length > 0) {
               <div data-testid="notifications-group-older">
-                <div class="px-4 py-2 bg-[#f8fafc] border-b border-[#e2e8f0] text-[16px] font-bold text-[#334155]">
+                <div class="px-4 py-2 bg-surface-container border-b border-outline-variant text-[16px] font-bold text-on-surface-variant">
                   Plus anciens
                 </div>
-                <div class="divide-y divide-[#e2e8f0]">
+                <div class="divide-y divide-outline-variant/60">
                   @for (notif of olderMessages(); track notif.id) {
                     <button
                       type="button"
@@ -622,7 +622,7 @@ interface GlobalSearchResultItem {
                       [attr.data-testid]="'notification-card-' + notif.id"
                       [attr.data-notification-type]="notif.type"
                       [attr.data-read]="notif.read"
-                      class="w-full min-h-[48px] px-4 py-3.5 text-left bg-white hover:bg-[#f8fafc] transition-colors flex items-start gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#006875]"
+                      class="w-full min-h-[48px] px-4 py-3.5 text-left bg-surface-container-lowest hover:bg-surface-container-low transition-colors flex items-start gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                     >
                       <span
                         class="material-symbols-outlined text-[24px] shrink-0 mt-0.5"
@@ -635,12 +635,12 @@ interface GlobalSearchResultItem {
                         <p class="text-[16px] font-bold leading-snug break-words" [ngClass]="severityTitleClass(notif.severity)">
                           {{ notif.title }}
                         </p>
-                        <p class="text-[16px] font-medium text-[#1e293b] leading-snug break-words" data-testid="notification-detail">
+                        <p class="text-[16px] font-medium text-on-surface leading-snug break-words" data-testid="notification-detail">
                           {{ notif.detail }}
                         </p>
-                        <p class="text-[16px] text-[#475569] leading-snug" data-testid="notification-time">
+                        <p class="text-[16px] text-on-surface-variant leading-snug" data-testid="notification-time">
                           <span>{{ formatRelativeTime(notif.createdAt) }}</span>
-                          <span class="ml-2 text-[#475569]">• Lu</span>
+                          <span class="ml-2 text-on-surface-variant">• Lu</span>
                         </p>
                       </div>
                     </button>

@@ -9,7 +9,7 @@ import { HotelSettings, HotelSettingsService } from '../../../../core/services/h
   template: `
     <section class="mx-auto w-full max-w-4xl space-y-6 overflow-x-hidden px-1 pb-8">
       <header class="flex items-center gap-4">
-        <div class="h-16 w-16 rounded-full shadow-sm shrink-0 overflow-hidden">
+        <div class="h-16 w-16 rounded-full bg-[#e6f3f4] p-1 ring-2 ring-primary/30 shadow-sm shrink-0 overflow-hidden">
           <img
             src="/assets/images/logo-residence-blue.webp"
             alt="Logo Résidences Blue"

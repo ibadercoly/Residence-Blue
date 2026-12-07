@@ -12,7 +12,7 @@ import { AuthService } from '../../core/services/auth.service';
     <div class="min-h-screen w-full bg-[#f5f7fa] flex items-center justify-center p-4">
       <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-md space-y-6">
         <div class="space-y-2 text-center">
-          <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full shadow-sm overflow-hidden">
+          <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#e6f3f4] p-1 ring-2 ring-primary/30 shadow-sm overflow-hidden">
             <img
               src="/assets/images/logo-residence-blue.webp"
               alt="Logo Résidences Blue"

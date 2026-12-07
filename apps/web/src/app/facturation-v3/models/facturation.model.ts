@@ -55,20 +55,50 @@ export function billingStatusBadge(
   row: Pick<BillingSummaryCard, 'status' | 'documentType' | 'isIssued' | 'balanceFcfa'>,
 ): StatusBadgeStyle {
   if (row.documentType === 'CREDIT_NOTE') {
-    return { label: 'Avoir', bg: '#ffdad6', text: '#93000a', border: '#f4b4ae' };
+    return {
+      label: 'Avoir',
+      bg: 'var(--rb-badge-err-bg, #ffdad6)',
+      text: 'var(--rb-badge-err-text, #93000a)',
+      border: 'var(--rb-badge-err-border, #f4b4ae)',
+    };
   }
   if (row.status === 'CANCELLED') {
-    return { label: 'Annulée', bg: '#e3ecee', text: '#3d494a', border: '#bdc9ca' };
+    return {
+      label: 'Annulée',
+      bg: 'var(--rb-badge-cancel-bg, #e3ecee)',
+      text: 'var(--rb-badge-cancel-text, #3d494a)',
+      border: 'var(--rb-badge-cancel-border, #bdc9ca)',
+    };
   }
   if (row.status === 'PAID' || row.balanceFcfa <= 0) {
     return row.isIssued
-      ? { label: 'Émise', bg: '#d8f0f2', text: '#004f56', border: '#9fd0d4' }
-      : { label: 'Soldée à clôturer', bg: '#d8f0f2', text: '#004f56', border: '#00666f' };
+      ? {
+          label: 'Émise',
+          bg: 'var(--rb-badge-ok-bg, #d8f0f2)',
+          text: 'var(--rb-badge-ok-text, #004f56)',
+          border: 'var(--rb-badge-ok-border, #9fd0d4)',
+        }
+      : {
+          label: 'Soldée à clôturer',
+          bg: 'var(--rb-badge-ok-bg, #d8f0f2)',
+          text: 'var(--rb-badge-ok-text, #004f56)',
+          border: 'var(--rb-badge-ok-border-strong, #00666f)',
+        };
   }
   if (row.status === 'PARTIAL') {
-    return { label: 'Partielle', bg: '#fef3c7', text: '#78350f', border: '#fcd34d' };
+    return {
+      label: 'Partielle',
+      bg: 'var(--rb-badge-warn-bg, #fef3c7)',
+      text: 'var(--rb-badge-warn-text, #78350f)',
+      border: 'var(--rb-badge-warn-border, #fcd34d)',
+    };
   }
-  return { label: 'À régler', bg: '#ffdad6', text: '#93000a', border: '#f4b4ae' };
+  return {
+    label: 'À régler',
+    bg: 'var(--rb-badge-err-bg, #ffdad6)',
+    text: 'var(--rb-badge-err-text, #93000a)',
+    border: 'var(--rb-badge-err-border, #f4b4ae)',
+  };
 }
 
 export function nextSortState(
@@ -259,13 +289,17 @@ export const BILLING_SHARED_TABLE_STYLES = `
 
   .rb-table-row {
     min-height: 48px;
-    border-bottom: 1px solid rgb(var(--rb-surface-container-high, 227 236 238));
+    border-bottom: 1px solid rgb(var(--rb-outline-variant, 227 236 238) / 0.45);
     cursor: pointer;
     transition: background-color 120ms ease;
   }
 
+  .rb-table-row:nth-of-type(even) {
+    background-color: rgb(var(--rb-zebra, 248 251 253));
+  }
+
   .rb-table-row:hover {
-    background-color: rgb(var(--rb-surface-container-low, 243 250 254));
+    background-color: rgb(var(--rb-surface-container, 243 250 254));
   }
 
   .rb-cell {

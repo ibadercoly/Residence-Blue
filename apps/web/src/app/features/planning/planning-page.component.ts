@@ -75,7 +75,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
             [class.bg-primary]="activePlanningTab() === 'rooms'"
             [class.text-on-primary]="activePlanningTab() === 'rooms'"
             [class.border-primary]="activePlanningTab() === 'rooms'"
-            [class.bg-white]="activePlanningTab() !== 'rooms'"
+            [class.bg-surface-container-lowest]="activePlanningTab() !== 'rooms'"
             [class.text-on-surface]="activePlanningTab() !== 'rooms'"
             [class.border-outline-variant]="activePlanningTab() !== 'rooms'"
           >
@@ -93,7 +93,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
             [class.bg-primary]="activePlanningTab() === 'seminar'"
             [class.text-on-primary]="activePlanningTab() === 'seminar'"
             [class.border-primary]="activePlanningTab() === 'seminar'"
-            [class.bg-white]="activePlanningTab() !== 'seminar'"
+            [class.bg-surface-container-lowest]="activePlanningTab() !== 'seminar'"
             [class.text-on-surface]="activePlanningTab() !== 'seminar'"
             [class.border-outline-variant]="activePlanningTab() !== 'seminar'"
           >
