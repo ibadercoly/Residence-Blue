@@ -15,7 +15,7 @@
 :root,
 html[data-theme='light'] {
   color-scheme: light;
-  --icone-menu: 26px;
+  --icone-menu: 28px;
   --couleur-menu-accueil: #4FD1C5;
   --couleur-menu-planning: #5B9DF9;
   --couleur-menu-chambres: #A78BFA;
@@ -110,6 +110,10 @@ html[data-theme='light'] {
 .rb-menu-entry:focus-visible {
   outline: 2px solid var(--couleur-menu-item);
   outline-offset: 2px;
+}
+
+.material-symbols-outlined {
+  overflow: hidden;
 }
 
 /* Repris tel quel des maquettes (balise <style> de code.html). */
