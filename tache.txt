@@ -1,0 +1,300 @@
+================================================================================
+RÉSIDENCE BLUE (THIÈS • GRAND STANDING) — CAHIER DE TESTS MANUELS COMPLET
+URL locale Docker : http://localhost:4200
+API locale Docker : http://localhost:3000/api/health
+================================================================================
+
+CONSIGNES GÉNÉRALES AVANT DE COMMENCER
+- Tester sur navigateur Bureau (ex. 1280x900 / 1440x900) ET en vue Mobile
+  (DevTools F12 -> mode appareil 360x740).
+- Vérifier tout au long des tests :
+  * Aucun scroll horizontal sur la page (ni sur desktop ni sur mobile 360px).
+  * Tous les montants sont affichés en ENTIERS stricts en FCFA (jamais ",00").
+  * Tous les libellés sont en français (jamais FREE, CLEANING, OCCUPIED, etc.).
+  * Jamais de fenêtre native du navigateur (alert / confirm / prompt).
+  * Jamais d'erreur rouge inattendue dans la console navigateur (F12 -> Console).
+
+COMPTES DE TEST DISPONIBLES (utiliser le mot de passe défini dans votre config)
+- Direction   : ibaderservice21@residenceblue.sn (compte Directeur principal Docker)
+- Réception   : bilal.coly@residenceblue.sn       (ou test.reception@residenceblue.sn)
+- Ménage      : lamine.coly@residenceblue.sn
+- Restaurant  : test.restaurant@residenceblue.sn
+- Cuisinier   : cuisinier@residenceblue.sn        (ou aziz.dieye@residence.sn)
+- Comptable   : comptable@residenceblue.sn
+
+================================================================================
+BLOC 1 — CONNEXION, IDENTITÉ THIÈS & CONTRÔLE D'ACCÈS (RBAC)
+================================================================================
+
+[ ] T1.1 — Page de connexion (/connexion)
+    - Ouvrir http://localhost:4200/connexion.
+    - Vérifier :
+      * Aucune mention météo fictive ("28°C", "Ciel dégagé") ni référence à Saly/plage/océan.
+      * Champs email et mot de passe vides au départ (aucun pré-remplissage démo).
+      * Icône œil pour afficher/masquer le mot de passe fonctionne.
+      * Soumission vide affiche les messages d'erreur de validation en français.
+      * Cliquer sur "Mot de passe oublié ?" -> un message intégré s'affiche dans la
+        page (aucune boîte alert() native).
+
+[ ] T1.2 — Connexion Direction, bascule Mode Nuit & vérification identité
+    - Se connecter avec ibaderservice21@residenceblue.sn.
+    - Vérifier la redirection vers /tableau-de-bord.
+    - Dans le menu latéral gauche : vérifier "Hôtel 12 Clés" (jamais "0 Clés").
+    - Vérifier le thème clair par défaut, puis cliquer sur l'icône lune dans l'en-tête
+      (desktop) ou "Mode nuit" dans le menu utilisateur (mobile 360px) :
+      * L'ensemble des écrans (Tableau de bord, Planning, Chambres, Clients,
+        Facturation, Restaurant, Cuisine) passe en mode nuit lisible.
+      * Recharger la page (F5) : le mode nuit reste conservé, puis rebasculer en mode clair.
+
+[ ] T1.3 — Cloisonnement Cuisinier (cuisinier@residenceblue.sn / aziz.dieye@residence.sn)
+    - Se déconnecter puis se connecter avec le compte Cuisinier.
+    - Vérifier :
+      * Atterrissage automatique sur /cuisine.
+      * Le menu latéral n'affiche pas "Hôtel 0 Clés" ni de cloche inactive.
+      * Tenter d'aller manuellement sur /planning, /facturation, /administration, /clients :
+        accès refusé / redirigé vers /cuisine.
+      * Accès autorisé à /cuisine et /planning-personnel uniquement.
+
+[ ] T1.4 — Cloisonnement Réception & Restaurant & Comptable
+    - Tester rapidement chaque rôle :
+      * Réception : accès Planning, Chambres, Clients, Facturation, mais /administration
+        et /administration/tarifs refusés (403).
+      * Restaurant : accès /restaurant et /planning-personnel, mais /cuisine (écran
+        cuisinier) et /administration refusés ; montant masqué si permission retirée.
+      * Comptable : accès Facturation, Rapports, Accueil selon droits ; pas d'Administration.
+
+================================================================================
+BLOC 2 — NAVIGATION MOBILE (360px), RECHERCHE GLOBALE & MODALES (LOT 5)
+================================================================================
+
+[ ] T2.1 — Barre de recherche globale en haut (/tableau-de-bord, desktop)
+    - Reconnecté en Direction (ibaderservice21@residenceblue.sn).
+    - Cliquer dans la barre de recherche globale en haut et taper "101".
+    - Vérifier qu'une liste déroulante s'affiche avec la chambre 101.
+    - Cliquer sur le résultat -> redirection vers /chambres.
+    - Rechercher un nom de client existant (ex. "Diop") ou une référence de réservation
+      et vérifier la navigation vers /clients/:id ou /planning.
+    - Vérifier qu'il n'y a plus de cloche inactive non fonctionnelle dans le header.
+
+[ ] T2.2 — Barre de navigation mobile & bouton "Résas" (360x740)
+    - Passer le navigateur en 360x740 (F12).
+    - Vérifier que la barre latérale disparaît au profit de la barre en bas.
+    - Vérifier que les boutons d'action, filtres et fermeture ont une zone tactile
+      confortable (>= 44px de hauteur).
+    - Cliquer sur "Résas" dans la barre mobile :
+      * L'application NE DOIT PAS partir sur une page 404 (/reservations).
+      * La modale "Nouvelle réservation" doit s'ouvrir directement.
+      * Vérifier le bouton de validation : un seul signe "+" ("+ Nouvelle réservation",
+        pas de double "++").
+
+[ ] T2.3 — Plein écran des modales sur mobile (360x740)
+    - Toujours à 360x740, ouvrir la modale "Nouvelle réservation" puis une autre modale
+      (ex. action sur le Tableau de bord ou clôture de caisse en Facturation).
+    - Vérifier :
+      * La modale occupe tout l'écran (largeur 360px, hauteur pleine, en-tête et pied fixes).
+      * Le corps défile à l'intérieur si le contenu est long.
+      * Le bouton de confirmation/annulation reste toujours visible sans sortir de l'écran.
+      * La touche Échap (sur bureau) ou le bouton Fermer ferme proprement la modale.
+
+================================================================================
+BLOC 3 — TABLEAU DE BORD & ÉQUIPE DU JOUR
+================================================================================
+
+[ ] T3.1 — Cohérence des chiffres du Tableau de bord (/tableau-de-bord)
+    - Vérifier les 3 blocs de statistiques (Hôtel, Restaurant, Clients/Chambres) et
+      vérifier qu'aucun montant décimal n'apparaît.
+    - Ouvrir les actions rapides du tableau de bord (arrivée / départ / réservation).
+
+[ ] T3.2 — Équipe du jour & Planning personnel (/planning-personnel)
+    - En Direction : consulter la carte "Équipe du jour" (équipes Matin / Soir).
+    - Tester le signalement d'une absence ou l'ajout d'un remplacement pour un employé
+      et vérifier les alertes en cas de double service.
+    - Se connecter avec un compte Cuisinier/Employé et consulter /planning-personnel
+      pour vérifier qu'il voit bien ses propres shifts et demandes.
+
+================================================================================
+BLOC 4 — PLANNING DES RÉSERVATIONS & SALLE DE SÉMINAIRE
+================================================================================
+
+[ ] T4.1 — Planning Chambres (/planning)
+    - Vérifier la vue 7 jours : la colonne d'aujourd'hui est mise en avant.
+    - Vérifier les 12 chambres affichées (101 à 302).
+    - Tester les boutons "<", "Aujourd'hui", ">" et le changement dynamique des dates.
+    - Tester la recherche par nom/numéro et les filtres "Toutes / Libres / Occupées".
+    - Sur mobile (360x740) : vérifier que la grille passe en vue liste avec les 7
+      pastilles de jours et les 3 sections (Arrivées, Départs, En séjour).
+
+[ ] T4.2 — Parcours complet d'une réservation
+    - Cliquer sur une case vide d'une chambre libre (ex. demain -> +3 jours).
+    - Vérifier que la modale "Nouvelle réservation" s'ouvre avec la chambre et la date
+      pré-remplies.
+    - Créer un client rapide (ou sélectionner un client existant), choisir un mode de
+      paiement (Espèces / Wave / Orange Money), saisir un acompte (ex. 25 000 FCFA)
+      et confirmer.
+    - Vérifier :
+      * La barre de réservation apparaît sur la grille du Planning.
+      * Recharger la page (F5) : la réservation reste affichée.
+      * Cliquer sur une deuxième réservation qui chevaucherait la même chambre aux mêmes
+        dates -> refus / chambre non disponible dans la liste (anti-doublon 409).
+      * Cliquer sur la barre -> le tiroir latéral s'ouvre (Client, Chambre, Dates,
+        Nuits, Total, Reste à payer).
+      * Tester "Prolonger (+1 nuit)", "Check-in" (la chambre passe Occupée), puis
+        "Annuler" ou laisser pour tester la Facturation au Bloc 7.
+
+[ ] T4.3 — Salle de séminaire (/planning -> onglet Salle de séminaire)
+    - Basculer sur l'onglet "Salle de séminaire".
+    - Vérifier le calendrier sur desktop et sur mobile (360px).
+    - Créer une réservation de séminaire avec pauses café / déjeuner et vérifier le
+      devis calculé en FCFA entiers, puis vérifier sa facturation et la visibilité côté
+      Cuisine (sans prix ni nom client confidentiel si prévu).
+
+================================================================================
+BLOC 5 — CHAMBRES, MÉNAGE & INTERVENTIONS TECHNIQUES
+================================================================================
+
+[ ] T5.1 — États des chambres & traduction française (/chambres)
+    - Vérifier les 12 cartes chambres (aucun libellé anglais type FREE, CLEANING,
+      OCCUPIED, MAINTENANCE).
+    - Tester le menu "..." sur une chambre :
+      * "Check-in", "Check-out", "Marquer à nettoyer", "Marquer propre".
+      * Vérifier le changement immédiat de pastille et la persistance après F5.
+
+[ ] T5.2 — Ajout, modification, désactivation & réactivation d'une chambre
+    - En Direction, cliquer sur "+ Ajouter une chambre".
+    - Créer la chambre "401" (étage 4, catégorie Confort).
+    - Vérifier que le sous-titre affiche "13 chambres".
+    - Modifier la chambre 401 (changer catégorie/étage) et recharger F5 : vérifier
+      la persistance.
+    - Tenter de désactiver une chambre occupée -> message de refus bloquant (modale
+      intégrée, sans confirm() navigateur).
+    - Désactiver la chambre 401 -> elle disparaît de "Toutes" et la pastille
+      "Inactives (1)" apparaît.
+    - Cliquer sur "Inactives (1)" puis **recharger la page (F5)** : vérifier que la
+      chambre 401 est bien restée inactive en base et ne revient pas en active !
+    - La réactiver, puis la supprimer définitivement (chambre vierge sans historique)
+      pour revenir à 12 chambres.
+    - Tenter de supprimer une chambre ayant déjà des réservations/factures -> refus
+      propre (409) proposant de la désactiver à la place.
+
+[ ] T5.3 — Remplacement de photo de chambre
+    - Sur une chambre, ouvrir Modifier -> changer ou uploader une image (< 2 Mo).
+    - Vérifier l'aperçu immédiat et le maintien après rechargement (F5).
+
+[ ] T5.4 — Workflow d'intervention technique (signalement -> approbation -> réparation)
+    - Avec Réception (ou Ménage) : signaler un problème technique sur une chambre.
+    - Avec Direction : approuver l'intervention et l'affecter à la maintenance.
+    - Vérifier que le Planning affiche "Hors service : <motif>" sur la chambre.
+    - Clôturer la réparation -> la chambre repasse en "À nettoyer" (CLEANING) et
+      redevient disponible après nettoyage.
+
+================================================================================
+BLOC 6 — CLIENTS & DONNÉES SENSIBLES (PII)
+================================================================================
+
+[ ] T6.1 — Annuaire Clients (/clients)
+    - Tester la recherche instantanée par nom, téléphone ou email.
+    - Tester la création rapide d'un client et la détection de doublon téléphone.
+    - Vérifier sur mobile (360px) que la navigation Liste -> Fiche -> Retour conserve
+      la recherche.
+
+[ ] T6.2 — Fiche Profil Client (/clients/:id)
+    - Modifier le téléphone / email / notes internes d'un client -> vérifier
+      l'enregistrement automatique et le maintien après F5.
+    - Saisir un numéro de pièce d'identité (passeport/CNI).
+    - Vérifier qu'après chargement/F5, le numéro est **masqué par défaut** et ne se
+      révèle qu'au clic sur le bouton "Afficher", puis peut être re-masqué.
+
+================================================================================
+BLOC 7 — RESTAURANT POS, CUISINE & CARTE
+================================================================================
+
+[ ] T7.1 — Prise de commande POS (/restaurant)
+    - Se connecter en Restaurant (test.restaurant@residenceblue.sn) ou Direction.
+    - Vérifier les catégories et les miniatures produits (aucune image cassée).
+    - Composer une commande (plat + boisson), choisir "Service en salle" ou "Imputation
+      chambre" (lié à une chambre occupée / en séjour).
+    - Valider et envoyer la commande en cuisine.
+
+[ ] T7.2 — Écran Cuisine temps réel (/cuisine)
+    - Dans un second navigateur (ou fenêtre privée) connecté en Cuisinier
+      (cuisinier@residenceblue.sn / aziz.dieye@residence.sn) sur /cuisine :
+      * Vérifier que la nouvelle commande arrive en quasi temps réel (SSE) dans
+        "À accepter" sans recharger la page.
+      * Cliquer sur "Accepter" -> passe "En préparation".
+      * Cliquer sur "Prêt à servir" -> passe "Prête".
+    - Vérifier côté Restaurant (/restaurant) que le statut se met à jour en direct.
+
+[ ] T7.3 — Administration de la Carte (/restaurant/carte, Direction uniquement)
+    - Créer un plat/boisson, tester la rupture de stock ("Épuisé" -> désactivé côté POS),
+      modifier le prix (entier FCFA) et supprimer un article de test non utilisé.
+
+================================================================================
+BLOC 8 — FACTURATION LE COMPTOIR, PAIEMENTS & CLÔTURE DE CAISSE
+================================================================================
+
+[ ] T8.1 — Comptoir & Filtres (/facturation)
+    - Vérifier les KPIs du haut ("À encaisser", "Encaissé aujourd'hui", etc.).
+    - Tester la recherche par client/chambre/note, les tris (Client, Séjour, Reste)
+      et les pastilles ("À traiter", "Départs aujourd'hui", "Plus de 24 h",
+      "Soldées du jour").
+    - Vérifier que le tableau défile dans son cadre interne sans étirer la page.
+
+[ ] T8.2 — Note de séjour, encaissement partiel/total & imputation restaurant (/facturation/:id)
+    - Ouvrir la note de la réservation créée au Bloc 4.
+    - Vérifier la présence des lignes (Hébergement, et commande restaurant si imputée).
+    - Tester "Ajouter une prestation / vente extra".
+    - Enregistrer un règlement partiel (ex. Wave) puis le solde final (ex. Espèces).
+    - Vérifier que le reste passe à "0 FCFA" et que le statut passe à "Soldée à clôturer".
+    - Tester le téléchargement de la **facture PDF** (vérifier logo, coordonnées Thiès,
+      montants entiers FCFA, aucun texte de démonstration).
+
+[ ] T8.3 — Avoir / Remise & Clôture / Archives (/facturation/archives)
+    - En Direction ou Comptable : tester l'émission d'une remise ou d'un avoir si besoin.
+    - Clôturer une note soldée -> elle quitte le Comptoir et apparaît dans
+      /facturation/archives.
+    - Sur /facturation, ouvrir "Clôturer la caisse du jour" : saisir le montant compté,
+      vérifier le calcul d'écart en temps réel, enregistrer et tester l'export Excel/PDF.
+
+================================================================================
+BLOC 9 — RAPPORTS, TARIFS & PARAMÈTRES HÔTEL
+================================================================================
+
+[ ] T9.1 — Rapports (/rapports)
+    - Changer les filtres de période (Aujourd'hui, 7 jours, Mois, Année).
+    - Vérifier le chargement des graphiques/tableaux sans erreur console et l'export.
+
+[ ] T9.2 — Tarifs & Paramètres (/administration/tarifs, /parametres)
+    - En Direction : vérifier les tarifs par catégorie (Standard, Deluxe, Suite) et
+      le calculateur sur la page.
+    - Sur /parametres : vérifier les vraies coordonnées de Thiès (Grand Standing,
+      téléphone, NINEA réel, nombre de clés = 12).
+    - Sur /administration/comptes : tester la création d'un compte temporaire avec mot
+      de passe provisoire, modification, désactivation puis suppression, et vérifier
+      qu'il est impossible de supprimer le compte Directeur principal (ibader / Aïssatou).
+
+================================================================================
+BLOC 10 — HORS LIGNE (OFFLINE-FIRST) & RÉSILIENCE RÉSEAU
+================================================================================
+
+[ ] T10.1 — Navigation et actions hors ligne
+    - Connecté en Direction sur /planning ou /chambres.
+    - Ouvrir DevTools (F12 -> Réseau/Network -> passer en "Hors ligne / Offline").
+    - Vérifier l'apparition du bandeau indiquant le mode hors ligne.
+    - Naviguer entre Planning, Chambres, Clients : les données restent affichées depuis
+      IndexedDB sans écran blanc.
+    - Effectuer une action (ex. changer le statut d'une chambre vers "À nettoyer" ou
+      créer une réservation) : vérifier le badge/indicateur "En attente de synchro".
+    - Repasser en "En ligne / Online" et attendre quelques secondes : vérifier que la
+      file d'attente (outbox) se synchronise automatiquement sans créer de doublon
+      après rechargement (F5).
+
+[ ] T10.2 — Reconnexion SSE Cuisine après coupure réseau
+    - Sur /cuisine, couper le réseau (Offline) -> vérifier l'alerte de déconnexion SSE.
+    - Rétablir le réseau (Online) -> vérifier la reconnexion automatique du flux temps réel.
+
+================================================================================
+SI VOUS TROUVEZ UN BUG PENDANT VOS TESTS MANUELS, NOTEZ POUR CHAQUE ANOMALIE :
+1. L'URL et le rôle utilisé
+2. L'action exacte effectuée (et la taille d'écran : desktop ou mobile 360px)
+3. Le comportement observé vs le comportement attendu (+ erreur Console/Réseau F12)
+================================================================================

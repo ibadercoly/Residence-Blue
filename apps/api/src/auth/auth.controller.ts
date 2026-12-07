@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AuthService, IssuedAuthResult, RequestMeta } from './auth.service';
+import { resolveClientIp } from './client-ip.util';
 import { ChangeInitialPasswordDto, LoginDto } from './dto/auth.dto';
 import { Acces } from '../common/decorators/acces.decorator';
 import { AllowDeferredRoles, Public, Roles } from '../common/decorators/roles.decorator';
@@ -27,10 +28,7 @@ export class AuthController {
 
   private extractMeta(req: Request, deviceLabel?: string): RequestMeta {
     return {
-      ip:
-        (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-        req.ip ||
-        req.socket?.remoteAddress,
+      ip: resolveClientIp(req),
       userAgent: req.headers['user-agent'],
       deviceLabel,
     };

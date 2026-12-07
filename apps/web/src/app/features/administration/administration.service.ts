@@ -16,6 +16,8 @@ export interface ManagedAccount {
   isActive: boolean;
   isPrimaryAdmin: boolean;
   isProtectedDirector: boolean;
+  isLocked?: boolean;
+  lockedUntil?: string | null;
   mustChangePassword: boolean;
   starterProfile: StarterProfileKey | string;
   screenAccess: ScreenAccessMap;
@@ -149,6 +151,17 @@ export class AdministrationService {
     return this.handleResponse<ManagedAccount>(
       res,
       'Impossible de réactiver ce compte.',
+    );
+  }
+
+  async unlockAccount(id: string): Promise<ManagedAccount> {
+    const res = await this.authService.authenticatedFetch(
+      `/api/administration/comptes/${encodeURIComponent(id)}/debloquer`,
+      { method: 'POST' },
+    );
+    return this.handleResponse<ManagedAccount>(
+      res,
+      'Impossible de débloquer ce compte.',
     );
   }
 
