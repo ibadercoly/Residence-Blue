@@ -23,7 +23,7 @@ export interface NavItem {
   template: `
     @if (mobileOpen) {
       <div
-        class="fixed inset-0 z-40 bg-black/45 md:hidden"
+        class="fixed inset-0 z-[54] bg-black/45 md:hidden"
         data-testid="sidebar-backdrop"
         aria-hidden="true"
         (click)="closeMobile.emit()"
@@ -33,7 +33,7 @@ export interface NavItem {
     <aside
       data-testid="app-sidebar-aside"
       [class]="
-        'fixed left-0 top-0 h-full w-64 bg-[#2A3135] border-r border-[#334155] z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(0,0,0,0.06)] transition-transform duration-200 md:translate-x-0 ' +
+        'fixed left-0 top-0 h-full w-64 bg-[#2A3135] border-r border-[#334155] z-[55] md:z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(0,0,0,0.06)] transition-transform duration-200 md:translate-x-0 ' +
         (mobileOpen ? 'translate-x-0' : '-translate-x-full')
       "
       aria-label="Navigation principale"
