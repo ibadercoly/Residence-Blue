@@ -421,7 +421,7 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
   test('Vérification du profil utilisateur, du thème clair par défaut et de la bascule en mode nuit', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginViaUi(page, dirUser.email, dirUser.password);
-    await page.goto('/tableau-de-bord', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('nav-planning')).toBeVisible({ timeout: 20000 });
 
     const userProfile = page.getByTestId('user-profile');
     await expect(userProfile).toBeVisible();
@@ -442,6 +442,7 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
 
     // Persistance après rechargement complet
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('nav-planning')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 

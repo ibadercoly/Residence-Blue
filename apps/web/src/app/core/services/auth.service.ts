@@ -18,6 +18,7 @@ import {
   loadEncryptedOfflineSession,
   saveEncryptedOfflineSession,
 } from './offline-auth-session.util';
+import { ThemeService } from './theme.service';
 
 export interface AuthUser {
   id: string;
@@ -67,6 +68,7 @@ const ACCESS_REFRESH_MARGIN_MS = 60 * 1000; // Rafraîchissement anticipé 60s a
 export class AuthService {
   private readonly router: Router | null;
   private readonly ngZone: NgZone | null;
+  private readonly themeService: ThemeService | null;
 
   // Jeton d'accès gardé STRICTEMENT en mémoire (jamais en localStorage ni sessionStorage)
   private accessToken: string | null = null;
@@ -98,18 +100,26 @@ export class AuthService {
   readonly error = this._error.asReadonly();
   readonly inactivityExpired = this._inactivityExpired.asReadonly();
 
-  constructor(routerOverride?: Router, ngZoneOverride?: NgZone) {
+  constructor(
+    routerOverride?: Router,
+    ngZoneOverride?: NgZone,
+    themeServiceOverride?: ThemeService,
+  ) {
     let injectedRouter: Router | null = null;
     let injectedNgZone: NgZone | null = null;
+    let injectedThemeService: ThemeService | null = null;
     try {
       injectedRouter = inject(Router, { optional: true });
       injectedNgZone = inject(NgZone, { optional: true });
+      injectedThemeService = inject(ThemeService, { optional: true });
     } catch {
       injectedRouter = null;
       injectedNgZone = null;
+      injectedThemeService = null;
     }
     this.router = routerOverride ?? injectedRouter;
     this.ngZone = ngZoneOverride ?? injectedNgZone;
+    this.themeService = themeServiceOverride ?? injectedThemeService;
     this.cleanupLegacyStorage();
     this.bindActivityListeners();
   }
@@ -227,6 +237,7 @@ export class AuthService {
     this._inactivityExpired.set(false);
     this._offlineSessionActive.set(false);
     this._user.set(data.user);
+    this.themeService?.loadThemeForUser(data.user?.id);
     void saveEncryptedOfflineSession(data.user);
     this.scheduleSilentRefresh(ttlMs);
     return data.user;
@@ -271,6 +282,7 @@ export class AuthService {
       this.refreshTimer = null;
     }
     this._user.set(null);
+    this.themeService?.resetToLight();
   }
 
   async bootstrapSession(): Promise<boolean> {
@@ -329,6 +341,7 @@ export class AuthService {
     this._inactivityExpired.set(false);
     this._user.set(snap.user);
     this._offlineSessionActive.set(true);
+    this.themeService?.loadThemeForUser(snap.user?.id);
     return true;
   }
 
@@ -546,6 +559,7 @@ export class AuthService {
       const user = (await res.json().catch(() => null)) as AuthUser | null;
       if (user?.id) {
         this._user.set(user);
+        this.themeService?.loadThemeForUser(user.id);
       }
       return true;
     } catch {
@@ -567,6 +581,7 @@ export class AuthService {
       throw new Error(body?.message || 'Impossible de modifier le mot de passe.');
     }
     this._user.set(body as AuthUser);
+    this.themeService?.loadThemeForUser((body as AuthUser)?.id);
     return body as AuthUser;
   }
 

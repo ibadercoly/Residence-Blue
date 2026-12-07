@@ -1395,7 +1395,7 @@ export class RapportsChartsComponent implements AfterViewInit, OnDestroy {
   readonly barTealFill = computed(() => (this.isDark() ? '#2dd4bf' : '#00666f'));
   readonly bestDayFill = computed(() => (this.isDark() ? '#fbbf24' : '#7e5700'));
   readonly bestValueTextFill = computed(() => (this.isDark() ? '#fcd34d' : '#604100'));
-  readonly defaultValueTextFill = computed(() => (this.isDark() ? '#e2e8f0' : '#161d20'));
+  readonly defaultValueTextFill = computed(() => (this.isDark() ? '#ffffff' : '#161d20'));
   readonly avgStroke = computed(() => (this.isDark() ? '#fca5a5' : '#93000a'));
   readonly incTextFill = computed(() => (this.isDark() ? '#6ee7b7' : '#047857'));
   readonly donutTrackStroke = computed(() => (this.isDark() ? '#334155' : '#e8eff3'));

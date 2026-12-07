@@ -733,7 +733,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   readonly isDarkMode = computed(() => Boolean(this.themeService?.isDark()));
 
   toggleTheme(): void {
-    this.themeService?.toggleTheme();
+    this.themeService?.toggleTheme(this.currentUser()?.id);
   }
 
   readonly canShowBell = computed(() => {

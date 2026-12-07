@@ -1,4 +1,9 @@
-import { THEME_STORAGE_KEY, ThemeService } from './theme.service';
+import {
+  LEGACY_THEME_STORAGE_KEY,
+  THEME_PREFERENCE_PREFIX,
+  ThemeService,
+  buildUserThemeStorageKey,
+} from './theme.service';
 
 describe('ThemeService', () => {
   let storageMap: Map<string, string>;
@@ -58,43 +63,58 @@ describe('ThemeService', () => {
     (global as any).document = originalDocument;
   });
 
-  it('devrait démarrer en thème clair par défaut sans classe dark', () => {
+  it('devrait démarrer en thème clair par défaut et supprimer une éventuelle clé globale obsolète', () => {
+    storageMap.set(LEGACY_THEME_STORAGE_KEY, 'dark');
     const service = new ThemeService();
+
     expect(service.theme()).toBe('light');
     expect(service.isDark()).toBe(false);
     expect(classSet.has('dark')).toBe(false);
     expect(attributesMap.get('data-theme')).toBe('light');
     expect(themeMetaContent).toBe('#00666f');
+    expect(storageMap.has(LEGACY_THEME_STORAGE_KEY)).toBe(false);
   });
 
-  it('devrait basculer entre mode clair et mode nuit avec persistance localStorage', () => {
+  it('devrait sauvegarder et isoler la préférence par identifiant utilisateur', () => {
     const service = new ThemeService();
+
+    // Utilisateur A : clair par défaut, puis bascule en nuit
+    expect(service.loadThemeForUser('user-a')).toBe('light');
+    expect(storageMap.size).toBe(0);
 
     service.toggleTheme();
     expect(service.theme()).toBe('dark');
-    expect(service.isDark()).toBe(true);
     expect(classSet.has('dark')).toBe(true);
     expect(attributesMap.get('data-theme')).toBe('dark');
-    expect(storageMap.get(THEME_STORAGE_KEY)).toBe('dark');
+    expect(storageMap.get(`${THEME_PREFERENCE_PREFIX}user-a`)).toBe('dark');
     expect(themeMetaContent).toBe('#12181A');
 
-    service.toggleTheme();
+    // Déconnexion : retour immédiat au thème clair sans effacer la préférence de A
+    service.resetToLight();
     expect(service.theme()).toBe('light');
-    expect(service.isDark()).toBe(false);
     expect(classSet.has('dark')).toBe(false);
     expect(attributesMap.get('data-theme')).toBe('light');
-    expect(storageMap.get(THEME_STORAGE_KEY)).toBe('light');
-    expect(themeMetaContent).toBe('#00666f');
-  });
+    expect(storageMap.get(buildUserThemeStorageKey('user-a'))).toBe('dark');
 
-  it('devrait restaurer le mode nuit sauvegardé au démarrage', () => {
-    storageMap.set(THEME_STORAGE_KEY, 'dark');
-    const service = new ThemeService();
+    // Utilisateur B sur le même appareil : voit le mode clair
+    expect(service.loadThemeForUser('user-b')).toBe('light');
+    expect(service.isDark()).toBe(false);
+    expect(classSet.has('dark')).toBe(false);
 
-    expect(service.theme()).toBe('dark');
+    // Reconnexion de l'utilisateur A : retrouve son mode nuit
+    expect(service.loadThemeForUser('user-a')).toBe('dark');
     expect(service.isDark()).toBe(true);
     expect(classSet.has('dark')).toBe(true);
-    expect(attributesMap.get('data-theme')).toBe('dark');
-    expect(themeMetaContent).toBe('#12181A');
+  });
+
+  it('devrait permettre de forcer un identifiant lors de la bascule et ne pas écrire de clé globale sans utilisateur', () => {
+    const service = new ThemeService();
+    service.toggleTheme();
+    expect(storageMap.size).toBe(0);
+
+    service.resetToLight();
+    service.toggleTheme('user-c');
+    expect(service.isDark()).toBe(true);
+    expect(storageMap.get('theme_preference_user-c')).toBe('dark');
   });
 });

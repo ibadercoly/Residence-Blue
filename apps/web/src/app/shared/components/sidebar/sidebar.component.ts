@@ -56,10 +56,10 @@ export interface NavItem {
               />
             </div>
             <div class="flex flex-col justify-center min-w-0">
-              <span class="font-headline-sm text-headline-sm text-[#f3fafe] tracking-tight truncate leading-tight">
+              <span class="font-headline-sm text-headline-sm text-[#ffffff] tracking-tight truncate leading-tight">
                 Résidence Blue
               </span>
-              <span class="font-label-md text-label-md text-[#94a3b8] uppercase tracking-wider truncate">
+              <span class="font-label-md text-label-md text-[#e2e8f0] uppercase tracking-wider truncate">
                 @if (canViewRoomsCount()) {
                   Hôtel {{ roomsCount() }} Clés &bull; Thiès
                 } @else {
@@ -71,7 +71,7 @@ export interface NavItem {
 
           <button
             type="button"
-            class="md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-lg text-[#cbd5e1] hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+            class="md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-lg text-[#e2e8f0] hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
             aria-label="Fermer le menu"
             data-testid="sidebar-close-mobile"
             (click)="closeMobile.emit()"
@@ -82,7 +82,7 @@ export interface NavItem {
 
         <!-- Navigation principale défilable avec barre de défilement visible -->
         <div class="flex-1 min-h-0 overflow-y-auto rb-sidebar-scroll px-space-md py-space-sm">
-          <div class="px-space-md py-space-xs mb-space-xs font-label-md text-label-md text-[#94a3b8] uppercase tracking-wider">
+          <div class="px-space-md py-space-xs mb-space-xs font-label-md text-label-md text-[#e2e8f0] uppercase tracking-wider">
             Menu Principal
           </div>
           <nav class="flex flex-col gap-space-xs pb-space-sm" data-testid="sidebar-nav">
@@ -263,7 +263,7 @@ export interface NavItem {
             routerLink="/planning-personnel"
             data-testid="nav-mon-planning"
             (click)="closeMobile.emit()"
-            class="mb-2 w-full h-11 rounded-lg bg-surface-variant/15 hover:bg-surface-variant/25 text-surface-bright font-label-lg text-label-lg flex items-center justify-center gap-2 transition-colors no-underline"
+            class="mb-2 w-full h-11 rounded-lg bg-white/10 hover:bg-white/20 text-[#ffffff] font-label-lg text-label-lg flex items-center justify-center gap-2 transition-colors no-underline"
           >
             <span class="material-symbols-outlined text-[20px]" aria-hidden="true">event_note</span>
             <span>Mon planning</span>
@@ -272,16 +272,19 @@ export interface NavItem {
         @if (isKitchenOnly() || isSingleScreenProfile()) {
           <div
             data-testid="sidebar-cook-footer"
-            class="bg-surface-variant/10 rounded-xl p-space-md flex flex-col gap-space-sm"
+            class="bg-white/10 rounded-xl p-space-md flex flex-col gap-space-sm"
           >
             <div class="flex flex-col min-w-0">
               <span
                 data-testid="sidebar-cook-name"
-                class="font-label-lg text-label-lg text-surface-bright font-semibold truncate"
+                class="font-label-lg text-label-lg text-[#ffffff] font-semibold truncate"
               >
                 {{ cookAccountName() }}
               </span>
-              <span class="font-body-sm text-[11px] text-outline-variant truncate">
+              <span
+                data-testid="sidebar-cook-role"
+                class="font-body-sm text-[11px] text-[#e2e8f0] truncate"
+              >
                 {{ isKitchenOnly() ? 'Cuisine • Temps réel' : 'Accès simplifié' }}
               </span>
             </div>
@@ -289,19 +292,19 @@ export interface NavItem {
               type="button"
               data-testid="sidebar-cook-logout-btn"
               (click)="logout()"
-              class="w-full h-10 rounded-lg bg-[#e11d48]/20 hover:bg-[#e11d48]/30 text-white font-label-md text-label-md flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              class="w-full h-10 rounded-lg bg-[#e11d48]/20 hover:bg-[#e11d48]/30 text-[#ffffff] font-label-md text-label-md flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
               <span>Se déconnecter</span>
             </button>
           </div>
         } @else {
-          <div class="bg-surface-variant/10 rounded-xl p-space-md flex items-center justify-between">
+          <div class="bg-white/10 rounded-xl p-space-md flex items-center justify-between">
             <div class="flex flex-col">
-              <span class="font-label-md text-label-md text-surface-container-high">Version 1.0</span>
-              <span class="font-body-sm text-[11px] text-outline-variant">Légère &bull; {{ roomsCount() }} Chambres</span>
+              <span class="font-label-md text-label-md text-[#ffffff]">Version 1.0</span>
+              <span class="font-body-sm text-[11px] text-[#e2e8f0]">Légère &bull; {{ roomsCount() }} Chambres</span>
             </div>
-            <span class="material-symbols-outlined text-primary-fixed-dim text-[20px]">speed</span>
+            <span class="material-symbols-outlined text-[#6fd5e2] text-[20px]">speed</span>
           </div>
         }
       </div>
