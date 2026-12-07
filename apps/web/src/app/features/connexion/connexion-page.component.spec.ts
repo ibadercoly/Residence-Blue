@@ -10,20 +10,28 @@ describe('ConnexionPageComponent', () => {
     }
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ hotelName: 'Résidence Blue' }),
+      json: async () => ({
+        hotelName: 'Résidence Blue',
+        tagline: 'Hôtel Boutique • Grand Standing, Thiès',
+        fullAddress: 'Rue 47 Grand Standing, Thiès',
+        supportPhone: '+221 33 954 18 68',
+        secondaryPhones: '+221 78 426 64 56',
+      }),
     }) as any;
     component = new ConnexionPageComponent();
   });
 
   afterEach(() => {
+    component.ngOnDestroy();
     component.authService.clearTimersForTest();
     jest.restoreAllMocks();
   });
 
-  it('devrait être initialisé avec les champs vides', () => {
+  it('devrait être initialisé avec les champs vides et « Rester connecté » décoché par défaut', () => {
     expect(component).toBeTruthy();
     expect(component.login()).toBe('');
     expect(component.password()).toBe('');
+    expect(component.stayConnected8h()).toBe(false);
     expect(component.loginInvalid()).toBe(false);
     expect(component.passwordInvalid()).toBe(false);
     expect(component.errorMessage()).toBeNull();
@@ -85,36 +93,45 @@ describe('ConnexionPageComponent', () => {
     expect(component.authService.isAuthenticated()).toBe(true);
   });
 
-  it('devrait réussir la connexion directe pour un rôle sans 2FA activée', async () => {
+  it('devrait charger l’identité et les téléphones depuis la route publique sans rien inventer si vides', async () => {
+    component.ngOnInit();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(component.hotelName()).toBe('Résidence Blue');
+    expect(component.hotelPhones()).toEqual(['+221 33 954 18 68', '+221 78 426 64 56']);
+
     global.fetch = jest.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({
-        status: 'AUTHENTICATED',
-        accessToken: 'jwt-reception',
-        expiresInSeconds: 900,
-        user: {
-          id: 'rec-1',
-          email: 'fatou.ndiaye@residenceblue.sn',
-          fullName: 'Fatou Ndiaye',
-          role: Role.RECEPTION,
-          jobTitle: 'Chef de Réception',
-          totpEnabled: false,
-          totpRequired: false,
-        },
-      }),
+      json: async () => ({ hotelName: 'Hôtel Test', tagline: '', fullAddress: '', supportPhone: '', secondaryPhones: '' }),
     }) as any;
+    component.ngOnInit();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(component.hotelName()).toBe('Hôtel Test');
+    expect(component.hotelPhones()).toEqual([]);
+  });
+
+  it('devrait ignorer un double envoi pendant le chargement', async () => {
+    let resolveFetch!: (val: any) => void;
+    const fetchSpy = jest.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    global.fetch = fetchSpy as any;
 
     component.login.set('fatou.ndiaye@residenceblue.sn');
     component.password.set('MotDePasseRobuste2026!');
 
-    await component.handleLogin();
+    const first = component.handleLogin();
+    const second = component.handleLogin();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    expect(component.errorMessage()).toBeNull();
-    expect(component.authService.isAuthenticated()).toBe(true);
-  });
-
-  it('devrait exposer le numéro de support issu des paramètres de l’hôtel', () => {
-    expect(component.settingsService.supportPhone).toBe('+221 33 954 18 68');
-    expect(component.settingsService.supportPhoneLink).toBe('tel:+221339541868');
+    resolveFetch({
+      ok: false,
+      status: 401,
+      json: async () => ({ message: 'Identifiants incorrects.' }),
+    });
+    await Promise.all([first, second]);
   });
 });

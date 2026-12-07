@@ -1,33 +1,64 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnInit,
+  ViewChild,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
+import {
+  AuthBackdropComponent,
+  PublicHotelIdentity,
+  fetchPublicHotelIdentity,
+} from '../connexion/auth-backdrop.component';
 
 @Component({
   selector: 'app-changer-mot-de-passe-page',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, AuthBackdropComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="min-h-screen w-full bg-[#f5f7fa] flex items-center justify-center p-4">
-      <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-md space-y-6">
-        <div class="space-y-2 text-center">
-          <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#e6f3f4] p-1 ring-2 ring-primary/30 shadow-sm overflow-hidden">
+    <app-auth-backdrop #backdrop>
+      <section
+        aria-labelledby="change-password-heading"
+        class="w-full max-w-[440px] rounded-2xl bg-[#ffffff] border border-outline-variant/50 shadow-2xl p-6 sm:p-8 flex flex-col gap-5 text-[#161d20]"
+      >
+        <header class="flex items-center gap-3.5">
+          <div class="w-12 h-12 rounded-full bg-[#e6f3f4] p-0.5 ring-1 ring-primary/25 flex items-center justify-center shadow-sm shrink-0 overflow-hidden">
             <img
               src="/assets/images/logo-residence-blue.webp"
-              alt="Logo Résidences Blue"
-              width="64"
-              height="64"
+              alt="Logo de l’établissement"
+              width="48"
+              height="48"
               data-testid="change-password-brand-logo"
               class="h-full w-full rounded-full object-cover block"
             />
           </div>
-          <p class="text-base font-semibold text-[#005e6a]">Première connexion</p>
-          <h1 class="font-headline text-2xl sm:text-3xl font-bold text-[#0A2540]">
+          <div class="min-w-0 flex-1">
+            @if (hotelName()) {
+              <p class="font-headline-sm text-lg font-bold text-primary tracking-tight leading-snug truncate">
+                {{ hotelName() }}
+              </p>
+            }
+            @if (hotelTagline()) {
+              <p class="font-body-sm text-xs text-on-surface-variant leading-snug truncate">
+                {{ hotelTagline() }}
+              </p>
+            }
+          </div>
+        </header>
+
+        <div class="space-y-1.5">
+          <p class="text-sm font-semibold text-primary">Première connexion</p>
+          <h1 id="change-password-heading" class="font-serif text-[26px] leading-tight font-bold text-[#161d20]">
             Choisissez votre mot de passe personnel
           </h1>
-          <p class="text-base text-slate-600">
-            Avant d’ouvrir votre espace, remplacez le mot de passe provisoire par un mot de passe que vous seul connaissez (10 caractères minimum).
+          <p class="text-sm text-on-surface-variant leading-snug">
+            Remplacez le mot de passe provisoire par un mot de passe que vous seul connaissez (10 caractères minimum).
           </p>
         </div>
 
@@ -35,71 +66,111 @@ import { AuthService } from '../../core/services/auth.service';
           <div
             role="alert"
             data-testid="initial-password-error"
-            class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-base font-medium text-rose-900"
+            class="rounded-xl border border-[#ba1a1a]/40 bg-[#ffdad6]/70 px-4 py-3 text-sm font-semibold text-[#93000a] flex items-start gap-2"
           >
-            {{ errorMessage() }}
+            <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">error</span>
+            <span>{{ errorMessage() }}</span>
           </div>
         }
 
-        <form (submit)="handleSubmit($event)" class="space-y-4">
-          <div class="space-y-1.5">
-            <label for="new-initial-pwd" class="block text-base font-semibold text-[#0A2540]">
+        <form (submit)="handleSubmit($event)" class="flex flex-col gap-4">
+          <div class="flex flex-col gap-1.5">
+            <label for="new-initial-pwd" class="text-sm font-semibold text-[#161d20]">
               Nouveau mot de passe
             </label>
-            <input
-              id="new-initial-pwd"
-              data-testid="initial-password-new"
-              type="password"
-              [value]="newPassword()"
-              (input)="newPassword.set($any($event.target).value)"
-              placeholder="Au moins 10 caractères"
-              autocomplete="new-password"
-              required
-              class="min-h-[48px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base text-[#0A2540] focus:border-[#005e6a] focus:outline-none focus:ring-2 focus:ring-[#005e6a]/20"
-            />
+            <div class="relative flex items-center">
+              <input
+                id="new-initial-pwd"
+                data-testid="initial-password-new"
+                [type]="showNew() ? 'text' : 'password'"
+                [value]="newPassword()"
+                (input)="newPassword.set($any($event.target).value)"
+                placeholder="Au moins 10 caractères"
+                autocomplete="new-password"
+                autofocus
+                required
+                class="h-14 w-full rounded-xl border border-outline-variant bg-[#f8fbfd] pl-4 pr-14 text-[18px] text-[#161d20] outline-none focus:bg-[#ffffff] focus:border-primary focus:ring-2 focus:ring-primary/25"
+              />
+              <button
+                type="button"
+                (click)="showNew.update((v) => !v)"
+                aria-label="Afficher ou masquer le nouveau mot de passe"
+                class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-[#161d20] flex items-center justify-center cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">
+                  {{ showNew() ? 'visibility_off' : 'visibility' }}
+                </span>
+              </button>
+            </div>
           </div>
 
-          <div class="space-y-1.5">
-            <label for="confirm-initial-pwd" class="block text-base font-semibold text-[#0A2540]">
+          <div class="flex flex-col gap-1.5">
+            <label for="confirm-initial-pwd" class="text-sm font-semibold text-[#161d20]">
               Confirmez le nouveau mot de passe
             </label>
-            <input
-              id="confirm-initial-pwd"
-              data-testid="initial-password-confirm"
-              type="password"
-              [value]="confirmPassword()"
-              (input)="confirmPassword.set($any($event.target).value)"
-              placeholder="Retapez le même mot de passe"
-              autocomplete="new-password"
-              required
-              class="min-h-[48px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base text-[#0A2540] focus:border-[#005e6a] focus:outline-none focus:ring-2 focus:ring-[#005e6a]/20"
-            />
+            <div class="relative flex items-center">
+              <input
+                id="confirm-initial-pwd"
+                data-testid="initial-password-confirm"
+                [type]="showConfirm() ? 'text' : 'password'"
+                [value]="confirmPassword()"
+                (input)="confirmPassword.set($any($event.target).value)"
+                placeholder="Retapez le même mot de passe"
+                autocomplete="new-password"
+                required
+                class="h-14 w-full rounded-xl border border-outline-variant bg-[#f8fbfd] pl-4 pr-14 text-[18px] text-[#161d20] outline-none focus:bg-[#ffffff] focus:border-primary focus:ring-2 focus:ring-primary/25"
+              />
+              <button
+                type="button"
+                (click)="showConfirm.update((v) => !v)"
+                aria-label="Afficher ou masquer la confirmation"
+                class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-[#161d20] flex items-center justify-center cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">
+                  {{ showConfirm() ? 'visibility_off' : 'visibility' }}
+                </span>
+              </button>
+            </div>
           </div>
 
           <button
             type="submit"
             [disabled]="saving()"
             data-testid="btn-save-initial-password"
-            class="mt-2 min-h-[48px] w-full rounded-xl bg-[#005e6a] px-6 py-3 text-base font-bold text-white shadow-sm hover:bg-[#004c56] disabled:opacity-60"
+            class="mt-1 h-14 w-full rounded-xl bg-primary hover:bg-primary-container px-5 text-[20px] font-bold text-on-primary shadow-md disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-primary"
           >
-            {{ saving() ? 'Enregistrement...' : 'Valider et accéder à mon espace' }}
+            {{ saving() ? 'Enregistrement...' : 'Valider' }}
           </button>
         </form>
-      </div>
-    </div>
+      </section>
+    </app-auth-backdrop>
   `,
 })
-export class ChangerMotDePassePageComponent {
+export class ChangerMotDePassePageComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
 
+  @ViewChild('backdrop') private backdropRef?: AuthBackdropComponent;
+
   readonly newPassword = signal<string>('');
   readonly confirmPassword = signal<string>('');
+  readonly showNew = signal<boolean>(false);
+  readonly showConfirm = signal<boolean>(false);
   readonly saving = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly publicIdentity = signal<PublicHotelIdentity | null>(null);
+  readonly hotelName = computed(() => this.publicIdentity()?.hotelName ?? '');
+  readonly hotelTagline = computed(() => this.publicIdentity()?.tagline ?? '');
+
+  ngOnInit(): void {
+    void fetchPublicHotelIdentity().then((identity) => {
+      this.publicIdentity.set(identity);
+    });
+  }
 
   async handleSubmit(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.saving()) return;
     this.errorMessage.set(null);
 
     const pwd = this.newPassword();
@@ -115,6 +186,7 @@ export class ChangerMotDePassePageComponent {
     this.saving.set(true);
     try {
       await this.authService.changeInitialPassword(pwd);
+      this.backdropRef?.teardown();
       await this.router.navigate([this.authService.getFirstAuthorizedRoute()]);
     } catch (err) {
       this.errorMessage.set(
