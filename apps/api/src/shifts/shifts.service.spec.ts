@@ -223,4 +223,38 @@ describe('ShiftsService (unit)', () => {
     expect(approved.assignedShift.employeeId).toBe(cookB.id);
     expect(approved.assignedShift.statut).toBe(WorkShiftStatus.PLANIFIE);
   });
+
+  it('autorise RECEPTION à lister l équipe complète en lecture tout en bloquant toute écriture (403)', async () => {
+    const reception = { id: 'rec-1', role: Role.RECEPTION, fullName: 'Assistant Réception' };
+    prismaMock.user.findMany.mockResolvedValueOnce([cookA, cookB]);
+
+    await service.listEmployees(reception, false);
+    expect(prismaMock.user.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          role: { in: expect.arrayContaining([Role.CUISINIER, Role.HOUSEKEEPING, Role.RECEPTION]) },
+          id: undefined,
+        }),
+      }),
+    );
+
+    await service.listEmployees(reception, true);
+    expect(prismaMock.user.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          role: { in: [Role.RECEPTION] },
+          id: { not: reception.id },
+        }),
+      }),
+    );
+
+    await expect(
+      service.createShift(reception, {
+        employeeId: cookA.id,
+        date: '2026-12-10',
+        heureDebut: '08:00',
+        heureFin: '16:00',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
 });

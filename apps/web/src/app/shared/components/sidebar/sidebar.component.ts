@@ -3,7 +3,11 @@ import { RoomsService } from '../../../core/services/rooms.service';
 import { HotelSettingsService } from '../../../core/services/hotel-settings.service';
 import { CommonModule } from '@angular/common';
 import { RouterLink, RouterLinkActive } from '@angular/router';
-import { getAuthorizedScreens, isKitchenOnlyRole } from '@residence-blue/shared';
+import {
+  canViewTeamPlanning,
+  getAuthorizedScreens,
+  isKitchenOnlyRole,
+} from '@residence-blue/shared';
 import { AuthService } from '../../../core/services/auth.service';
 import { ModuleConfigService, NavMenuItem } from '../../../core/services/module-config.service';
 import { RestaurantV3Service } from '../../../restaurant-v3/services/restaurant-v3.service';
@@ -231,7 +235,7 @@ export interface NavItem {
             }
           </nav>
 
-          @if (isDirector()) {
+          @if (canAccessPlanningPersonnel()) {
             <div
               class="pt-space-sm mt-space-xs border-t border-outline-variant/15"
               data-testid="sidebar-planning-personnel-section"
@@ -258,7 +262,7 @@ export interface NavItem {
 
       <!-- Pied de barre latérale : compte & déconnexion pour CUISINIER, sinon badge Version -->
       <div class="p-gutter shrink-0">
-        @if (!isDirector() && isAuthenticated()) {
+        @if (!canAccessPlanningPersonnel() && isAuthenticated()) {
           <a
             routerLink="/planning-personnel"
             data-testid="nav-mon-planning"
@@ -324,6 +328,7 @@ export class SidebarComponent {
   private readonly restaurantService: RestaurantV3Service | null;
   readonly isKitchenOnly: Signal<boolean>;
   readonly isDirector: Signal<boolean>;
+  readonly canAccessPlanningPersonnel: Signal<boolean>;
   readonly isAuthenticated: Signal<boolean>;
   readonly isSingleScreenProfile: Signal<boolean>;
   readonly cookAccountName: Signal<string>;
@@ -406,6 +411,11 @@ export class SidebarComponent {
     });
     this.isKitchenOnly = computed(() => isKitchenOnlyRole(this.authService?.currentRole()));
     this.isDirector = computed(() => this.authService?.isDirector() ?? false);
+    this.canAccessPlanningPersonnel = computed(() => {
+      if (this.isDirector()) return true;
+      const user = this.authService?.currentUser();
+      return canViewTeamPlanning(user);
+    });
     this.isAuthenticated = computed(() => this.authService?.isAuthenticated() ?? false);
     this.isSingleScreenProfile = computed(() => {
       const user = this.authService?.currentUser();

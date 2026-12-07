@@ -19,6 +19,7 @@ import {
   WorkShiftDto,
   WorkShiftStatus,
   addDaysToDateKey,
+  canViewTeamPlanning,
   getDakarDateKey,
   getWeekStartMondayKey,
   normalizeLegacyRole,
@@ -310,7 +311,7 @@ const MONTHS_FULL_FR = [
             <span>Mon planning</span>
           </button>
 
-          @if (isDirector()) {
+          @if (canViewTeamPlanning()) {
             <button
               type="button"
               data-testid="tab-planning-global"
@@ -552,11 +553,11 @@ const MONTHS_FULL_FR = [
         </div>
       }
 
-      <!-- ONGLET 2 : PLANNING GLOBAL (Direction uniquement) -->
-      @if (activeTab() === 'global' && isDirector()) {
+      <!-- ONGLET 2 : PLANNING GLOBAL (Direction en écriture, Réception en lecture seule) -->
+      @if (activeTab() === 'global' && canViewTeamPlanning()) {
         <div class="space-y-6" data-testid="section-planning-global">
           <!-- Demandes en attente Direction -->
-          @if (pendingDirection().length > 0) {
+          @if (isDirector() && pendingDirection().length > 0) {
             <section
               data-testid="global-pending-direction-section"
               class="rounded-2xl border border-amber-400 bg-amber-50 p-5 space-y-4"
@@ -706,19 +707,21 @@ const MONTHS_FULL_FR = [
                   </div>
                 </div>
 
-                <!-- Droite : Bouton principal d'action -->
-                <div class="team-header-action">
-                  <button
-                    type="button"
-                    (click)="openCreateShiftModal()"
-                    data-testid="btn-open-create-shift"
-                    class="inline-flex min-h-[48px] h-12 items-center justify-center gap-1.5 rounded-[14px] bg-primary hover:bg-primary-container px-4 text-[18px] font-bold text-on-primary shadow-[0_2px_10px_rgba(10,37,64,0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <span class="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">add</span>
-                    <span class="hidden min-[800px]:inline whitespace-nowrap">Planifier un service</span>
-                    <span class="min-[800px]:hidden whitespace-nowrap">Planifier</span>
-                  </button>
-                </div>
+                <!-- Droite : Bouton principal d'action (Direction uniquement) -->
+                @if (isDirector()) {
+                  <div class="team-header-action">
+                    <button
+                      type="button"
+                      (click)="openCreateShiftModal()"
+                      data-testid="btn-open-create-shift"
+                      class="inline-flex min-h-[48px] h-12 items-center justify-center gap-1.5 rounded-[14px] bg-primary hover:bg-primary-container px-4 text-[18px] font-bold text-on-primary shadow-[0_2px_10px_rgba(10,37,64,0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <span class="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">add</span>
+                      <span class="hidden min-[800px]:inline whitespace-nowrap">Planifier un service</span>
+                      <span class="min-[800px]:hidden whitespace-nowrap">Planifier</span>
+                    </button>
+                  </div>
+                }
               </div>
             </div>
 
@@ -759,24 +762,23 @@ const MONTHS_FULL_FR = [
                             </span>
                           } @else {
                             @for (shift of shiftsForEmployeeDay(emp.id, col.dateKey); track shift.id) {
-                              <button
-                                type="button"
-                                (click)="openEditShiftModal(shift)"
-                                [attr.data-testid]="'mobile-shift-cell-' + shift.id"
-                                [class]="shiftCardClass(shift.statut) + ' w-full sm:w-auto text-left'"
-                              >
-                                <div class="flex flex-wrap items-center justify-between gap-3">
-                                  <span class="text-[16px] font-extrabold text-on-surface">
-                                    {{ shift.heureDebut }} - {{ shift.heureFin }}
-                                  </span>
-                                  <span [class]="compactStatusBadgeClass(shift.statut)">
-                                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
-                                      {{ statusIcon(shift.statut) }}
-                                    </span>
-                                    <span>{{ statusLabel(shift.statut) }}</span>
-                                  </span>
+                              @if (isDirector()) {
+                                <button
+                                  type="button"
+                                  (click)="openEditShiftModal(shift)"
+                                  [attr.data-testid]="'mobile-shift-cell-' + shift.id"
+                                  [class]="shiftCardClass(shift.statut) + ' w-full sm:w-auto text-left'"
+                                >
+                                  <ng-container *ngTemplateOutlet="mobileShiftCellContent; context: { $implicit: shift }" />
+                                </button>
+                              } @else {
+                                <div
+                                  [attr.data-testid]="'mobile-shift-cell-' + shift.id"
+                                  [class]="shiftCardClass(shift.statut) + ' w-full sm:w-auto text-left cursor-default'"
+                                >
+                                  <ng-container *ngTemplateOutlet="mobileShiftCellContent; context: { $implicit: shift }" />
                                 </div>
-                              </button>
+                              }
                             }
                           }
                         </div>
@@ -785,6 +787,19 @@ const MONTHS_FULL_FR = [
                   </div>
                 </article>
               }
+              <ng-template #mobileShiftCellContent let-shift>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <span class="text-[16px] font-extrabold text-on-surface">
+                    {{ shift.heureDebut }} - {{ shift.heureFin }}
+                  </span>
+                  <span [class]="compactStatusBadgeClass(shift.statut)">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      {{ statusIcon(shift.statut) }}
+                    </span>
+                    <span>{{ statusLabel(shift.statut) }}</span>
+                  </span>
+                </div>
+              </ng-template>
             </div>
 
             <!-- Vue Bureau (>= 1024px) : CSS Grid moderne, fluide et sans scroll horizontal -->
@@ -839,22 +854,23 @@ const MONTHS_FULL_FR = [
                           </div>
                         } @else {
                           @for (shift of shiftsForEmployeeDay(emp.id, col.dateKey); track shift.id) {
-                            <button
-                              type="button"
-                              (click)="openEditShiftModal(shift)"
-                              [attr.data-testid]="'global-shift-cell-' + shift.id"
-                              [class]="shiftCardClass(shift.statut) + ' w-full min-w-0 text-left'"
-                            >
-                              <div class="text-[16px] font-extrabold text-on-surface leading-tight break-words">
-                                {{ shift.heureDebut }} - {{ shift.heureFin }}
+                            @if (isDirector()) {
+                              <button
+                                type="button"
+                                (click)="openEditShiftModal(shift)"
+                                [attr.data-testid]="'global-shift-cell-' + shift.id"
+                                [class]="shiftCardClass(shift.statut) + ' w-full min-w-0 text-left'"
+                              >
+                                <ng-container *ngTemplateOutlet="desktopShiftCellContent; context: { $implicit: shift }" />
+                              </button>
+                            } @else {
+                              <div
+                                [attr.data-testid]="'global-shift-cell-' + shift.id"
+                                [class]="shiftCardClass(shift.statut) + ' w-full min-w-0 text-left cursor-default'"
+                              >
+                                <ng-container *ngTemplateOutlet="desktopShiftCellContent; context: { $implicit: shift }" />
                               </div>
-                              <div [class]="compactStatusBadgeClass(shift.statut) + ' mt-1.5'">
-                                <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
-                                  {{ statusIcon(shift.statut) }}
-                                </span>
-                                <span class="break-words">{{ statusLabel(shift.statut) }}</span>
-                              </div>
-                            </button>
+                            }
                           }
                         }
                       </div>
@@ -862,6 +878,17 @@ const MONTHS_FULL_FR = [
                   </div>
                 }
               </div>
+              <ng-template #desktopShiftCellContent let-shift>
+                <div class="text-[16px] font-extrabold text-on-surface leading-tight break-words">
+                  {{ shift.heureDebut }} - {{ shift.heureFin }}
+                </div>
+                <div [class]="compactStatusBadgeClass(shift.statut) + ' mt-1.5'">
+                  <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
+                    {{ statusIcon(shift.statut) }}
+                  </span>
+                  <span class="break-words">{{ statusLabel(shift.statut) }}</span>
+                </div>
+              </ng-template>
             </div>
           </section>
         </div>
@@ -1208,6 +1235,9 @@ export class PlanningPersonnelPageComponent implements OnInit {
   readonly shiftsService = inject(ShiftsService);
 
   readonly isDirector = computed(() => this.authService?.isDirector() ?? false);
+  readonly canViewTeamPlanning = computed(
+    () => this.isDirector() || canViewTeamPlanning(this.authService?.currentUser()),
+  );
   readonly isOnline = computed(() => this.networkService?.isOnline() ?? true);
 
   readonly activeTab = signal<'my' | 'global'>('my');
@@ -1391,7 +1421,19 @@ export class PlanningPersonnelPageComponent implements OnInit {
       this.weekStartKey.set(getWeekStartMondayKey(dateParam));
     }
     const roleParam = params?.get('role')?.toUpperCase();
-    if (roleParam && ['TOUS', 'CUISINIER', 'CUISINE', 'HOUSEKEEPING', 'MAINTENANCE'].includes(roleParam)) {
+    if (
+      roleParam &&
+      [
+        'TOUS',
+        'CUISINIER',
+        'CUISINE',
+        'HOUSEKEEPING',
+        'MAINTENANCE',
+        'RECEPTION',
+        'RESTAURANT',
+        'SERVEUR',
+      ].includes(roleParam)
+    ) {
       this.roleFilter.set(roleParam === 'CUISINE' ? 'CUISINIER' : roleParam);
     }
     const empParam = params?.get('employe');
@@ -1399,7 +1441,7 @@ export class PlanningPersonnelPageComponent implements OnInit {
       this.employeeFilterId.set(empParam);
     }
 
-    if (this.isDirector()) {
+    if (this.canViewTeamPlanning()) {
       this.activeTab.set('global');
     }
     void this.loadInitialData();
@@ -1412,12 +1454,8 @@ export class PlanningPersonnelPageComponent implements OnInit {
       this.shiftsService.loadMyShifts(),
       this.shiftsService.loadColleagues(),
     ]);
-    if (this.isDirector()) {
-      await Promise.all([
-        this.shiftsService.loadEmployees(),
-        this.shiftsService.loadPendingDirectionRequests(),
-        this.loadWeekGlobalShifts(),
-      ]);
+    if (this.canViewTeamPlanning()) {
+      await this.refreshGlobalView();
     }
   }
 
@@ -1425,7 +1463,7 @@ export class PlanningPersonnelPageComponent implements OnInit {
     this.activeTab.set(tab);
     if (tab === 'my') {
       void this.refreshMyView();
-    } else if (this.isDirector()) {
+    } else if (this.canViewTeamPlanning()) {
       void this.refreshGlobalView();
     }
   }
@@ -1439,11 +1477,14 @@ export class PlanningPersonnelPageComponent implements OnInit {
   }
 
   async refreshGlobalView(): Promise<void> {
-    await Promise.all([
+    const tasks: Promise<unknown>[] = [
       this.shiftsService.loadEmployees(),
-      this.shiftsService.loadPendingDirectionRequests(),
       this.loadWeekGlobalShifts(),
-    ]);
+    ];
+    if (this.isDirector()) {
+      tasks.push(this.shiftsService.loadPendingDirectionRequests());
+    }
+    await Promise.all(tasks);
   }
 
   async loadWeekGlobalShifts(): Promise<void> {
@@ -1742,6 +1783,7 @@ export class PlanningPersonnelPageComponent implements OnInit {
 
   // --- Modale 4 : Planifier / Modifier un shift (Direction) ---
   openCreateShiftModal(): void {
+    if (!this.isDirector()) return;
     this.modalError.set(null);
     this.editingShift.set(null);
     const defaultEmp = this.filteredEmployees()[0] || this.employees()[0];
@@ -1756,6 +1798,7 @@ export class PlanningPersonnelPageComponent implements OnInit {
   }
 
   openEditShiftModal(shift: WorkShiftDto): void {
+    if (!this.isDirector()) return;
     this.modalError.set(null);
     this.editingShift.set(shift);
     this.formEmployeeId = shift.employeeId;

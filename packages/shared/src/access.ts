@@ -538,6 +538,28 @@ export function isAccountantAccount(user: {
   return user.starterProfile === 'COMPTABLE' || normalized === Role.COMPTABLE;
 }
 
+export function isReceptionAccount(user: {
+  role?: Role | string | null;
+  starterProfile?: StarterProfileKey | string | null;
+}): boolean {
+  const normalized = user.role ? normalizeLegacyRole(user.role) : undefined;
+  return user.starterProfile === 'ASSISTANT_RECEPTION' || normalized === Role.RECEPTION;
+}
+
+export function canViewTeamPlanning(
+  user:
+    | {
+        role?: Role | string | null;
+        isPrimaryAdmin?: boolean | null;
+        starterProfile?: StarterProfileKey | string | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!user) return false;
+  return isDirectorAccount(user) || isReceptionAccount(user);
+}
+
 export function isHousekeepingAccount(user: {
   role?: Role | string | null;
   starterProfile?: StarterProfileKey | string | null;

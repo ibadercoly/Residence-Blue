@@ -444,4 +444,54 @@ test.describe('Planning du personnel (E2E complet, isolation employé et respons
 
     await ctx.close();
   });
+
+  test('8. Assistant(e) de réception accède au menu Planning personnel (lecture seule globale + Mon planning)', async ({
+    browser,
+    request,
+  }) => {
+    const todayKey = getDakarDateKey();
+    const dirHeaders = await getApiAuthHeaders(request, dirUser.email, dirUser.password);
+    const shiftRes = await request.post('/api/shifts', {
+      headers: dirHeaders,
+      data: {
+        employeeId: cookA.id,
+        date: todayKey,
+        heureDebut: '09:00',
+        heureFin: '15:00',
+      },
+    });
+    expect(shiftRes.status()).toBe(201);
+    const seededShift = await shiftRes.json();
+    createdShiftIds.push(seededShift.id);
+
+    const recUser = createE2eUser('RECEPTION', { skipDefaultShift: true });
+    createdEmails.push(recUser.email);
+
+    const recCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const recPage = await recCtx.newPage();
+    await loginViaUi(recPage, recUser.email, recUser.password);
+
+    // Le menu "Planning personnel" est visible dans la barre latérale (et non pas seulement "Mon planning")
+    const navPlanningPers = recPage.getByTestId('nav-planning-personnel');
+    await expect(navPlanningPers).toBeVisible();
+    await expect(recPage.getByTestId('nav-mon-planning')).toHaveCount(0);
+
+    await navPlanningPers.click();
+    await expect(recPage).toHaveURL(/\/planning-personnel$/);
+    await expect(recPage.getByTestId('planning-personnel-page')).toBeVisible();
+    await expect(recPage.getByTestId('tab-planning-global')).toBeVisible();
+    await expect(recPage.getByTestId('tab-mon-planning')).toBeVisible();
+    await expect(recPage.getByTestId(`global-shift-cell-${seededShift.id}`)).toContainText('09:00 - 15:00');
+
+    // Lecture seule : aucun bouton Planifier un service, ni modale d'édition au clic sur une cellule
+    await expect(recPage.getByTestId('btn-open-create-shift')).toHaveCount(0);
+    await recPage.getByTestId(`global-shift-cell-${seededShift.id}`).click();
+    await expect(recPage.getByTestId('modal-shift-form')).toHaveCount(0);
+
+    // Accès possible à l'onglet Mon planning
+    await recPage.getByTestId('tab-mon-planning').click();
+    await expect(recPage.getByTestId('section-mon-planning')).toBeVisible();
+
+    await recCtx.close();
+  });
 });

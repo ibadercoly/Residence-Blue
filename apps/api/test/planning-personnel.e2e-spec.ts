@@ -39,6 +39,7 @@ describe('Planning personnel — Intégration & Sécurité (e2e)', () => {
 
     const defs: Array<[string, string, string]> = [
       ['direction', Role.DIRECTION, 'Directrice Planning'],
+      ['reception', Role.RECEPTION, 'Assistante Réception Planning'],
       ['cookA', Role.CUISINIER, 'Moussa Cuisinier A'],
       ['cookB', Role.CUISINIER, 'Ibrahima Cuisinier B'],
       ['hkA', Role.HOUSEKEEPING, 'Awa Ménage A'],
@@ -377,5 +378,36 @@ describe('Planning personnel — Intégration & Sécurité (e2e)', () => {
       .set('Authorization', bearer('direction'))
       .expect(200);
     expect(absRes.body.statut).toBe(WorkShiftStatus.ABSENT);
+  });
+
+  it('6. Assistant(e) de réception : lecture équipe et planning global autorisée (200), écriture refusée (403)', async () => {
+    const employeesRes = await request(app.getHttpServer())
+      .get('/api/shifts/employees')
+      .set('Authorization', bearer('reception'))
+      .expect(200);
+    expect(employeesRes.body.some((e: any) => e.id === users.cookA.userId)).toBe(true);
+    expect(employeesRes.body.some((e: any) => e.id === users.hkA.userId)).toBe(true);
+
+    const shiftsRes = await request(app.getHttpServer())
+      .get('/api/shifts')
+      .set('Authorization', bearer('reception'))
+      .expect(200);
+    expect(Array.isArray(shiftsRes.body.shifts)).toBe(true);
+
+    await request(app.getHttpServer())
+      .get('/api/shifts/replacements/pending')
+      .set('Authorization', bearer('reception'))
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/shifts')
+      .set('Authorization', bearer('reception'))
+      .send({
+        employeeId: users.cookA.userId,
+        date: addDaysToDateKey(getDakarDateKey(), 7),
+        heureDebut: '08:00',
+        heureFin: '16:00',
+      })
+      .expect(403);
   });
 });
