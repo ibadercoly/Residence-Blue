@@ -16,6 +16,9 @@ const mimeTypes = {
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 const fileCache = new Map();
@@ -106,12 +109,45 @@ const server = http.createServer((req, res) => {
       }
     }
 
-    res.writeHead(200, {
+    const totalSize = data.length;
+    const cacheControl = isEntryOrSw
+      ? 'no-store, no-cache, must-revalidate'
+      : 'public, max-age=31536000, immutable';
+    const baseHeaders = {
       'Content-Type': contentType,
       'Access-Control-Allow-Origin': '*',
-      'Cache-Control': isEntryOrSw
-        ? 'no-store, no-cache, must-revalidate'
-        : 'public, max-age=31536000, immutable',
+      'Cache-Control': cacheControl,
+      'Accept-Ranges': 'bytes',
+    };
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+      const [startStr, endStr] = rangeHeader.slice(6).split('-');
+      const start = startStr ? Number.parseInt(startStr, 10) : 0;
+      const end = endStr ? Math.min(Number.parseInt(endStr, 10), totalSize - 1) : totalSize - 1;
+
+      if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start > end || start >= totalSize) {
+        res.writeHead(416, {
+          ...baseHeaders,
+          'Content-Range': `bytes */${totalSize}`,
+        });
+        res.end();
+        return;
+      }
+
+      const chunk = data.subarray(start, end + 1);
+      res.writeHead(206, {
+        ...baseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+        'Content-Length': String(chunk.length),
+      });
+      res.end(chunk);
+      return;
+    }
+
+    res.writeHead(200, {
+      ...baseHeaders,
+      'Content-Length': String(totalSize),
     });
     res.end(data);
   } catch (e) {

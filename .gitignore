@@ -9,3 +9,4 @@ playwright-report
 test-results
 *.rar
 apps/api/backups/
+images/*.mp4
