@@ -97,7 +97,7 @@ interface MobileNavItem {
         class="md:hidden fixed bottom-0 w-full z-40 pb-safe bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_-2px_12px_rgba(10,37,64,0.05)]"
         aria-label="Navigation mobile"
       >
-        <div class="flex justify-around items-center h-16 px-space-xs">
+        <div class="flex justify-around items-center h-[72px] px-1">
           @for (item of visibleMobileNavItems(); track item.label) {
             @if (item.action === 'new-reservation') {
               <button
@@ -107,15 +107,15 @@ interface MobileNavItem {
                 [attr.aria-label]="item.label"
                 [class]="
                   (item.colorClass || 'rb-menu-color-facturation') +
-                  ' flex flex-col items-center justify-center min-w-[56px] min-h-[44px] h-12 gap-0.5 text-on-surface-variant hover:text-primary transition-colors cursor-pointer bg-transparent border-0'
+                  ' flex flex-col items-center justify-center flex-1 min-w-0 min-h-[48px] h-14 px-1 gap-1 text-on-surface-variant hover:text-primary transition-colors cursor-pointer bg-transparent border-0'
                 "
               >
                 <span
-                  class="material-symbols-outlined text-[22px]"
+                  class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center shrink-0"
                   style="color: var(--couleur-menu-item)"
                   aria-hidden="true"
                 >{{ item.icon }}</span>
-                <span class="font-label-md text-[11px] leading-tight">{{ item.label }}</span>
+                <span class="text-xs sm:text-[13px] font-semibold leading-tight truncate max-w-full">{{ item.label }}</span>
               </button>
             } @else {
               <a
@@ -128,16 +128,16 @@ interface MobileNavItem {
                 [class]="
                   (item.colorClass || 'rb-menu-color-dashboard') +
                   (rla.isActive
-                    ? ' flex flex-col items-center justify-center min-w-[56px] min-h-[44px] h-12 gap-0.5 transition-colors text-primary font-title-md'
-                    : ' flex flex-col items-center justify-center min-w-[56px] min-h-[44px] h-12 gap-0.5 text-on-surface-variant hover:text-primary transition-colors')
+                    ? ' flex flex-col items-center justify-center flex-1 min-w-0 min-h-[48px] h-14 px-1 gap-1 transition-colors text-primary font-semibold'
+                    : ' flex flex-col items-center justify-center flex-1 min-w-0 min-h-[48px] h-14 px-1 gap-1 text-on-surface-variant hover:text-primary transition-colors')
                 "
               >
                 <span
-                  class="material-symbols-outlined text-[22px]"
+                  class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center shrink-0"
                   style="color: var(--couleur-menu-item)"
                   aria-hidden="true"
                 >{{ item.icon }}</span>
-                <span class="font-label-md text-[11px] leading-tight">{{ item.label }}</span>
+                <span class="text-xs sm:text-[13px] font-semibold leading-tight truncate max-w-full">{{ item.label }}</span>
               </a>
             }
           }

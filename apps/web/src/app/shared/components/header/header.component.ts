@@ -111,12 +111,12 @@ interface GlobalSearchResultItem {
 
     <!-- Desktop Header (tableau_de_bord) -->
     <header
-      class="hidden md:flex fixed top-0 left-64 right-0 h-20 bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 items-center justify-between px-margin"
+      class="hidden md:flex fixed top-0 left-64 right-0 h-20 bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 items-center justify-between gap-3 lg:gap-gutter px-4 lg:px-margin"
       role="banner"
     >
       @if (canUseGlobalSearch()) {
         <!-- Global Search (BUG-036 : clients, chambres et réservations) -->
-        <div class="flex items-center gap-gutter flex-1 max-w-xl min-w-0 relative" data-testid="header-global-search-wrapper">
+        <div class="flex items-center flex-1 min-w-[140px] max-w-md xl:max-w-xl relative" data-testid="header-global-search-wrapper">
           <div class="relative w-full">
             <label for="global-search" class="sr-only">Rechercher une réservation, client, chambre</label>
             <span class="material-symbols-outlined absolute left-space-md top-1/2 -translate-y-1/2 text-outline text-[20px] pointer-events-none" aria-hidden="true">
@@ -195,17 +195,18 @@ interface GlobalSearchResultItem {
       }
 
       <!-- Action items & authenticated profile -->
-      <div class="flex items-center gap-gutter">
+      <div class="flex items-center gap-2 lg:gap-4 shrink-0">
         @if (canCreateReservation()) {
           <button
             type="button"
             (click)="openNewReservation()"
-            class="inline-flex items-center gap-space-sm h-11 px-gutter bg-primary hover:bg-primary-container text-on-primary rounded-xl font-label-lg text-label-lg shadow-sm transition-all focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+            class="inline-flex items-center gap-space-sm h-11 px-3 lg:px-gutter bg-primary hover:bg-primary-container text-on-primary rounded-xl font-label-lg text-label-lg shadow-sm transition-all focus-visible:ring-2 focus-visible:ring-primary cursor-pointer whitespace-nowrap shrink-0"
             aria-label="Créer une nouvelle réservation"
             data-testid="header-new-reservation-btn"
           >
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
-            <span>Nouvelle réservation</span>
+            <span class="material-symbols-outlined w-5 h-5 text-[20px] leading-none flex items-center justify-center shrink-0" aria-hidden="true">add</span>
+            <span class="hidden lg:inline">Nouvelle réservation</span>
+            <span class="lg:hidden">Réserver</span>
           </button>
         }
 
@@ -228,12 +229,12 @@ interface GlobalSearchResultItem {
               type="button"
               (click)="toggleNotifications($event)"
               data-testid="header-notifications-btn"
-              class="relative w-12 h-12 min-w-[48px] min-h-[48px] rounded-xl bg-surface-container-lowest flex items-center justify-center text-on-surface-variant hover:text-on-surface shadow-[0_2px_8px_rgba(10,37,64,0.04)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006875] focus-visible:ring-offset-2 cursor-pointer"
+              class="relative w-12 h-12 min-w-[48px] min-h-[48px] rounded-xl bg-surface-container-lowest flex items-center justify-center text-on-surface hover:text-primary shadow-[0_2px_8px_rgba(10,37,64,0.04)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006875] focus-visible:ring-offset-2 cursor-pointer"
               aria-label="Messages et notifications"
               aria-haspopup="dialog"
               [attr.aria-expanded]="isNotificationsOpen()"
             >
-              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">notifications</span>
+              <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center overflow-hidden" aria-hidden="true">notifications</span>
               @if (unreadCount() > 0) {
                 <span
                   data-testid="header-notifications-badge"
@@ -249,30 +250,30 @@ interface GlobalSearchResultItem {
         <div class="h-8 w-px bg-surface-variant/60" aria-hidden="true"></div>
 
         <!-- Authenticated User Profile Menu -->
-        <div class="relative" data-testid="user-profile">
+        <div class="relative shrink-0" data-testid="user-profile">
           <button
             type="button"
             (click)="toggleMenu($event)"
             data-testid="user-profile-dropdown-btn"
-            class="flex items-center gap-space-md p-1.5 rounded-xl hover:bg-surface-container-low transition-colors cursor-pointer text-left focus-visible:ring-2 focus-visible:ring-primary"
+            class="min-h-[44px] flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-surface-container-low transition-colors cursor-pointer text-left focus-visible:ring-2 focus-visible:ring-primary shrink-0"
             aria-haspopup="menu"
             [attr.aria-expanded]="isMenuOpen()"
           >
-            <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shadow-sm">
-              <span class="material-symbols-outlined text-on-primary text-[18px]" aria-hidden="true">person</span>
+            <div class="w-10 h-10 rounded-full bg-primary flex items-center justify-center shadow-sm shrink-0">
+              <span class="material-symbols-outlined text-on-primary w-6 h-6 text-[24px] leading-none flex items-center justify-center overflow-hidden" aria-hidden="true">person</span>
             </div>
-            <div class="hidden xl:flex flex-col text-left">
-              <div class="flex items-center gap-space-xs">
-                <span class="font-label-lg text-label-lg text-on-surface leading-tight font-semibold" data-testid="header-user-name">
+            <div class="hidden xl:flex flex-col text-left min-w-0 max-w-[170px]">
+              <div class="flex items-center gap-space-xs min-w-0">
+                <span class="text-base text-on-surface leading-tight font-semibold truncate" data-testid="header-user-name">
                   {{ displayName() }}
                 </span>
-                <span class="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+                <span class="w-1.5 h-1.5 rounded-full bg-primary shrink-0" aria-hidden="true"></span>
               </div>
-              <span class="font-label-md text-label-md text-on-surface-variant" data-testid="header-user-role">
+              <span class="text-sm text-on-surface-variant leading-tight truncate" data-testid="header-user-role">
                 {{ displayRoleLabel() }}
               </span>
             </div>
-            <span class="material-symbols-outlined text-[18px] text-on-surface-variant transition-transform" [class.rotate-180]="isMenuOpen()">
+            <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center overflow-hidden text-on-surface transition-transform shrink-0" [class.rotate-180]="isMenuOpen()" aria-hidden="true">
               expand_more
             </span>
           </button>
@@ -330,9 +331,9 @@ interface GlobalSearchResultItem {
           [attr.aria-label]="isDarkMode() ? 'Passer au mode clair' : 'Passer au mode nuit'"
           [attr.aria-pressed]="isDarkMode()"
           [title]="isDarkMode() ? 'Mode clair' : 'Mode nuit'"
-          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-surface-container-lowest border border-outline-variant/40 flex items-center justify-center text-on-surface-variant hover:text-on-surface shadow-[0_2px_8px_rgba(10,37,64,0.04)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+          class="w-11 h-11 min-w-[44px] min-h-[44px] shrink-0 rounded-xl bg-surface-container-lowest border border-outline-variant/40 flex items-center justify-center text-on-surface hover:opacity-80 shadow-[0_2px_8px_rgba(10,37,64,0.04)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
         >
-          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">
+          <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center overflow-hidden" aria-hidden="true">
             {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
           </span>
         </button>
@@ -346,22 +347,19 @@ interface GlobalSearchResultItem {
     >
       <div
         [class]="
-          (isSingleScreenProfile() ? 'px-2.5 sm:px-gutter-sm' : 'px-gutter-sm') +
-          ' h-16 flex items-center justify-between gap-space-sm'
+          (isSingleScreenProfile() ? 'px-2.5 sm:px-gutter-sm' : 'px-3 sm:px-gutter-sm') +
+          ' h-16 flex items-center justify-between gap-2 max-w-full overflow-hidden'
         "
       >
-        <div class="flex items-center gap-space-sm min-w-0">
+        <div class="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
           <button
             type="button"
             (click)="menuToggle.emit()"
             data-testid="mobile-menu-toggle"
             aria-label="Ouvrir le menu principal"
-            [class]="
-              (isSingleScreenProfile() ? 'w-11 h-11 min-w-[44px] min-h-[44px]' : 'w-10 h-10') +
-              ' rounded-xl bg-surface-container-low text-on-surface flex items-center justify-center shrink-0 cursor-pointer'
-            "
+            class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-surface-container-low text-on-surface flex items-center justify-center shrink-0 cursor-pointer"
           >
-            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">menu</span>
+            <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center" aria-hidden="true">menu</span>
           </button>
           <div
             class="w-9 h-9 rounded-full bg-[#e6f3f4] p-0.5 ring-1 ring-primary/30 flex items-center justify-center shadow-sm flex-shrink-0 overflow-hidden"
@@ -379,14 +377,14 @@ interface GlobalSearchResultItem {
           <div
             [class]="
               (isSingleScreenProfile() ? 'hidden min-[400px]:flex' : 'flex') +
-              ' flex-col min-w-0'
+              ' flex-col min-w-0 flex-1'
             "
           >
             <span class="font-title-md text-title-md text-primary tracking-tight truncate leading-tight">Résidence Blue</span>
             <span class="font-label-md text-label-md text-on-surface-variant truncate">{{ displayRoleLabel() }}</span>
           </div>
         </div>
-        <div class="flex items-center gap-space-xs flex-shrink-0">
+        <div class="flex items-center gap-1.5 flex-shrink-0">
           @if (isSingleScreenProfile()) {
             <button
               type="button"
@@ -396,7 +394,7 @@ interface GlobalSearchResultItem {
               [attr.aria-pressed]="isDarkMode()"
               class="min-w-[44px] min-h-[44px] rounded-xl bg-surface-container-lowest border border-outline-variant/40 text-on-surface flex items-center justify-center shadow-sm cursor-pointer"
             >
-              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+              <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center" aria-hidden="true">
                 {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
               </span>
             </button>
@@ -406,7 +404,7 @@ interface GlobalSearchResultItem {
               data-testid="mobile-logout-btn"
               class="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
             >
-              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">logout</span>
               <span>Se déconnecter</span>
             </button>
           } @else {
@@ -416,9 +414,9 @@ interface GlobalSearchResultItem {
                 type="button"
                 (click)="openNewReservation()"
                 data-testid="header-new-reservation-mobile-btn"
-                class="w-10 h-10 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-sm cursor-pointer min-h-[44px] min-w-[44px]"
+                class="w-11 h-11 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-sm cursor-pointer min-h-[44px] min-w-[44px]"
               >
-                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+                <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center" aria-hidden="true">add</span>
               </button>
             }
           }
@@ -427,12 +425,12 @@ interface GlobalSearchResultItem {
               type="button"
               (click)="toggleNotifications($event)"
               data-testid="header-notifications-mobile-btn"
-              class="relative w-12 h-12 min-w-[48px] min-h-[48px] rounded-xl bg-surface-container-lowest flex items-center justify-center text-on-surface shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006875]"
+              class="relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-surface-container-lowest flex items-center justify-center text-on-surface shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006875]"
               aria-label="Messages et notifications"
               aria-haspopup="dialog"
               [attr.aria-expanded]="isNotificationsOpen()"
             >
-              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">notifications</span>
+              <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center overflow-hidden" aria-hidden="true">notifications</span>
               @if (unreadCount() > 0) {
                 <span
                   data-testid="header-notifications-mobile-badge"
@@ -449,10 +447,10 @@ interface GlobalSearchResultItem {
                 type="button"
                 (click)="toggleMenu($event)"
                 data-testid="user-profile-dropdown-mobile-btn"
-                class="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer"
+                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer"
                 aria-label="Menu utilisateur"
               >
-                <span class="material-symbols-outlined text-[20px]">person</span>
+                <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center" aria-hidden="true">person</span>
               </button>
 
               @if (isMenuOpen()) {

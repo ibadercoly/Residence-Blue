@@ -85,11 +85,11 @@ export interface NavItem {
         </div>
 
         <!-- Navigation principale défilable avec barre de défilement visible -->
-        <div class="flex-1 min-h-0 overflow-y-auto rb-sidebar-scroll px-space-md py-space-sm">
-          <div class="px-space-md py-space-xs mb-space-xs font-label-md text-label-md text-[#e2e8f0] uppercase tracking-wider">
+        <div class="flex-1 min-h-0 overflow-y-auto rb-sidebar-scroll px-3 py-space-sm">
+          <div class="px-3 py-space-xs mb-space-xs font-label-md text-[13px] text-[#e2e8f0] uppercase tracking-wider">
             Menu Principal
           </div>
-          <nav class="flex flex-col gap-space-xs pb-space-sm" data-testid="sidebar-nav">
+          <nav class="flex flex-col gap-1.5 pb-space-sm" data-testid="sidebar-nav">
             @for (item of activeMenuItems(); track item.route) {
               <a
                 [routerLink]="item.route"
@@ -100,7 +100,7 @@ export interface NavItem {
                 [attr.data-testid]="'nav-' + item.id"
                 (click)="closeMobile.emit()"
                 [class]="
-                  'flex items-center gap-space-md px-space-md py-space-sm rounded-lg font-title-md text-title-md rb-menu-entry rb-menu-color-' +
+                  'flex items-center gap-3.5 px-3 py-3 min-h-[48px] rounded-xl text-base font-semibold leading-snug rb-menu-entry rb-menu-color-' +
                   item.id +
                   (rla.isActive ? ' rb-menu-entry-active' : '')
                 "
@@ -248,11 +248,11 @@ export interface NavItem {
                 data-testid="nav-planning-personnel"
                 (click)="closeMobile.emit()"
                 [class]="
-                  'flex items-center gap-space-md px-space-md py-space-sm rounded-lg font-title-md text-title-md rb-menu-entry rb-menu-color-planning' +
+                  'flex items-center gap-3.5 px-3 py-3 min-h-[48px] rounded-xl text-base font-semibold leading-snug rb-menu-entry rb-menu-color-planning' +
                   (rlaPers.isActive ? ' rb-menu-entry-active' : '')
                 "
               >
-                <span class="material-symbols-outlined text-[24px] shrink-0" style="color: #5B9DF9;" aria-hidden="true">badge</span>
+                <span class="material-symbols-outlined w-7 h-7 text-[28px] leading-none flex items-center justify-center shrink-0" style="color: #5B9DF9;" aria-hidden="true">badge</span>
                 <span class="flex-1 truncate">Planning personnel</span>
               </a>
             </div>
@@ -261,33 +261,33 @@ export interface NavItem {
       </div>
 
       <!-- Pied de barre latérale : compte & déconnexion pour CUISINIER, sinon badge Version -->
-      <div class="p-gutter shrink-0">
+      <div class="p-4 shrink-0">
         @if (!canAccessPlanningPersonnel() && isAuthenticated()) {
           <a
             routerLink="/planning-personnel"
             data-testid="nav-mon-planning"
             (click)="closeMobile.emit()"
-            class="mb-2 w-full h-11 rounded-lg bg-white/10 hover:bg-white/20 text-[#ffffff] font-label-lg text-label-lg flex items-center justify-center gap-2 transition-colors no-underline"
+            class="mb-2.5 w-full min-h-[48px] px-3 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-[#ffffff] text-base font-semibold flex items-center justify-center gap-2.5 transition-colors no-underline"
           >
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">event_note</span>
+            <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center shrink-0" aria-hidden="true">event_note</span>
             <span>Mon planning</span>
           </a>
         }
         @if (isKitchenOnly() || isSingleScreenProfile()) {
           <div
             data-testid="sidebar-cook-footer"
-            class="bg-white/10 rounded-xl p-space-md flex flex-col gap-space-sm"
+            class="bg-white/10 rounded-xl p-4 flex flex-col gap-2.5"
           >
             <div class="flex flex-col min-w-0">
               <span
                 data-testid="sidebar-cook-name"
-                class="font-label-lg text-label-lg text-[#ffffff] font-semibold truncate"
+                class="text-base text-[#ffffff] font-semibold leading-snug truncate"
               >
                 {{ cookAccountName() }}
               </span>
               <span
                 data-testid="sidebar-cook-role"
-                class="font-body-sm text-[11px] text-[#e2e8f0] truncate"
+                class="text-sm text-[#e2e8f0] leading-snug truncate"
               >
                 {{ isKitchenOnly() ? 'Cuisine • Temps réel' : 'Accès simplifié' }}
               </span>
@@ -296,19 +296,19 @@ export interface NavItem {
               type="button"
               data-testid="sidebar-cook-logout-btn"
               (click)="logout()"
-              class="w-full h-10 rounded-lg bg-[#e11d48]/20 hover:bg-[#e11d48]/30 text-[#ffffff] font-label-md text-label-md flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              class="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#e11d48]/20 hover:bg-[#e11d48]/30 text-[#ffffff] text-base font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+              <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center shrink-0" aria-hidden="true">logout</span>
               <span>Se déconnecter</span>
             </button>
           </div>
         } @else {
-          <div class="bg-white/10 rounded-xl p-space-md flex items-center justify-between">
-            <div class="flex flex-col">
-              <span class="font-label-md text-label-md text-[#ffffff]">Version 1.0</span>
-              <span class="font-body-sm text-[11px] text-[#e2e8f0]">Légère &bull; {{ roomsCount() }} Chambres</span>
+          <div class="bg-white/10 rounded-xl p-4 flex items-center justify-between gap-2" data-testid="sidebar-version-footer">
+            <div class="flex flex-col min-w-0">
+              <span class="text-sm font-semibold text-[#ffffff] leading-snug">Version 1.0</span>
+              <span class="text-xs sm:text-sm text-[#e2e8f0] leading-snug truncate">Légère &bull; {{ roomsCount() }} Chambres</span>
             </div>
-            <span class="material-symbols-outlined text-[#6fd5e2] text-[20px]">speed</span>
+            <span class="material-symbols-outlined w-6 h-6 text-[24px] leading-none flex items-center justify-center text-[#6fd5e2] shrink-0" aria-hidden="true">speed</span>
           </div>
         }
       </div>
