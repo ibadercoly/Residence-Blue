@@ -4,6 +4,7 @@ import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { ScreenKey, getAuthorizedScreens, isKitchenOnlyRole } from '@residence-blue/shared';
 import { AuthService } from '../../../core/services/auth.service';
+import { LayoutStateService } from '../../../core/services/layout-state.service';
 import { SidebarComponent } from '../sidebar/sidebar.component';
 import { HeaderComponent } from '../header/header.component';
 import { ReservationModalComponent } from '../../../features/reservation-modal/reservation-modal.component';
@@ -29,11 +30,11 @@ interface MobileNavItem {
     <div class="min-h-screen bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-primary selection:text-on-primary flex flex-col md:block">
       <app-sidebar
         [mobileOpen]="mobileMenuOpen()"
-        (closeMobile)="mobileMenuOpen.set(false)"
+        (closeMobile)="closeMobileMenu()"
       />
       <div class="md:pl-64 flex flex-col flex-1">
         @if (!isKitchenOnly()) {
-          <app-header (menuToggle)="mobileMenuOpen.set(!mobileMenuOpen())" />
+          <app-header (menuToggle)="toggleMobileMenu()" />
         }
         <main
           role="main"
@@ -149,10 +150,30 @@ interface MobileNavItem {
 export class LayoutComponent implements OnDestroy {
   private readonly router = inject(Router, { optional: true });
   private readonly authService = inject(AuthService, { optional: true });
+  private readonly layoutState = inject(LayoutStateService, { optional: true });
   readonly modalService = inject(ReservationModalService, { optional: true });
   readonly isKitchenOnly = computed(() => isKitchenOnlyRole(this.authService?.currentRole()));
   private readonly routerSub: Subscription | null = null;
-  readonly mobileMenuOpen = signal(false);
+  private readonly localMobileMenuOpen = signal(false);
+  readonly mobileMenuOpen = computed(() =>
+    this.layoutState ? this.layoutState.mobileMenuOpen() : this.localMobileMenuOpen(),
+  );
+
+  toggleMobileMenu(): void {
+    if (this.layoutState) {
+      this.layoutState.toggleMobileMenu();
+    } else {
+      this.localMobileMenuOpen.update((v) => !v);
+    }
+  }
+
+  closeMobileMenu(): void {
+    if (this.layoutState) {
+      this.layoutState.closeMobileMenu();
+    } else {
+      this.localMobileMenuOpen.set(false);
+    }
+  }
 
   readonly isSingleScreenProfile = computed(() => {
     const user = this.authService?.currentUser();
@@ -169,7 +190,7 @@ export class LayoutComponent implements OnDestroy {
   ];
 
   openNewReservation(): void {
-    this.mobileMenuOpen.set(false);
+    this.closeMobileMenu();
     this.modalService?.open();
   }
 
@@ -187,7 +208,7 @@ export class LayoutComponent implements OnDestroy {
       this.routerSub = this.router.events
         .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
         .subscribe((e) => {
-          this.mobileMenuOpen.set(false);
+          this.closeMobileMenu();
           if (e.urlAfterRedirects?.includes('/reservations/nouvelle') || e.url?.includes('/reservations/nouvelle')) {
             this.modalService?.open();
           }
