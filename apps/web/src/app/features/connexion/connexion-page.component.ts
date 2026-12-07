@@ -81,9 +81,9 @@ import {
             role="status"
             data-testid="offline-notice"
           >
-            <span class="material-symbols-outlined text-[20px] shrink-0 text-amber-800 mt-0.5" aria-hidden="true">
-              wifi_off
-            </span>
+            <svg class="w-5 h-5 shrink-0 text-amber-800 mt-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M22.99 9C19.15 5.16 13.8 3.76 8.84 4.78l2.52 2.52c3.47-.17 6.99 1.05 9.63 3.7l2-2zm-4 4c-1.29-1.29-2.84-2.13-4.49-2.56l3.53 3.53.96-.97zM2 3.05L5.07 6.1C3.6 6.82 2.22 7.78 1 9l2 2c1.23-1.23 2.65-2.16 4.17-2.78l2.24 2.24C7.79 10.89 6.27 11.74 5 13l2 2c1.35-1.35 3.11-2.04 4.89-2.06l2.55 2.55C12.71 15.72 11.09 16.43 9.7 17.7L12 20l3.7-3.7 3.25 3.25L20.22 18.3 3.27 1.35 2 3.05z" />
+            </svg>
             <span class="text-sm font-medium leading-snug">
               Pas de connexion internet. Vérifiez le Wi-Fi.
             </span>
@@ -96,9 +96,9 @@ import {
             role="status"
             data-testid="inactivity-notice"
           >
-            <span class="material-symbols-outlined text-[20px] shrink-0 text-amber-800 mt-0.5" aria-hidden="true">
-              schedule
-            </span>
+            <svg class="w-5 h-5 shrink-0 text-amber-800 mt-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" />
+            </svg>
             <span class="text-sm font-medium leading-snug">
               Votre session a été fermée automatiquement après 30 minutes d’inactivité.
             </span>
@@ -143,7 +143,9 @@ import {
                 class="text-sm font-medium text-[#ba1a1a] flex items-center gap-1.5"
                 role="alert"
               >
-                <span class="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">error</span>
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
+                </svg>
                 <span>Veuillez saisir votre adresse e-mail.</span>
               </p>
             }
@@ -181,9 +183,15 @@ import {
                 aria-label="Afficher ou masquer le mot de passe"
                 class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-[#161d20] hover:bg-surface-container-low flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
               >
-                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">
-                  {{ showPassword() ? 'visibility_off' : 'visibility' }}
-                </span>
+                @if (showPassword()) {
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46A11.804 11.804 0 001 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z" />
+                  </svg>
+                } @else {
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" />
+                  </svg>
+                }
               </button>
             </div>
             @if (passwordInvalid()) {
@@ -192,7 +200,9 @@ import {
                 class="text-sm font-medium text-[#ba1a1a] flex items-center gap-1.5"
                 role="alert"
               >
-                <span class="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">error</span>
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
+                </svg>
                 <span>Veuillez saisir votre mot de passe.</span>
               </p>
             }
@@ -206,7 +216,9 @@ import {
               aria-live="assertive"
               data-test="error-banner"
             >
-              <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5" aria-hidden="true">error</span>
+              <svg class="w-5 h-5 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
+              </svg>
               <span class="text-sm font-semibold leading-snug">{{ errorMessage() }}</span>
             </div>
           }
@@ -224,9 +236,10 @@ import {
               "
             >
               @if (isSubmitting()) {
-                <span class="material-symbols-outlined text-[22px] animate-spin" aria-hidden="true">
-                  progress_activity
-                </span>
+                <svg class="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" />
+                  <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z" />
+                </svg>
                 <span id="btn-text">Connexion...</span>
               } @else {
                 <span id="btn-text">Se connecter</span>
@@ -264,9 +277,9 @@ import {
                 class="inline-flex items-center gap-1.5 text-xs font-medium text-tertiary"
                 data-testid="https-security-badge"
               >
-                <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">
-                  verified_user
-                </span>
+                <svg class="w-4 h-4 text-primary" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z" />
+                </svg>
                 <span>Connexion sécurisée</span>
               </div>
             }
@@ -288,7 +301,9 @@ import {
                       [href]="'tel:' + phone.replace(/\s+/g, '')"
                       class="inline-flex items-center gap-1 font-semibold text-primary hover:underline min-h-[36px]"
                     >
-                      <span class="material-symbols-outlined text-[16px]" aria-hidden="true">call</span>
+                      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M6.62 10.79a15.053 15.053 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.58a1 1 0 01-.24 1.01l-2.21 2.2z" />
+                      </svg>
                       <span>{{ phone }}</span>
                     </a>
                   }

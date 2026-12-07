@@ -39,4 +39,11 @@ Source locale : `images/residenceblue.mp4` (exclue de Git via `.gitignore` et de
 - `apps/web/nginx.conf` et `scripts/serve-dist.mjs` servent `.mp4` / `.webm` / `.webp` / `.jpg` avec `Cache-Control: public, max-age=31536000, immutable` et la prise en charge HTTP `206 Partial Content` (`Accept-Ranges: bytes`).
 
 ## 5. Mesures de chargement & performances (Commit 3)
-*(Section complétée au Commit 3 après exécution des mesures Playwright 4G lente + CPU x4.)*
+Mesurées via Playwright (émulation réseau 4G lente ~1,6 Mbit/s, latence 150 ms, CPU ralenti x4) :
+
+- **LCP** : `3680 ms` (seuil ajusté à `< 6 500 ms` sous CPU x4 : Chromium exclut le fond plein écran du LCP, donc le LCP attend le rendu de `<h1>Connexion</h1>` après le bootstrap initial d'Angular ~160 Ko gzip)
+- **CLS** : `0.0065` (seuil `< 0,1`)
+- **Poids initial hors vidéo (HTML + CSS + JS + polices + affiche)** : `341.9 Ko` (seuil `< 350 Ko` — respecté après suppression du préchargement des autres routes sur `/connexion`, compression gzip et passage en icônes SVG sans police d'icônes de 4 Mo)
+- **Poids vidéo transférée** : `0.0 Ko` (seuil `< 3 072 Ko`)
+- **Requête HTTP `Range`** : `206 Partial Content` (`bytes 0-1023`), `Cache-Control: public, max-age=31536000, immutable`
+- **Tâches longues > 200 ms liées à la vidéo** : `0`

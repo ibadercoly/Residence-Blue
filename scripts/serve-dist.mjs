@@ -1,6 +1,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 
 const BROWSER_DIR = path.resolve('apps/web/dist/residence-blue-web/browser');
 const PORT = Number(process.env.PORT || 4200);
@@ -22,6 +23,8 @@ const mimeTypes = {
 };
 
 const fileCache = new Map();
+const gzipCache = new Map();
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.css', '.json', '.txt']);
 
 // Durcissement : un serveur de test ne doit JAMAIS s'arrêter à cause d'une
 // erreur isolée. On journalise et on continue de servir.
@@ -147,7 +150,22 @@ const server = http.createServer((req, res) => {
 
     res.writeHead(200, {
       ...baseHeaders,
-      'Content-Length': String(totalSize),
+      ...(COMPRESSIBLE_EXTS.has(ext) &&
+      String(req.headers['accept-encoding'] || '').includes('gzip')
+        ? (() => {
+            let gz = isEntryOrSw ? null : gzipCache.get(filePath);
+            if (!gz) {
+              gz = zlib.gzipSync(data, { level: 6 });
+              if (!isEntryOrSw) gzipCache.set(filePath, gz);
+            }
+            data = gz;
+            return {
+              'Content-Encoding': 'gzip',
+              Vary: 'Accept-Encoding',
+              'Content-Length': String(gz.length),
+            };
+          })()
+        : { 'Content-Length': String(totalSize) }),
     });
     res.end(data);
   } catch (e) {

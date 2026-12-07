@@ -218,9 +218,15 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
           [attr.aria-pressed]="userPaused()"
           class="hidden md:inline-flex fixed bottom-4 left-4 z-20 min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl bg-[#0a2540]/92 hover:bg-[#0a2540] text-white border border-white/25 shadow-lg items-center gap-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
         >
-          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
-            {{ userPaused() ? 'play_arrow' : 'pause' }}
-          </span>
+          @if (userPaused()) {
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          } @else {
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+            </svg>
+          }
           <span>{{ userPaused() ? 'Reprendre l’animation' : 'Mettre l’animation en pause' }}</span>
         </button>
       }
