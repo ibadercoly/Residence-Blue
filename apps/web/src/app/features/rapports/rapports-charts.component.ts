@@ -34,9 +34,12 @@ import {
   formatShortDateLabel,
 } from './rapports-charts.util';
 import { formatRapportsFcfa } from './rapports-formatting';
+import { ThemeService } from '../../core/services/theme.service';
 
-const DONUT_COLORS = ['#00666f', '#b45309', '#314865', '#0f766e', '#7c2d12'];
-const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#475569'];
+const DONUT_COLORS_LIGHT = ['#00666f', '#b45309', '#314865', '#0f766e', '#7c2d12'];
+const DONUT_COLORS_DARK = ['#2dd4bf', '#f59e0b', '#93c5fd', '#5eead4', '#fb923c'];
+const SOURCE_COLORS_LIGHT = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#475569'];
+const SOURCE_COLORS_DARK = ['#2dd4bf', '#93c5fd', '#fbbf24', '#6ee7b7', '#c4b5fd', '#94a3b8'];
 
 @Component({
   selector: 'app-rapports-charts',
@@ -64,8 +67,8 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
 
       .rb-chart-card {
         min-width: 0;
-        background-color: #ffffff;
-        border: 1px solid #bdc9ca;
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+        border: 1px solid rgb(var(--rb-outline-variant, 189 201 202));
         border-radius: 16px;
         padding: 16px;
         box-shadow: 0 1px 4px rgba(10, 37, 64, 0.04);
@@ -84,35 +87,35 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
         font-size: 12px;
         line-height: 1.45;
         font-weight: 600;
-        color: #2b3638;
+        color: rgb(var(--rb-on-surface-variant, 43 54 56));
       }
 
       .rb-chart-legend {
         font-size: 12px;
         line-height: 1.4;
         font-weight: 700;
-        color: #161d20;
+        color: rgb(var(--rb-on-surface, 22 29 32));
       }
 
       .rb-chart-summary {
         margin-top: 14px;
         padding: 10px 14px;
         border-radius: 10px;
-        background-color: #f3fafe;
-        border: 1px solid #dce4e7;
+        background-color: var(--rb-chart-card-soft, #f3fafe);
+        border: 1px solid var(--rb-chart-border-soft, #dce4e7);
         font-size: 16px;
         line-height: 1.5;
         font-weight: 700;
-        color: #161d20;
+        color: rgb(var(--rb-on-surface, 22 29 32));
       }
 
       .rb-explain-box {
         margin-top: 16px;
         padding: 14px 16px;
         border-radius: 12px;
-        background-color: #f3fafe;
-        border: 1px solid #b8cfd3;
-        color: #161d20;
+        background-color: var(--rb-chart-card-soft, #f3fafe);
+        border: 1px solid var(--rb-chart-border, #b8cfd3);
+        color: rgb(var(--rb-on-surface, 22 29 32));
         font-size: 16px;
         line-height: 1.5;
       }
@@ -123,26 +126,26 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
         gap: 8px;
         font-size: 15px;
         font-weight: 800;
-        color: #004f56;
+        color: var(--rb-chart-accent-strong, #004f56);
         margin-bottom: 8px;
       }
 
       .rb-explain-case {
         margin-top: 10px;
         padding-top: 10px;
-        border-top: 1px solid #cfe0e3;
+        border-top: 1px solid var(--rb-chart-border-soft, #cfe0e3);
         font-size: 16px;
         font-weight: 700;
-        color: #004f56;
+        color: var(--rb-chart-accent-strong, #004f56);
       }
 
       .rb-tooltip-pill {
         min-height: 30px;
         padding: 6px 12px;
         border-radius: 8px;
-        background-color: #eef5f9;
-        border: 1px solid #8fa3a6;
-        color: #161d20;
+        background-color: var(--rb-chart-card-pill, #eef5f9);
+        border: 1px solid var(--rb-chart-border, #8fa3a6);
+        color: rgb(var(--rb-on-surface, 22 29 32));
         font-size: 12px;
         font-weight: 700;
         line-height: 1.35;
@@ -163,10 +166,10 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
         max-width: calc(100% - 16px);
         padding: 10px 12px;
         border-radius: 10px;
-        background-color: #ffffff;
-        border: 1.5px solid #004f56;
-        box-shadow: 0 6px 18px rgba(10, 37, 64, 0.14);
-        color: #161d20;
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+        border: 1.5px solid var(--rb-chart-accent-strong, #004f56);
+        box-shadow: 0 6px 18px rgba(10, 37, 64, 0.24);
+        color: rgb(var(--rb-on-surface, 22 29 32));
         font-size: 12px;
         line-height: 1.4;
       }
@@ -175,17 +178,17 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
         margin-top: 16px;
         padding: 14px 16px;
         border-radius: 12px;
-        background-color: #f3fafe;
-        border: 1px solid #dce4e7;
+        background-color: var(--rb-chart-card-soft, #f3fafe);
+        border: 1px solid var(--rb-chart-border-soft, #dce4e7);
       }
 
       .rb-evo-alert {
         margin-top: 8px;
         padding: 10px 12px;
         border-radius: 10px;
-        background-color: #fff7ed;
-        border: 1.5px solid #d97706;
-        color: #7c2d12;
+        background-color: var(--rb-chart-alert-bg, #fff7ed);
+        border: 1.5px solid var(--rb-chart-alert-border, #d97706);
+        color: var(--rb-chart-alert-text, #7c2d12);
         font-weight: 700;
       }
 
@@ -198,30 +201,30 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
         font-family: Manrope, sans-serif;
         font-size: 12px;
         font-weight: 700;
-        fill: #161d20;
+        fill: var(--rb-chart-ink, #161d20);
       }
 
       .rb-chart-svg text.rb-axis-label {
-        fill: #2b3638;
+        fill: var(--rb-chart-axis-text, #2b3638);
         font-weight: 700;
       }
 
       .rb-chart-svg text.rb-value-label {
         font-size: 12px;
         font-weight: 800;
-        fill: #161d20;
+        fill: var(--rb-chart-ink, #161d20);
       }
 
       .rb-chart-svg text.rb-star-label {
         font-size: 14px;
         font-weight: 800;
-        fill: #604100;
+        fill: var(--rb-chart-warn, #604100);
       }
 
       .rb-chart-svg text.rb-avg-label {
         font-size: 12px;
         font-weight: 800;
-        fill: #93000a;
+        fill: var(--rb-chart-danger, #93000a);
       }
 
       @media (min-width: 768px) {
@@ -302,21 +305,21 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
               <!-- Légende juste sous le titre -->
               <div class="rb-chart-legend mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <span class="inline-flex items-center gap-2 text-[#161d20]">
-                  <span class="h-3.5 w-3.5 rounded-sm bg-[#d97706] opacity-80"></span>
+                  <span class="h-3.5 w-3.5 rounded-sm opacity-80" [style.background-color]="barWarmFill()"></span>
                   <span>Ventes réelles</span>
                 </span>
                 <span class="inline-flex items-center gap-2 text-[#004f56]" data-testid="legend-trend-label">
-                  <span class="inline-block h-1 w-5 rounded bg-[#00666f]"></span>
+                  <span class="inline-block h-1 w-5 rounded" [style.background-color]="trendStroke()"></span>
                   <span>{{ evoTrendLabel() }}</span>
                 </span>
                 @if (comparePrevious && geo.prevPath) {
                   <span class="inline-flex items-center gap-2 text-[#2b3638]" data-testid="legend-previous-dashed">
-                    <span class="inline-block h-0 w-5 border-t-2 border-dashed border-[#465d7b]"></span>
+                    <span class="inline-block h-0 w-5 border-t-2 border-dashed" [style.border-color]="prevStroke()"></span>
                     <span>Période précédente</span>
                   </span>
                 }
                 <span class="inline-flex items-center gap-2 text-[#93000a]">
-                  <span class="inline-block h-0 w-5 border-t-2 border-dashed border-[#93000a]"></span>
+                  <span class="inline-block h-0 w-5 border-t-2 border-dashed" [style.border-color]="avgStroke()"></span>
                   <span>Moyenne</span>
                 </span>
                 <span class="inline-flex items-center gap-1 text-[#604100]">
@@ -341,8 +344,8 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 >
                   <defs>
                     <linearGradient id="rbRapportsArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stop-color="#00666f" stop-opacity="0.22"></stop>
-                      <stop offset="100%" stop-color="#00666f" stop-opacity="0.02"></stop>
+                      <stop offset="0%" [attr.stop-color]="trendStroke()" stop-opacity="0.22"></stop>
+                      <stop offset="100%" [attr.stop-color]="trendStroke()" stop-opacity="0.02"></stop>
                     </linearGradient>
                   </defs>
 
@@ -362,7 +365,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                       [attr.x2]="geo.plotRight"
                       [attr.y1]="yt.y"
                       [attr.y2]="yt.y"
-                      stroke="#dce4e7"
+                      [attr.stroke]="gridStroke()"
                       stroke-dasharray="4 4"
                       stroke-width="1"
                     ></line>
@@ -414,8 +417,8 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                           [attr.y]="b.barY"
                           [attr.width]="b.barW"
                           [attr.height]="b.barH"
-                          fill="#d97706"
-                          fill-opacity="0.72"
+                          [attr.fill]="barWarmFill()"
+                          fill-opacity="0.78"
                           rx="4"
                         ></rect>
                       }
@@ -437,7 +440,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                     <path
                       [attr.d]="geo.prevPath"
                       fill="none"
-                      stroke="#465d7b"
+                      [attr.stroke]="prevStroke()"
                       stroke-width="2.5"
                       stroke-dasharray="6 5"
                       data-testid="svg-previous-dashed-line"
@@ -448,7 +451,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   <path
                     [attr.d]="geo.trendPath"
                     fill="none"
-                    stroke="#00666f"
+                    [attr.stroke]="trendStroke()"
                     stroke-width="3"
                     stroke-linecap="round"
                     stroke-linejoin="round"
@@ -461,7 +464,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                     [attr.x2]="geo.plotRight"
                     [attr.y1]="geo.avgY"
                     [attr.y2]="geo.avgY"
-                    stroke="#93000a"
+                    [attr.stroke]="avgStroke()"
                     stroke-width="2"
                     stroke-dasharray="6 4"
                   ></line>
@@ -506,7 +509,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                       [attr.x]="inc.x"
                       [attr.y]="inc.y"
                       text-anchor="middle"
-                      fill="#047857"
+                      [attr.fill]="incTextFill()"
                     >
                       &#9650; {{ inc.label }}
                     </text>
@@ -517,7 +520,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                       [attr.x]="dec.x"
                       [attr.y]="dec.y"
                       text-anchor="middle"
-                      fill="#93000a"
+                      [attr.fill]="avgStroke()"
                     >
                       &#9660; {{ dec.label }}
                     </text>
@@ -529,7 +532,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                     [attr.x2]="geo.plotRight"
                     [attr.y1]="geo.baseY"
                     [attr.y2]="geo.baseY"
-                    stroke="#4a585a"
+                    [attr.stroke]="axisStroke()"
                     stroke-width="1.5"
                   ></line>
 
@@ -651,15 +654,15 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
 
               <div class="rb-chart-legend mt-3 flex flex-wrap gap-4">
                 <span class="inline-flex items-center gap-2">
-                  <span class="h-3.5 w-3.5 rounded-sm bg-[#00666f]"></span>
+                  <span class="h-3.5 w-3.5 rounded-sm" [style.background-color]="barTealFill()"></span>
                   <span>Hébergement</span>
                 </span>
                 <span class="inline-flex items-center gap-2">
-                  <span class="h-3.5 w-3.5 rounded-sm border border-[#7e5700] bg-[#d97706]"></span>
+                  <span class="h-3.5 w-3.5 rounded-sm border" [style.background-color]="barWarmFill()" [style.border-color]="bestDayFill()"></span>
                   <span>Restaurant et bar</span>
                 </span>
                 <span class="inline-flex items-center gap-2">
-                  <span class="h-3.5 w-3.5 rounded-sm border border-[#314865] bg-[#465d7b]"></span>
+                  <span class="h-3.5 w-3.5 rounded-sm border" [style.background-color]="prevStroke()" [style.border-color]="prevStroke()"></span>
                   <span>Autres</span>
                 </span>
               </div>
@@ -676,11 +679,11 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                 >
                   <defs>
                     <pattern id="rbPatternResto" width="6" height="6" patternUnits="userSpaceOnUse">
-                      <rect width="6" height="6" fill="#d97706"></rect>
+                      <rect width="6" height="6" [attr.fill]="barWarmFill()"></rect>
                       <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.45"></circle>
                     </pattern>
                     <pattern id="rbPatternOther" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                      <rect width="6" height="6" fill="#465d7b"></rect>
+                      <rect width="6" height="6" [attr.fill]="prevStroke()"></rect>
                       <line x1="0" y1="0" x2="0" y2="6" stroke="#ffffff" stroke-opacity="0.4" stroke-width="2"></line>
                     </pattern>
                   </defs>
@@ -700,7 +703,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                       [attr.x2]="geo.width - geo.padRight"
                       [attr.y1]="yt.y"
                       [attr.y2]="yt.y"
-                      stroke="#dce4e7"
+                      [attr.stroke]="gridStroke()"
                       stroke-dasharray="4 4"
                       stroke-width="1"
                     ></line>
@@ -727,7 +730,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                     >
                       <title>{{ b.summaryLabel }} — Hébergement : {{ fcfa(b.heb) }} | Restaurant et bar : {{ fcfa(b.rest) }} | Autres : {{ fcfa(b.other) }}</title>
                       @if (b.hHeb > 0) {
-                        <rect [attr.x]="b.x" [attr.y]="b.yHeb" [attr.width]="b.barW" [attr.height]="b.hHeb" fill="#00666f" rx="4"></rect>
+                        <rect [attr.x]="b.x" [attr.y]="b.yHeb" [attr.width]="b.barW" [attr.height]="b.hHeb" [attr.fill]="barTealFill()" rx="4"></rect>
                       }
                       @if (b.hRest > 0) {
                         <rect [attr.x]="b.x" [attr.y]="b.yRest" [attr.width]="b.barW" [attr.height]="b.hRest" fill="url(#rbPatternResto)" rx="2"></rect>
@@ -763,7 +766,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                     [attr.x2]="geo.width - geo.padRight"
                     [attr.y1]="geo.baseY"
                     [attr.y2]="geo.baseY"
-                    stroke="#4a585a"
+                    [attr.stroke]="axisStroke()"
                     stroke-width="1.5"
                   ></line>
                 </svg>
@@ -813,11 +816,11 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
 
               <div class="rb-chart-legend mt-3 flex flex-wrap gap-4">
                 <span class="inline-flex items-center gap-2">
-                  <span class="h-3.5 w-3.5 rounded-sm bg-[#00666f]"></span>
+                  <span class="h-3.5 w-3.5 rounded-sm" [style.background-color]="barTealFill()"></span>
                   <span>Chambres occupées</span>
                 </span>
                 <span class="inline-flex items-center gap-2 text-[#93000a]">
-                  <span class="inline-block h-0 w-5 border-t-2 border-dashed border-[#93000a]"></span>
+                  <span class="inline-block h-0 w-5 border-t-2 border-dashed" [style.border-color]="avgStroke()"></span>
                   <span>Moyenne sur la période</span>
                 </span>
               </div>
@@ -847,7 +850,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                       [attr.x2]="geo.plotRight"
                       [attr.y1]="yt.y"
                       [attr.y2]="yt.y"
-                      stroke="#dce4e7"
+                      [attr.stroke]="gridStroke()"
                       stroke-dasharray="4 4"
                       stroke-width="1"
                     ></line>
@@ -878,7 +881,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                         [attr.y]="b.y"
                         [attr.width]="b.barW"
                         [attr.height]="b.h"
-                        fill="#00666f"
+                        [attr.fill]="barTealFill()"
                         rx="4"
                       ></rect>
                       @if (b.showValue) {
@@ -910,7 +913,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                     [attr.x2]="geo.plotRight"
                     [attr.y1]="geo.avgY"
                     [attr.y2]="geo.avgY"
-                    stroke="#93000a"
+                    [attr.stroke]="avgStroke()"
                     stroke-width="2"
                     stroke-dasharray="6 4"
                   ></line>
@@ -979,11 +982,11 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
 
               <div class="rb-chart-legend mt-3 flex flex-wrap gap-4">
                 <span class="inline-flex items-center gap-2">
-                  <span class="h-3.5 w-3.5 rounded-sm bg-[#00666f]"></span>
+                  <span class="h-3.5 w-3.5 rounded-sm" [style.background-color]="barTealFill()"></span>
                   <span>Moyenne habituelle</span>
                 </span>
                 <span class="inline-flex items-center gap-2 text-[#604100]">
-                  <span class="h-3.5 w-3.5 rounded-sm bg-[#7e5700]"></span>
+                  <span class="h-3.5 w-3.5 rounded-sm" [style.background-color]="bestDayFill()"></span>
                   <span>Jour le plus rentable</span>
                 </span>
               </div>
@@ -1013,7 +1016,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                       [attr.x2]="geo.width - geo.padRight"
                       [attr.y1]="yt.y"
                       [attr.y2]="yt.y"
-                      stroke="#dce4e7"
+                      [attr.stroke]="gridStroke()"
                       stroke-dasharray="4 4"
                       stroke-width="1"
                     ></line>
@@ -1043,7 +1046,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                         [attr.y]="b.y"
                         [attr.width]="b.barW"
                         [attr.height]="b.h"
-                        [attr.fill]="b.isBest ? '#7e5700' : '#00666f'"
+                        [attr.fill]="b.isBest ? bestDayFill() : barTealFill()"
                         rx="4"
                       ></rect>
                       @if (b.showValue) {
@@ -1052,7 +1055,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                           [attr.x]="b.x + b.barW / 2"
                           [attr.y]="b.y - 8"
                           text-anchor="middle"
-                          [attr.fill]="b.isBest ? '#604100' : '#161d20'"
+                          [attr.fill]="b.isBest ? bestValueTextFill() : defaultValueTextFill()"
                         >
                           {{ b.valueLabel }}
                         </text>
@@ -1073,7 +1076,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                     [attr.x2]="geo.width - geo.padRight"
                     [attr.y1]="geo.baseY"
                     [attr.y2]="geo.baseY"
-                    stroke="#4a585a"
+                    [attr.stroke]="axisStroke()"
                     stroke-width="1.5"
                   ></line>
                 </svg>
@@ -1125,7 +1128,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   [attr.aria-label]="'Répartition des encaissements pour un total de ' + fcfa(pay.totalFcfa)"
                   [attr.aria-describedby]="showExplanations ? 'explain-chart-payments-by-method' : null"
                 >
-                  <circle cx="50" cy="50" r="38" fill="transparent" stroke="#e8eff3" stroke-width="14"></circle>
+                  <circle cx="50" cy="50" r="38" fill="transparent" [attr.stroke]="donutTrackStroke()" stroke-width="14"></circle>
                   @for (seg of donutSegments(); track seg.label) {
                     <circle
                       cx="50"
@@ -1283,7 +1286,7 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                     </div>
                   </div>
                   <div class="mt-2 h-3 w-full overflow-hidden rounded-full bg-[#dce4e7]">
-                    <div class="h-full rounded-full bg-[#00666f]" [style.width.%]="item.sharePercent"></div>
+                    <div class="h-full rounded-full" [style.background-color]="barTealFill()" [style.width.%]="item.sharePercent"></div>
                   </div>
                 </div>
               }
@@ -1340,7 +1343,8 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
                   </div>
                   <div class="mt-1.5 h-3 w-full overflow-hidden rounded-full bg-[#dce4e7]">
                     <div
-                      class="h-full rounded-full bg-[#b45309]"
+                      class="h-full rounded-full"
+                      [style.background-color]="barWarmFill()"
                       [style.width.%]="dishBarWidth(dish.quantity, dishes)"
                     ></div>
                   </div>
@@ -1379,7 +1383,22 @@ const SOURCE_COLORS = ['#00666f', '#314865', '#b45309', '#047857', '#6d28d9', '#
 })
 export class RapportsChartsComponent implements AfterViewInit, OnDestroy {
   private readonly hostRef = inject(ElementRef<HTMLElement>);
+  private readonly themeService = inject(ThemeService, { optional: true });
   private resizeObserver: ResizeObserver | null = null;
+
+  readonly isDark = computed(() => Boolean(this.themeService?.isDark()));
+  readonly gridStroke = computed(() => (this.isDark() ? '#334155' : '#dce4e7'));
+  readonly axisStroke = computed(() => (this.isDark() ? '#64748b' : '#4a585a'));
+  readonly trendStroke = computed(() => (this.isDark() ? '#4fd1c5' : '#00666f'));
+  readonly prevStroke = computed(() => (this.isDark() ? '#93c5fd' : '#465d7b'));
+  readonly barWarmFill = computed(() => (this.isDark() ? '#f59e0b' : '#d97706'));
+  readonly barTealFill = computed(() => (this.isDark() ? '#2dd4bf' : '#00666f'));
+  readonly bestDayFill = computed(() => (this.isDark() ? '#fbbf24' : '#7e5700'));
+  readonly bestValueTextFill = computed(() => (this.isDark() ? '#fcd34d' : '#604100'));
+  readonly defaultValueTextFill = computed(() => (this.isDark() ? '#e2e8f0' : '#161d20'));
+  readonly avgStroke = computed(() => (this.isDark() ? '#fca5a5' : '#93000a'));
+  readonly incTextFill = computed(() => (this.isDark() ? '#6ee7b7' : '#047857'));
+  readonly donutTrackStroke = computed(() => (this.isDark() ? '#334155' : '#e8eff3'));
 
   readonly reportSignal = signal<RapportsResponse | null>(null);
 
@@ -1615,11 +1634,13 @@ export class RapportsChartsComponent implements AfterViewInit, OnDestroy {
   }
 
   donutColor(idx: number): string {
-    return DONUT_COLORS[idx % DONUT_COLORS.length];
+    const palette = this.isDark() ? DONUT_COLORS_DARK : DONUT_COLORS_LIGHT;
+    return palette[idx % palette.length];
   }
 
   sourceColor(idx: number): string {
-    return SOURCE_COLORS[idx % SOURCE_COLORS.length];
+    const palette = this.isDark() ? SOURCE_COLORS_DARK : SOURCE_COLORS_LIGHT;
+    return palette[idx % palette.length];
   }
 
   dishBarWidth(qty: number, list: Array<{ quantity: number }>): number {

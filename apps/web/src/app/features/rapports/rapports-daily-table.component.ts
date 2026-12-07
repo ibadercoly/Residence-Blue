@@ -19,8 +19,8 @@ import { formatRapportsFcfa } from './rapports-formatting';
         overflow-x: hidden;
         scrollbar-gutter: stable;
         scrollbar-width: auto;
-        scrollbar-color: #4f6264 #e6f0f2;
-        background-color: #ffffff;
+        scrollbar-color: rgb(var(--rb-outline, 79 98 100)) rgb(var(--rb-surface-container, 230 240 242));
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
       }
 
       /* Outrepasse ::-webkit-scrollbar { display: none } de styles.css */
@@ -30,18 +30,18 @@ import { formatRapportsFcfa } from './rapports-formatting';
       }
 
       .rb-daily-scroll::-webkit-scrollbar-track {
-        background-color: #e6f0f2;
-        border-left: 1px solid #d6e2e4;
+        background-color: rgb(var(--rb-surface-container, 230 240 242));
+        border-left: 1px solid rgb(var(--rb-outline-variant, 214 226 228));
       }
 
       .rb-daily-scroll::-webkit-scrollbar-thumb {
-        background-color: #4f6264;
+        background-color: rgb(var(--rb-outline, 79 98 100));
         border-radius: 6px;
-        border: 2px solid #e6f0f2;
+        border: 2px solid rgb(var(--rb-surface-container, 230 240 242));
       }
 
       .rb-daily-scroll::-webkit-scrollbar-thumb:hover {
-        background-color: #00666f;
+        background-color: rgb(var(--rb-primary, 0 102 111));
       }
 
       .rb-daily-grid {
@@ -64,33 +64,37 @@ import { formatRapportsFcfa } from './rapports-formatting';
         top: 0;
         z-index: 10;
         min-height: 44px;
-        background-color: #eef5f9;
-        border-bottom: 2px solid #bdc9ca;
+        background-color: rgb(var(--rb-surface-container-low, 238 245 249));
+        border-bottom: 2px solid rgb(var(--rb-outline-variant, 189 201 202));
         font-size: 12px;
         font-weight: 800;
         text-transform: uppercase;
         letter-spacing: 0.03em;
-        color: #161d20;
+        color: rgb(var(--rb-on-surface, 22 29 32));
       }
 
       .rb-daily-row {
         min-height: 42px;
-        border-bottom: 1px solid #e8eff3;
+        border-bottom: 1px solid rgb(var(--rb-outline-variant, 232 239 243) / 0.45);
         font-size: 13px;
-        color: #161d20;
+        color: rgb(var(--rb-on-surface, 22 29 32));
+      }
+
+      .rb-daily-row.rb-daily-zebra {
+        background-color: rgb(var(--rb-zebra, 248 251 253));
       }
 
       .rb-daily-row:hover {
-        background-color: #f3fafe;
+        background-color: rgb(var(--rb-surface-container, 243 250 254));
       }
 
       .rb-daily-total-row {
         min-height: 46px;
-        background-color: #e6f3f4;
-        border-top: 2px solid #00666f;
+        background-color: var(--rb-chart-card-accent-bg, #e6f3f4);
+        border-top: 2px solid var(--rb-chart-accent, #00666f);
         font-size: 13px;
         font-weight: 800;
-        color: #004f56;
+        color: var(--rb-chart-accent-strong, #004f56);
       }
     `,
   ],
@@ -136,8 +140,8 @@ import { formatRapportsFcfa } from './rapports-formatting';
             <div class="text-right">Total</div>
           </div>
 
-          @for (row of table.rows; track row.dateIso) {
-            <div class="rb-daily-grid rb-daily-row" data-testid="daily-table-row" role="row">
+          @for (row of table.rows; track row.dateIso; let idx = $index) {
+            <div class="rb-daily-grid rb-daily-row" [class.rb-daily-zebra]="idx % 2 === 1" data-testid="daily-table-row" role="row">
               <div class="font-semibold text-[#161d20] truncate">{{ row.label }}</div>
               <div class="font-medium text-[#3d494a]">
                 {{ row.occupiedRooms }} sur {{ row.activeRooms }}

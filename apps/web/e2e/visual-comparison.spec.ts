@@ -436,16 +436,19 @@ test.describe('Fidélité Visuelle - Rendu Hors Ligne vs Référence', () => {
     await toggleButton.click();
 
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(darkBg).toBe('rgb(18, 24, 27)');
+    expect(darkBg).toBe('rgb(18, 24, 26)');
 
     // Persistance après rechargement complet
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
     // Retour au thème clair
     await page.getByTestId('theme-toggle').click();
     await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
     // Vérification sur mobile (360px) via le menu utilisateur
     await page.setViewportSize({ width: 360, height: 740 });

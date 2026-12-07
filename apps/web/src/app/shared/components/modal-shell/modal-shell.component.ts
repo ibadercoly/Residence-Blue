@@ -36,7 +36,7 @@ let nextModalId = 0;
           (click)="$event.stopPropagation()"
         >
           <!-- Fixed Header (~72px) -->
-          <header class="flex items-center justify-between px-4 sm:px-6 py-2.5 min-h-[60px] max-h-[72px] bg-surface-container-low/80 border-b border-outline-variant/15 shrink-0">
+          <header class="flex items-center justify-between px-4 sm:px-6 py-2.5 min-h-[60px] max-h-[72px] bg-surface-container-low/80 border-b border-outline-variant/50 shrink-0">
             <div class="flex items-center gap-3 min-w-0">
               @if (icon()) {
                 <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">

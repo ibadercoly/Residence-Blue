@@ -82,7 +82,10 @@ module.exports = {
   },
   plugins: [
     plugin(({ addBase }) => {
-      addBase({ ':root': toVars(light), '.dark': toVars(dark) });
+      addBase({
+        ':root, html[data-theme="light"]': toVars(light),
+        '.dark, html[data-theme="dark"]': toVars(dark)
+      });
     })
   ]
 };

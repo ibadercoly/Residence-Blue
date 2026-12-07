@@ -70,10 +70,13 @@ export class ThemeService {
     if (root?.classList) {
       root.classList.toggle('dark', mode === 'dark');
     }
+    if (typeof root?.setAttribute === 'function') {
+      root.setAttribute('data-theme', mode);
+    }
 
     const themeMeta = targetDoc.querySelector?.('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute('content', mode === 'dark' ? '#12181b' : '#00666f');
+      themeMeta.setAttribute('content', mode === 'dark' ? '#12181A' : '#00666f');
     }
   }
 }

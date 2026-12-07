@@ -60,30 +60,30 @@ export type ActionButtonColor = 'primary' | 'success' | 'amber' | 'danger' | 'ne
 
     /* Variantes pleines (solid) */
     .btn-solid.color-primary {
-      background: var(--color-primary, #00666f);
+      background: #00666f;
       color: #ffffff;
       border: 1px solid transparent;
     }
     .btn-solid.color-primary:hover:not(:disabled) {
-      background: var(--color-primary-container, #004d54);
+      background: #004d54;
     }
 
     .btn-solid.color-success {
-      background: #059669;
+      background: #047857;
       color: #ffffff;
       border: 1px solid transparent;
     }
     .btn-solid.color-success:hover:not(:disabled) {
-      background: #047857;
+      background: #065f46;
     }
 
     .btn-solid.color-amber {
-      background: #d97706;
+      background: #b45309;
       color: #ffffff;
       border: 1px solid transparent;
     }
     .btn-solid.color-amber:hover:not(:disabled) {
-      background: #b45309;
+      background: #92400e;
     }
 
     .btn-solid.color-danger {
@@ -96,39 +96,39 @@ export type ActionButtonColor = 'primary' | 'success' | 'amber' | 'danger' | 'ne
     }
 
     .btn-solid.color-neutral {
-      background: var(--color-surface-container-high, #e5e7eb);
-      color: var(--color-on-surface, #1f2937);
+      background: rgb(var(--rb-surface-container-high, 229 231 235));
+      color: rgb(var(--rb-on-surface, 31 41 55));
       border: 1px solid transparent;
     }
     .btn-solid.color-neutral:hover:not(:disabled) {
-      background: var(--color-surface-container-highest, #d1d5db);
+      background: rgb(var(--rb-surface-container-highest, 209 213 219));
     }
 
     /* Variantes contour (outline) */
     .btn-outline {
       background: transparent;
-      border: 1px solid var(--color-outline-variant, #cbd5e1);
-      color: var(--color-on-surface, #1f2937);
+      border: 1px solid rgb(var(--rb-outline-variant, 203 213 225));
+      color: rgb(var(--rb-on-surface, 31 41 55));
     }
     .btn-outline:hover:not(:disabled) {
-      background: var(--color-surface-container, #f3f4f6);
-      border-color: var(--color-outline, #94a3b8);
+      background: rgb(var(--rb-surface-container, 243 244 246));
+      border-color: rgb(var(--rb-outline, 148 163 184));
     }
 
     .btn-outline.color-primary {
-      border-color: var(--color-primary, #00666f);
-      color: var(--color-primary, #00666f);
+      border-color: rgb(var(--rb-primary, 0 102 111));
+      color: rgb(var(--rb-primary, 0 102 111));
     }
     .btn-outline.color-primary:hover:not(:disabled) {
-      background: rgba(0, 102, 111, 0.08);
+      background: rgb(var(--rb-primary, 0 102 111) / 0.12);
     }
 
     .btn-outline.color-danger {
-      border-color: #ef4444;
-      color: #dc2626;
+      border-color: rgb(var(--rb-error, 239 68 68));
+      color: rgb(var(--rb-error, 220 38 38));
     }
     .btn-outline.color-danger:hover:not(:disabled) {
-      background: #fef2f2;
+      background: rgb(var(--rb-error-container, 254 242 242));
     }
   `]
 })

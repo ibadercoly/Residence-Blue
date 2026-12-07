@@ -95,8 +95,8 @@ interface GroupedCategoryLines {
       }
 
       .rb-card {
-        background-color: #ffffff;
-        border: 1px solid #bdc9ca;
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+        border: 1px solid rgb(var(--rb-outline-variant, 189 201 202));
         border-radius: 12px;
         min-width: 0;
         overflow-wrap: anywhere;
@@ -135,23 +135,23 @@ interface GroupedCategoryLines {
       }
 
       .rb-btn-outline {
-        background-color: #ffffff;
-        color: #00666f;
-        border: 1px solid #00666f;
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+        color: rgb(var(--rb-primary, 0 102 111));
+        border: 1px solid rgb(var(--rb-primary, 0 102 111));
       }
 
       .rb-btn-outline:hover:not(:disabled) {
-        background-color: #e6f3f4;
+        background-color: rgb(var(--rb-surface-container-low, 230 243 244));
       }
 
       .rb-btn-danger-outline {
-        background-color: #ffffff;
-        color: #93000a;
-        border: 1px solid #ba1a1a;
+        background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+        color: rgb(var(--rb-error, 147 0 10));
+        border: 1px solid rgb(var(--rb-error, 186 26 26));
       }
 
       .rb-btn-danger-outline:hover:not(:disabled) {
-        background-color: #ffdad6;
+        background-color: rgb(var(--rb-error-container, 255 218 214));
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -178,7 +178,7 @@ interface GroupedCategoryLines {
         <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div class="min-w-0 space-y-2">
             <div class="flex flex-wrap items-center gap-2.5">
-              <div class="h-11 w-11 rounded-full shadow-sm shrink-0 overflow-hidden">
+              <div class="h-11 w-11 rounded-full bg-[#e6f3f4] p-0.5 ring-2 ring-primary/30 shadow-sm shrink-0 overflow-hidden">
                 <img
                   src="/assets/images/logo-residence-blue.png"
                   alt="Logo Résidences Blue"

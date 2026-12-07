@@ -167,7 +167,7 @@ export const RESTAURANT_SCROLL_STYLES = `
   :host {
     display: block;
     font-family: 'Manrope', sans-serif;
-    color: #161d20;
+    color: rgb(var(--rb-on-surface, 22 29 32));
   }
 
   .rb-serif {
@@ -224,27 +224,27 @@ export const RESTAURANT_SCROLL_STYLES = `
   }
 
   .rb-btn-outline {
-    background-color: #ffffff;
-    color: #00545f;
-    border: 1px solid #006875;
+    background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+    color: rgb(var(--rb-primary, 0 84 95));
+    border: 1px solid rgb(var(--rb-primary, 0 104 117));
   }
   .rb-btn-outline:hover:not(:disabled) {
-    background-color: #ecf4f6;
+    background-color: rgb(var(--rb-surface-container-low, 236 244 246));
   }
 
   .rb-btn-danger-outline {
-    background-color: #ffffff;
-    color: #9b1c1c;
-    border: 1px solid #b81d1d;
+    background-color: rgb(var(--rb-surface-container-lowest, 255 255 255));
+    color: rgb(var(--rb-error, 155 28 28));
+    border: 1px solid rgb(var(--rb-error, 184 29 29));
   }
   .rb-btn-danger-outline:hover:not(:disabled) {
-    background-color: #fde8e8;
+    background-color: rgb(var(--rb-error-container, 253 232 232));
   }
 
   .rb-btn-muted {
-    background-color: #e2e8ea;
-    color: #3d494a;
-    border: 1px solid #c2d2d4;
+    background-color: rgb(var(--rb-surface-container-high, 226 232 234));
+    color: rgb(var(--rb-on-surface-variant, 61 73 74));
+    border: 1px solid rgb(var(--rb-outline-variant, 194 210 212));
   }
 
   .rb-btn-sm {
@@ -264,7 +264,7 @@ export const RESTAURANT_SCROLL_STYLES = `
     overflow-x: hidden;
     scrollbar-gutter: stable;
     scrollbar-width: auto;
-    scrollbar-color: #4f6264 #e6f0f2;
+    scrollbar-color: rgb(var(--rb-outline, 79 98 100)) rgb(var(--rb-surface-container, 230 240 242));
   }
 
   .rb-scroll-box::-webkit-scrollbar {
@@ -274,18 +274,18 @@ export const RESTAURANT_SCROLL_STYLES = `
   }
 
   .rb-scroll-box::-webkit-scrollbar-track {
-    background: #e6f0f2;
+    background: rgb(var(--rb-surface-container, 230 240 242));
     border-radius: 6px;
   }
 
   .rb-scroll-box::-webkit-scrollbar-thumb {
-    background: #4f6264;
+    background: rgb(var(--rb-outline, 79 98 100));
     border-radius: 6px;
-    border: 2px solid #e6f0f2;
+    border: 2px solid rgb(var(--rb-surface-container, 230 240 242));
   }
 
   .rb-scroll-box::-webkit-scrollbar-thumb:hover {
-    background: #2f3e40;
+    background: rgb(var(--rb-primary, 47 62 64));
   }
 
   .rb-orders-scroll {
@@ -324,6 +324,10 @@ export const RESTAURANT_SCROLL_STYLES = `
   .rb-orders-row {
     min-height: 48px;
     padding: 6px 12px;
+  }
+
+  .rb-orders-row:nth-of-type(even) {
+    background-color: rgb(var(--rb-zebra, 248 251 253));
   }
 
   @media (max-width: 767px) {
