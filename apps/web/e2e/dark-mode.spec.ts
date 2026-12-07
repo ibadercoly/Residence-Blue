@@ -249,15 +249,18 @@ async function auditDarkSurfaceAndContrast(page: Page): Promise<DarkContrastAudi
 
 test.describe('Mode Nuit complet : variables CSS, contraste, graphiques, modales, tableaux et mobile', () => {
   let dirUser = { email: '', password: '' };
+  let secondUser = { email: '', password: '' };
 
   test.beforeAll(() => {
     dirUser = createE2eUser('DIRECTION');
+    secondUser = createE2eUser('DIRECTION');
     seedDarkRapportsAndBillingData();
   });
 
   test.afterAll(() => {
     cleanupRapportsSeed();
-    if (dirUser.email) deleteE2eUsers([dirUser.email]);
+    const toDelete = [dirUser.email, secondUser.email].filter(Boolean);
+    if (toDelete.length > 0) deleteE2eUsers(toDelete);
   });
 
   test('Mode nuit cohérent sur toutes les pages principales, modales, graphiques et tableaux sans classe dark:*', async ({ page }) => {
@@ -265,36 +268,56 @@ test.describe('Mode Nuit complet : variables CSS, contraste, graphiques, modales
     await loginViaUi(page, dirUser.email, dirUser.password);
     await expect(page.getByTestId('nav-planning')).toBeVisible();
 
-    // 1. Par défaut en thème clair (localStorage vide)
+    // 1. Par défaut en thème clair (aucune préférence utilisateur)
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
 
-    // 2. Bascule via HeaderComponent + vérification persistance localStorage
+    // 2. Bascule via HeaderComponent + vérification persistance par utilisateur (theme_preference_<userId>)
     await page.getByTestId('theme-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
 
-    const storedTheme = await page.evaluate(() => localStorage.getItem('rb_theme'));
-    expect(storedTheme).toBe('dark');
+    const storageState = await page.evaluate(() => ({
+      legacyKey: localStorage.getItem('rb_theme'),
+      userPrefKeys: Object.keys(localStorage).filter((k) => k.startsWith('theme_preference_')),
+      userPrefValues: Object.entries(localStorage)
+        .filter(([k]) => k.startsWith('theme_preference_'))
+        .map(([, v]) => v),
+    }));
+    expect(storageState.legacyKey).toBeNull();
+    expect(storageState.userPrefKeys.length).toBe(1);
+    expect(storageState.userPrefValues).toEqual(['dark']);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.getByTestId('nav-planning')).toBeVisible({ timeout: 20000 });
 
-    // Logo circulaire bien encapsulé dans la barre latérale (#2A3135)
-    const sidebarLogoShape = await page.evaluate(() => {
+    // Barre latérale (#2A3135), textes blancs (#FFFFFF / #E2E8F0) et logo circulaire
+    const sidebarAndHeaderColors = await page.evaluate(() => {
       const aside = document.querySelector('[data-testid="app-sidebar-aside"]');
       const img = document.querySelector('[data-testid="sidebar-brand-logo"]');
       const wrap = img?.parentElement;
+      const brandTitle = aside?.querySelector('span.font-headline-sm');
+      const navLink = document.querySelector('[data-testid="nav-planning"]');
+      const headerName = document.querySelector('[data-testid="header-user-name"]');
+      const headerRole = document.querySelector('[data-testid="header-user-role"]');
       return {
         asideBg: aside ? getComputedStyle(aside).backgroundColor : '',
         wrapRadius: wrap ? getComputedStyle(wrap).borderRadius : '',
+        brandTitleColor: brandTitle ? getComputedStyle(brandTitle).color : '',
+        navLinkColor: navLink ? getComputedStyle(navLink).color : '',
+        headerNameColor: headerName ? getComputedStyle(headerName).color : '',
+        headerRoleColor: headerRole ? getComputedStyle(headerRole).color : '',
       };
     });
-    expect(sidebarLogoShape.asideBg).toBe('rgb(42, 49, 53)');
-    expect(sidebarLogoShape.wrapRadius).toBe('9999px');
+    expect(sidebarAndHeaderColors.asideBg).toBe('rgb(42, 49, 53)');
+    expect(sidebarAndHeaderColors.wrapRadius).toBe('9999px');
+    expect(sidebarAndHeaderColors.brandTitleColor).toBe('rgb(255, 255, 255)');
+    expect(sidebarAndHeaderColors.navLinkColor).toBe('rgb(255, 255, 255)');
+    expect(sidebarAndHeaderColors.headerNameColor).toBe('rgb(255, 255, 255)');
+    expect(sidebarAndHeaderColors.headerRoleColor).toBe('rgb(226, 232, 240)');
 
-    // 3. Audit Planning + Modale de réservation (#1F2A2E / texte lisible)
+    // 3. Audit Planning + Modale de réservation (#1F2A2E / texte #FFFFFF)
     await page.getByTestId('nav-planning').click();
     await expect(page.getByTestId('planning-page')).toBeVisible();
     const planningAudit = await auditDarkSurfaceAndContrast(page);
@@ -314,7 +337,7 @@ test.describe('Mode Nuit complet : variables CSS, contraste, graphiques, modales
       };
     });
     expect(modalSurface.bg).toBe('rgb(31, 42, 46)');
-    expect(modalSurface.titleColor).toBe('rgb(226, 232, 240)');
+    expect(modalSurface.titleColor).toBe('rgb(255, 255, 255)');
     await resModal.locator('[aria-label="Fermer la fenêtre"]').click();
     await expect(resModal).toBeHidden();
 
@@ -371,7 +394,7 @@ test.describe('Mode Nuit complet : variables CSS, contraste, graphiques, modales
     });
     expect(svgMetrics.cardBg).toBe('rgb(31, 42, 46)');
     expect(svgMetrics.gridStroke).toBe('#334155');
-    expect(svgMetrics.axisFill).toBe('rgb(148, 163, 184)');
+    expect(svgMetrics.axisFill).toBe('rgb(226, 232, 240)');
     if (svgMetrics.dailyEvenBg) {
       expect(svgMetrics.dailyEvenBg).toBe('rgb(26, 36, 40)');
     }
@@ -397,5 +420,40 @@ test.describe('Mode Nuit complet : variables CSS, contraste, graphiques, modales
       expect(overflow.theme).toBe('dark');
       expect(overflow.sw).toBeLessThanOrEqual(overflow.cw + 1);
     }
+  });
+
+  test('Isolation du mode nuit par utilisateur : retour au mode clair à la déconnexion et sans fuite entre comptes', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // 1. Utilisateur A se connecte, active le mode nuit, puis se déconnecte
+    await loginViaUi(page, dirUser.email, dirUser.password);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    await page.getByTestId('theme-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+
+    await page.getByTestId('user-profile-dropdown-btn').click();
+    await page.getByTestId('menu-logout-btn').click();
+    await page.waitForURL('**/connexion', { timeout: 30000 });
+
+    // L'écran de connexion revient automatiquement en mode clair
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+
+    // 2. Utilisateur B se connecte sur le même navigateur : il reste en mode clair
+    await loginViaUi(page, secondUser.email, secondUser.password);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+
+    // 3. Déconnexion de B puis reconnexion de A : A retrouve sa préférence mode nuit
+    await page.getByTestId('user-profile-dropdown-btn').click();
+    await page.getByTestId('menu-logout-btn').click();
+    await page.waitForURL('**/connexion', { timeout: 30000 });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    await loginViaUi(page, dirUser.email, dirUser.password);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
   });
 });

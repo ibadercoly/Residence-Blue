@@ -3,15 +3,21 @@ import { DOCUMENT } from '@angular/common';
 
 export type ThemeMode = 'light' | 'dark';
 
-export const THEME_STORAGE_KEY = 'rb_theme';
+export const THEME_PREFERENCE_PREFIX = 'theme_preference_';
+export const LEGACY_THEME_STORAGE_KEY = 'rb_theme';
+
+export function buildUserThemeStorageKey(userId: string): string {
+  return `${THEME_PREFERENCE_PREFIX}${userId.trim()}`;
+}
 
 @Injectable({
   providedIn: 'root',
 })
 export class ThemeService {
   private readonly doc: Document | null;
+  private activeUserId: string | null = null;
 
-  readonly theme = signal<ThemeMode>(this.readStoredTheme());
+  readonly theme = signal<ThemeMode>('light');
   readonly isDark = computed(() => this.theme() === 'dark');
 
   constructor() {
@@ -23,25 +29,64 @@ export class ThemeService {
       injectedDoc = null;
     }
     this.doc = injectedDoc ?? (typeof document !== 'undefined' ? document : null);
-    this.applyTheme(this.theme());
+    this.removeLegacyGlobalPreference();
+    this.applyTheme('light');
   }
 
-  toggleTheme(): ThemeMode {
+  getActiveUserId(): string | null {
+    return this.activeUserId;
+  }
+
+  loadThemeForUser(userId: string | null | undefined): ThemeMode {
+    const normalizedId = typeof userId === 'string' ? userId.trim() : '';
+    if (!normalizedId) {
+      this.resetToLight();
+      return 'light';
+    }
+    this.activeUserId = normalizedId;
+    const mode = this.readUserStoredTheme(normalizedId);
+    this.theme.set(mode);
+    this.applyTheme(mode);
+    return mode;
+  }
+
+  resetToLight(): void {
+    this.activeUserId = null;
+    this.theme.set('light');
+    this.applyTheme('light');
+  }
+
+  toggleTheme(userIdOverride?: string | null): ThemeMode {
     const next: ThemeMode = this.theme() === 'dark' ? 'light' : 'dark';
-    this.setTheme(next);
+    this.setTheme(next, userIdOverride);
     return next;
   }
 
-  setTheme(mode: ThemeMode): void {
+  setTheme(mode: ThemeMode, userIdOverride?: string | null): void {
+    const overrideId = typeof userIdOverride === 'string' ? userIdOverride.trim() : '';
+    const effectiveUserId = overrideId || this.activeUserId;
+    if (effectiveUserId) {
+      this.activeUserId = effectiveUserId;
+      this.persistUserTheme(effectiveUserId, mode);
+    }
     this.theme.set(mode);
-    this.persistTheme(mode);
     this.applyTheme(mode);
   }
 
-  private readStoredTheme(): ThemeMode {
+  private removeLegacyGlobalPreference(): void {
+    try {
+      if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+        localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
+      }
+    } catch {
+      // Stockage local indisponible
+    }
+  }
+
+  private readUserStoredTheme(userId: string): ThemeMode {
     try {
       if (typeof localStorage !== 'undefined') {
-        const saved = localStorage.getItem(THEME_STORAGE_KEY);
+        const saved = localStorage.getItem(buildUserThemeStorageKey(userId));
         if (saved === 'dark' || saved === 'light') {
           return saved;
         }
@@ -52,10 +97,10 @@ export class ThemeService {
     return 'light';
   }
 
-  private persistTheme(mode: ThemeMode): void {
+  private persistUserTheme(userId: string, mode: ThemeMode): void {
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(THEME_STORAGE_KEY, mode);
+        localStorage.setItem(buildUserThemeStorageKey(userId), mode);
       }
     } catch {
       // Ignorer si le stockage local est bloqué

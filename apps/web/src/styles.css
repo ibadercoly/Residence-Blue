@@ -174,15 +174,20 @@ html[data-theme='light'] {
   background: rgba(255, 255, 255, 0.5);
 }
 
-/* Mode nuit (html[data-theme='dark'] et .dark) : surfaces #12181A / #1F2A2E, textes #E2E8F0 / #94A3B8, bordures #334155, lignes paires #1A2428 */
+html[data-theme='dark'] .rb-menu-entry,
+html.dark .rb-menu-entry {
+  color: #ffffff;
+}
+
+/* Mode nuit (html[data-theme='dark'] et .dark) : surfaces #12181A / #1F2A2E, textes #FFFFFF / #E2E8F0 / #CBD5E1, bordures #334155, lignes paires #1A2428 */
 html[data-theme='dark'],
 html.dark {
   color-scheme: dark;
   --rb-zebra: 26 36 40;
   --rb-chart-grid: #334155;
   --rb-chart-axis: #64748b;
-  --rb-chart-axis-text: #94a3b8;
-  --rb-chart-ink: #e2e8f0;
+  --rb-chart-axis-text: #e2e8f0;
+  --rb-chart-ink: #ffffff;
   --rb-chart-accent: #4fd1c5;
   --rb-chart-accent-strong: #5eead4;
   --rb-chart-warn: #fbbf24;
@@ -206,7 +211,7 @@ html.dark {
   --rb-badge-err-text: #fca5a5;
   --rb-badge-err-border: #b91c1c;
   --rb-badge-cancel-bg: #243035;
-  --rb-badge-cancel-text: #cbd5e1;
+  --rb-badge-cancel-text: #e2e8f0;
   --rb-badge-cancel-border: #475569;
   --rb-badge-ok-bg: #133136;
   --rb-badge-ok-text: #5eead4;
@@ -220,7 +225,7 @@ html.dark {
 html[data-theme='dark'] body,
 html.dark body {
   background-color: #12181a;
-  color: #e2e8f0;
+  color: #ffffff;
 }
 
 html[data-theme='dark'] .bg-white,
@@ -426,6 +431,12 @@ html[data-theme='dark'] .text-stone-600,
 html.dark .text-stone-600,
 html[data-theme='dark'] .text-stone-500,
 html.dark .text-stone-500,
+html[data-theme='dark'] .text-gray-700,
+html.dark .text-gray-700,
+html[data-theme='dark'] .text-gray-600,
+html.dark .text-gray-600,
+html[data-theme='dark'] .text-gray-500,
+html.dark .text-gray-500,
 html[data-theme='dark'] .text-\[\#334155\],
 html.dark .text-\[\#334155\],
 html[data-theme='dark'] .text-\[\#475569\],
@@ -435,8 +446,10 @@ html.dark .text-\[\#2b3638\],
 html[data-theme='dark'] .text-\[\#3d494a\],
 html.dark .text-\[\#3d494a\],
 html[data-theme='dark'] .text-\[\#4a5759\],
-html.dark .text-\[\#4a5759\] {
-  color: #cbd5e1 !important;
+html.dark .text-\[\#4a5759\],
+html[data-theme='dark'] .text-\[\#4f6264\],
+html.dark .text-\[\#4f6264\] {
+  color: #e2e8f0 !important;
 }
 
 html[data-theme='dark'] .text-\[\#004f56\],

@@ -1,5 +1,6 @@
 import { Router } from '@angular/router';
 import { AuthService, INACTIVITY_TIMEOUT_MS } from './auth.service';
+import { ThemeService } from './theme.service';
 import { Role } from '@residence-blue/shared';
 
 describe('AuthService (Sécurité En Ligne)', () => {
@@ -185,5 +186,121 @@ describe('AuthService (Sécurité En Ligne)', () => {
     const res = await service.authenticatedFetch('/api/guests');
     expect(res.ok).toBe(true);
     expect(service.getAccessToken()).toBe('rotated-access-jwt');
+  });
+
+  it('isole la préférence de mode nuit par utilisateur et réinitialise au mode clair à la déconnexion', async () => {
+    const classSet = new Set<string>();
+    const attributesMap = new Map<string, string>();
+    const originalDoc = (global as any).document;
+    (global as any).document = {
+      documentElement: {
+        setAttribute: (k: string, v: string) => attributesMap.set(k, v),
+        classList: {
+          toggle: (c: string, force?: boolean) => {
+            if (force) classSet.add(c);
+            else classSet.delete(c);
+            return Boolean(force);
+          },
+          contains: (c: string) => classSet.has(c),
+        },
+      },
+      querySelector: () => null,
+    };
+
+    try {
+      const themeService = new ThemeService();
+      const authWithTheme = new AuthService(
+        mockRouter as unknown as Router,
+        undefined,
+        themeService,
+      );
+
+      global.fetch = jest
+        .fn()
+        // 1. Login Utilisateur A
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            status: 'AUTHENTICATED',
+            accessToken: 'jwt-a',
+            expiresInSeconds: 900,
+            user: {
+              id: 'user-alpha',
+              email: 'alpha@residenceblue.sn',
+              fullName: 'Alpha Diop',
+              role: Role.DIRECTION,
+              jobTitle: 'Directeur',
+              totpEnabled: false,
+              totpRequired: false,
+            },
+          }),
+        })
+        // 2. Logout Utilisateur A
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ loggedOut: true }) })
+        // 3. Login Utilisateur B
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            status: 'AUTHENTICATED',
+            accessToken: 'jwt-b',
+            expiresInSeconds: 900,
+            user: {
+              id: 'user-beta',
+              email: 'beta@residenceblue.sn',
+              fullName: 'Beta Ndiaye',
+              role: Role.RECEPTION,
+              jobTitle: 'Réceptionniste',
+              totpEnabled: false,
+              totpRequired: false,
+            },
+          }),
+        })
+        // 4. Logout Utilisateur B
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ loggedOut: true }) })
+        // 5. Reconnexion Utilisateur A
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            status: 'AUTHENTICATED',
+            accessToken: 'jwt-a-2',
+            expiresInSeconds: 900,
+            user: {
+              id: 'user-alpha',
+              email: 'alpha@residenceblue.sn',
+              fullName: 'Alpha Diop',
+              role: Role.DIRECTION,
+              jobTitle: 'Directeur',
+              totpEnabled: false,
+              totpRequired: false,
+            },
+          }),
+        }) as any;
+
+      await authWithTheme.login({ login: 'alpha@residenceblue.sn', password: 'PasswordSecurise2026!' });
+      expect(themeService.theme()).toBe('light');
+
+      themeService.toggleTheme();
+      expect(themeService.theme()).toBe('dark');
+      expect(localStorage.getItem('theme_preference_user-alpha')).toBe('dark');
+
+      await authWithTheme.logout('manual');
+      expect(themeService.theme()).toBe('light');
+      expect(attributesMap.get('data-theme')).toBe('light');
+      expect(classSet.has('dark')).toBe(false);
+
+      await authWithTheme.login({ login: 'beta@residenceblue.sn', password: 'PasswordSecurise2026!' });
+      expect(themeService.theme()).toBe('light');
+      expect(attributesMap.get('data-theme')).toBe('light');
+
+      await authWithTheme.logout('manual');
+      await authWithTheme.login({ login: 'alpha@residenceblue.sn', password: 'PasswordSecurise2026!' });
+      expect(themeService.theme()).toBe('dark');
+      expect(attributesMap.get('data-theme')).toBe('dark');
+      expect(classSet.has('dark')).toBe(true);
+
+      authWithTheme.clearTimersForTest();
+    } finally {
+      (global as any).document = originalDoc;
+    }
   });
 });
