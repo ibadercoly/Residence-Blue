@@ -18,7 +18,9 @@ import {
 } from '@residence-blue/shared';
 import { AuthService } from '../../core/services/auth.service';
 import { DailyStaffService } from '../../core/services/daily-staff.service';
+import { LayoutStateService } from '../../core/services/layout-state.service';
 import { SeminarService } from '../../core/services/seminar.service';
+import { ThemeService } from '../../core/services/theme.service';
 import { ModalShellComponent } from '../../shared/components/modal-shell/modal-shell.component';
 import {
   computePrepCountdown,
@@ -78,6 +80,39 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
           Vérification de votre service du jour...
         </div>
       } @else if (isOffDuty()) {
+        @if (isKitchenOnly()) {
+          <header
+            class="min-h-[64px] shrink-0 bg-primary text-on-primary px-3 lg:px-5 flex items-center justify-between gap-2"
+            data-testid="cuisine-off-duty-topbar"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                (click)="toggleMobileMenu()"
+                data-testid="mobile-menu-toggle"
+                aria-label="Ouvrir le menu principal"
+                class="md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
+              >
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">menu</span>
+              </button>
+              <span class="material-symbols-outlined text-[26px]" aria-hidden="true">chef_hat</span>
+              <span class="text-xl font-bold tracking-tight whitespace-nowrap">Cuisine</span>
+            </div>
+            <button
+              type="button"
+              (click)="toggleTheme()"
+              data-testid="theme-toggle"
+              [attr.aria-label]="isDarkMode() ? 'Passer au mode clair' : 'Passer au mode nuit'"
+              [attr.aria-pressed]="isDarkMode()"
+              [title]="isDarkMode() ? 'Mode clair' : 'Mode nuit'"
+              class="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary font-bold text-sm inline-flex items-center justify-center whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
+            >
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+                {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
+              </span>
+            </button>
+          </header>
+        }
         <main
           class="flex-1 flex flex-col items-center justify-center p-6 text-center gap-6 max-w-xl mx-auto"
           data-testid="staff-off-duty-screen"
@@ -116,11 +151,22 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
       } @else {
       <!-- 1. Barre du haut (72 px, fond principal) -->
       <header
-        class="min-h-[72px] min-[1024px]:h-[72px] shrink-0 bg-primary text-on-primary px-3 lg:px-5 flex flex-wrap min-[1024px]:flex-nowrap items-center justify-between gap-2 max-[1023px]:py-2"
+        class="min-h-[72px] min-[1024px]:h-[72px] shrink-0 bg-primary text-on-primary px-3 lg:px-5 flex flex-wrap min-[1024px]:flex-nowrap items-center justify-between gap-2 max-[1023px]:py-2 max-w-full"
         data-testid="cuisine-topbar"
       >
-        <div class="flex items-center gap-2.5 shrink-0">
-          <span class="material-symbols-outlined text-[26px]" aria-hidden="true">chef_hat</span>
+        <div class="flex items-center gap-2.5 min-w-0">
+          @if (isKitchenOnly()) {
+            <button
+              type="button"
+              (click)="toggleMobileMenu()"
+              data-testid="mobile-menu-toggle"
+              aria-label="Ouvrir le menu principal"
+              class="md:hidden w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
+            >
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">menu</span>
+            </button>
+          }
+          <span class="material-symbols-outlined text-[26px] shrink-0" aria-hidden="true">chef_hat</span>
           <h1 class="text-xl font-bold tracking-tight whitespace-nowrap">Cuisine</h1>
           <span
             class="text-xl font-bold tabular-nums px-2.5 py-1 rounded-xl bg-on-primary/15 whitespace-nowrap"
@@ -132,7 +178,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
         </div>
 
         <!-- Filtres par type -->
-        <nav class="flex items-center gap-1.5 shrink-0" aria-label="Filtrer les commandes">
+        <nav class="flex flex-wrap items-center gap-1.5 max-w-full" aria-label="Filtrer les commandes">
           @for (f of filters; track f.id) {
             <button
               type="button"
@@ -150,8 +196,8 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
           }
         </nav>
 
-        <!-- Compteur, SSE, Son -->
-        <div class="flex items-center gap-2 shrink-0">
+        <!-- Compteur, SSE, Son, Mode nuit -->
+        <div class="flex flex-wrap items-center gap-2 max-w-full">
           <span
             class="px-3 py-1.5 rounded-xl bg-on-primary/15 font-bold text-sm whitespace-nowrap"
             data-testid="cuisine-active-count"
@@ -191,6 +237,20 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
               {{ restaurant.soundEnabled() ? 'volume_up' : 'volume_off' }}
             </span>
             <span>Son</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="toggleTheme()"
+            data-testid="theme-toggle"
+            [attr.aria-label]="isDarkMode() ? 'Passer au mode clair' : 'Passer au mode nuit'"
+            [attr.aria-pressed]="isDarkMode()"
+            [title]="isDarkMode() ? 'Mode clair' : 'Mode nuit'"
+            class="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary font-bold text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+              {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
+            </span>
           </button>
 
           @if (canShowEndMyDay()) {
@@ -872,6 +932,10 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly dailyStaff = inject(DailyStaffService, { optional: true });
   private readonly seminarService = inject(SeminarService, { optional: true });
+  private readonly themeService = inject(ThemeService, { optional: true });
+  private readonly layoutState = inject(LayoutStateService, { optional: true });
+
+  readonly isDarkMode = computed(() => Boolean(this.themeService?.isDark()));
 
   readonly checkingDayStatus = signal<boolean>(true);
   readonly isEndDayModalOpen = signal<boolean>(false);
@@ -1110,6 +1174,14 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
     this.stopRealtimeKitchen();
     this.dailyStaff?.resetMyStatus();
     await this.auth.logout();
+  }
+
+  toggleTheme(): void {
+    this.themeService?.toggleTheme(this.auth.currentUser()?.id);
+  }
+
+  toggleMobileMenu(): void {
+    this.layoutState?.toggleMobileMenu();
   }
 
   private async loadKitchenSeminarInfo(): Promise<void> {
