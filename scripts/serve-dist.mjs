@@ -1,6 +1,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 
 const BROWSER_DIR = path.resolve('apps/web/dist/residence-blue-web/browser');
 const PORT = Number(process.env.PORT || 4200);
@@ -16,9 +17,14 @@ const mimeTypes = {
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 const fileCache = new Map();
+const gzipCache = new Map();
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.css', '.json', '.txt']);
 
 // Durcissement : un serveur de test ne doit JAMAIS s'arrêter à cause d'une
 // erreur isolée. On journalise et on continue de servir.
@@ -106,12 +112,60 @@ const server = http.createServer((req, res) => {
       }
     }
 
-    res.writeHead(200, {
+    const totalSize = data.length;
+    const cacheControl = isEntryOrSw
+      ? 'no-store, no-cache, must-revalidate'
+      : 'public, max-age=31536000, immutable';
+    const baseHeaders = {
       'Content-Type': contentType,
       'Access-Control-Allow-Origin': '*',
-      'Cache-Control': isEntryOrSw
-        ? 'no-store, no-cache, must-revalidate'
-        : 'public, max-age=31536000, immutable',
+      'Cache-Control': cacheControl,
+      'Accept-Ranges': 'bytes',
+    };
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+      const [startStr, endStr] = rangeHeader.slice(6).split('-');
+      const start = startStr ? Number.parseInt(startStr, 10) : 0;
+      const end = endStr ? Math.min(Number.parseInt(endStr, 10), totalSize - 1) : totalSize - 1;
+
+      if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start > end || start >= totalSize) {
+        res.writeHead(416, {
+          ...baseHeaders,
+          'Content-Range': `bytes */${totalSize}`,
+        });
+        res.end();
+        return;
+      }
+
+      const chunk = data.subarray(start, end + 1);
+      res.writeHead(206, {
+        ...baseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+        'Content-Length': String(chunk.length),
+      });
+      res.end(chunk);
+      return;
+    }
+
+    res.writeHead(200, {
+      ...baseHeaders,
+      ...(COMPRESSIBLE_EXTS.has(ext) &&
+      String(req.headers['accept-encoding'] || '').includes('gzip')
+        ? (() => {
+            let gz = isEntryOrSw ? null : gzipCache.get(filePath);
+            if (!gz) {
+              gz = zlib.gzipSync(data, { level: 6 });
+              if (!isEntryOrSw) gzipCache.set(filePath, gz);
+            }
+            data = gz;
+            return {
+              'Content-Encoding': 'gzip',
+              Vary: 'Accept-Encoding',
+              'Content-Length': String(gz.length),
+            };
+          })()
+        : { 'Content-Length': String(totalSize) }),
     });
     res.end(data);
   } catch (e) {

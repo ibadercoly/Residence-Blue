@@ -13,7 +13,10 @@
           "/*.css",
           "/*.js",
           "/media/*.woff2",
-          "/media/*.woff"
+          "/media/*.woff",
+          "!/connexion/**",
+          "!**/*.mp4",
+          "!**/*.webm"
         ]
       }
     },
@@ -24,7 +27,10 @@
       "resources": {
         "files": [
           "/assets/**",
-          "/media/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|otf|ttf)"
+          "/media/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|otf|ttf)",
+          "!/connexion/**",
+          "!**/*.mp4",
+          "!**/*.webm"
         ]
       }
     }

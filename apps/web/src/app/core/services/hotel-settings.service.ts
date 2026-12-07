@@ -15,6 +15,7 @@ export interface HotelSettings {
   ninea: string;
   rccm: string;
   supportPhone: string;
+  secondaryPhones?: string | null;
   supportEmail: string;
   roomCount: number;
   restaurantName: string;
