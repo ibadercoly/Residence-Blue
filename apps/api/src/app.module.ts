@@ -19,6 +19,7 @@ import { DailyStaffModule } from './daily-staff/daily-staff.module';
 import { ShiftsModule } from './shifts/shifts.module';
 import { TariffsModule } from './tariffs/tariffs.module';
 import { SeminarModule } from './seminar/seminar.module';
+import { MeteoModule } from './meteo/meteo.module';
 import { AuditModule } from './common/audit/audit.module';
 import { RolesGuard } from './common/guards/roles.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -53,6 +54,7 @@ const securityTestControllers = process.env.NODE_ENV === 'test' ? [SecurityTestC
     ShiftsModule,
     TariffsModule,
     SeminarModule,
+    MeteoModule,
   ],
   controllers: securityTestControllers,
   providers: [

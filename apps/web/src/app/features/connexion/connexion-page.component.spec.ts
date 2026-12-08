@@ -1,4 +1,6 @@
 import { ConnexionPageComponent } from './connexion-page.component';
+import { fetchPublicWeather } from './auth-backdrop.component';
+import { formatDakarDateTime, msUntilNextMinute } from './dakar-clock.util';
 import { Role } from '@residence-blue/shared';
 
 describe('ConnexionPageComponent', () => {
@@ -133,5 +135,47 @@ describe('ConnexionPageComponent', () => {
       json: async () => ({ message: 'Identifiants incorrects.' }),
     });
     await Promise.all([first, second]);
+  });
+
+  it('devrait formater la date et l’heure en fuseau Africa/Dakar même autour de minuit', () => {
+    // 23:59 UTC = 23:59 Dakar (Mardi 8 décembre 2026)
+    const beforeMidnight = formatDakarDateTime(new Date(Date.UTC(2026, 11, 8, 23, 59, 30)));
+    expect(beforeMidnight.weekday).toBe('Mardi');
+    expect(beforeMidnight.dateLabel).toBe('8 décembre 2026');
+    expect(beforeMidnight.timeLabel).toBe('23:59');
+
+    // 00:00 UTC = 00:00 Dakar (Mercredi 9 décembre 2026)
+    const afterMidnight = formatDakarDateTime(new Date(Date.UTC(2026, 11, 9, 0, 0, 5)));
+    expect(afterMidnight.weekday).toBe('Mercredi');
+    expect(afterMidnight.dateLabel).toBe('9 décembre 2026');
+    expect(afterMidnight.timeLabel).toBe('00:00');
+
+    expect(msUntilNextMinute(Date.UTC(2026, 11, 8, 23, 59, 45))).toBe(15_000);
+  });
+
+  it('devrait charger la météo uniquement depuis /api/meteo/publique et rester silencieux sur 204 ou erreur', async () => {
+    const fetchMock = jest.fn().mockResolvedValueOnce({
+      status: 200,
+      json: async () => ({
+        temperatureC: 31,
+        weatherCode: 0,
+        isDay: true,
+        minTempC: 24,
+        maxTempC: 33,
+        label: 'Ciel dégagé',
+        updatedAt: '2026-12-08T12:00:00.000Z',
+      }),
+    });
+    global.fetch = fetchMock as any;
+
+    const ok = await fetchPublicWeather();
+    expect(fetchMock).toHaveBeenCalledWith('/api/meteo/publique', { credentials: 'same-origin' });
+    expect(ok?.temperatureC).toBe(31);
+
+    global.fetch = jest.fn().mockResolvedValueOnce({ status: 204 }) as any;
+    expect(await fetchPublicWeather()).toBeNull();
+
+    global.fetch = jest.fn().mockRejectedValueOnce(new Error('Network down')) as any;
+    expect(await fetchPublicWeather()).toBeNull();
   });
 });

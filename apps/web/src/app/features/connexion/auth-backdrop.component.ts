@@ -2,13 +2,18 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  NgZone,
   OnDestroy,
   OnInit,
   ViewChild,
   computed,
+  inject,
   signal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { PublicWeatherDto, resolveWeatherCodeInfo } from '@residence-blue/shared';
+import { DakarDateTimeParts, formatDakarDateTime, msUntilNextMinute } from './dakar-clock.util';
+import { WeatherIconComponent } from './weather-icon.component';
 
 export interface PublicHotelIdentity {
   hotelName: string;
@@ -106,6 +111,38 @@ export async function fetchPublicHotelIdentity(): Promise<PublicHotelIdentity | 
 }
 
 /**
+ * Interroge uniquement l'API de l'application (GET /api/meteo/publique).
+ * Retourne null silencieusement en cas de 204, d'erreur ou de réponse invalide.
+ */
+export async function fetchPublicWeather(): Promise<PublicWeatherDto | null> {
+  if (typeof fetch === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return null;
+  }
+  try {
+    const res = await fetch('/api/meteo/publique', { credentials: 'same-origin' });
+    if (res.status !== 200) {
+      return null;
+    }
+    const data = (await res.json()) as Partial<PublicWeatherDto>;
+    if (
+      !data ||
+      typeof data.temperatureC !== 'number' ||
+      typeof data.weatherCode !== 'number' ||
+      typeof data.isDay !== 'boolean' ||
+      typeof data.minTempC !== 'number' ||
+      typeof data.maxTempC !== 'number' ||
+      typeof data.label !== 'string' ||
+      typeof data.updatedAt !== 'string'
+    ) {
+      return null;
+    }
+    return data as PublicWeatherDto;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Extrait la liste unique des numéros de téléphone configurés pour l'hôtel.
  */
 export function extractHotelPhones(identity: PublicHotelIdentity | null): string[] {
@@ -132,38 +169,40 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
 @Component({
   selector: 'app-auth-backdrop',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, WeatherIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh w-full' },
   template: `
     <div
-      class="relative min-h-dvh w-full overflow-x-hidden bg-[#0a2540] flex flex-col justify-center"
+      class="min-h-dvh w-full overflow-x-hidden bg-background text-on-background flex flex-col md:grid md:grid-cols-[40%_60%] lg:grid-cols-[60%_40%] md:h-dvh md:overflow-hidden"
       [attr.data-video-active]="shouldMountVideo() && !userPaused()"
     >
-      <!-- Arrière-plan média fixe (aucun décalage de mise en page, zéro flash blanc) -->
-      <div
+      <!-- Zone média : bandeau 200 px sous 768 px, colonne gauche 40 % (768-1023 px) et 60 % (>= 1024 px) -->
+      <section
         #mediaLayer
-        class="fixed inset-0 z-0 w-full h-full overflow-hidden pointer-events-none select-none bg-[#0a2540] bg-cover bg-center"
+        data-testid="auth-media-pane"
+        aria-label="Ambiance et informations locales à Thiès"
+        class="relative w-full h-[200px] shrink-0 md:h-full overflow-hidden select-none bg-[#0a2540] bg-cover bg-center flex flex-col justify-end"
+        style="contain: layout paint;"
         [style.background-image]="'url(' + blurDataUri + ')'"
-        aria-hidden="true"
       >
-        <picture>
+        <picture aria-hidden="true">
           <source
             type="image/webp"
             srcset="/connexion/login-poster-640.webp 640w, /connexion/login-poster.webp 1280w"
-            sizes="100vw"
+            sizes="(max-width: 767px) 100vw, (max-width: 1023px) 40vw, 60vw"
           />
           <img
             src="/connexion/login-poster.jpg"
             srcset="/connexion/login-poster-640.jpg 640w, /connexion/login-poster.jpg 1280w"
-            sizes="100vw"
+            sizes="(max-width: 767px) 100vw, (max-width: 1023px) 40vw, 60vw"
             width="1280"
             height="720"
             alt=""
             fetchpriority="high"
             decoding="async"
             data-testid="connexion-poster-img"
-            class="absolute inset-0 w-full h-full object-cover"
+            class="absolute inset-0 w-full h-full object-cover pointer-events-none"
           />
         </picture>
 
@@ -185,7 +224,7 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
             (canplay)="onVideoCanPlay()"
             (error)="onVideoError()"
             [class]="
-              'absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ' +
+              'absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-500 ' +
               (videoVisible() ? 'opacity-100' : 'opacity-0')
             "
           >
@@ -194,46 +233,131 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
           </video>
         }
 
-        <!-- Voile dégradé sombre sans flou CSS coûteux pour garantir un contraste >= 4,5:1 -->
+        <!-- Voile dégradé sombre (sans backdrop-filter) garantissant un contraste >= 4,5:1 -->
         <div
-          class="absolute inset-0 bg-gradient-to-br from-[#071c22]/80 via-[#0a2540]/72 to-[#003b42]/82"
+          class="absolute inset-0 pointer-events-none bg-gradient-to-t from-[#030d17]/95 via-[#071c2c]/80 via-55% to-[#0a2540]/20"
           aria-hidden="true"
         ></div>
-      </div>
 
-      <!-- Contenu principal centré -->
+        <!-- Date, heure (Africa/Dakar), météo (après chargement) et contrôle pause en bas à gauche -->
+        <div class="relative z-10 w-full px-4 pb-3 pt-4 md:px-6 md:pb-6 lg:px-8 lg:pb-8 flex flex-col gap-3 md:gap-4">
+          <div class="flex flex-wrap md:flex-col lg:flex-row lg:items-end justify-between gap-x-8 gap-y-2.5">
+            <!-- Horloge & date Thiès : texte blanc non-intrusif pour lecteurs d'écran -->
+            <div
+              class="min-w-0 flex-1 text-white"
+              aria-live="off"
+              data-testid="connexion-clock-block"
+            >
+              <p
+                class="text-[14px] md:text-[16px] lg:text-[18px] font-semibold tracking-wider text-white leading-tight"
+                style="font-variant-caps: small-caps;"
+                data-testid="connexion-clock-weekday"
+              >
+                {{ clockParts().weekday }}
+              </p>
+              <div class="mt-0.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <p
+                  class="font-display-lg text-[28px] md:text-[32px] lg:text-[56px] leading-[1.08] font-medium text-white break-words"
+                  data-testid="connexion-clock-date"
+                >
+                  {{ clockParts().dateLabel }}
+                </p>
+                <time
+                  [attr.datetime]="clockParts().isoDateKey + 'T' + clockParts().timeLabel"
+                  class="text-[20px] md:text-[22px] lg:text-[28px] font-semibold text-white tabular-nums tracking-tight"
+                  data-testid="connexion-clock-time"
+                >
+                  {{ clockParts().timeLabel }}
+                </time>
+              </div>
+            </div>
+
+            <!-- Météo à côté de la date (affichée uniquement si données valides disponibles) -->
+            @if (visibleWeather(); as w) {
+              <div
+                class="shrink-0 flex items-center gap-2.5 lg:gap-3.5 text-white"
+                aria-label="Météo à Thiès"
+                aria-live="off"
+                data-testid="connexion-weather"
+              >
+                <app-weather-icon
+                  [kind]="weatherIconKind()"
+                  [isDay]="w.isDay"
+                  svgClass="w-10 h-10 md:w-11 md:h-11 lg:w-14 lg:h-14"
+                />
+                <div class="min-w-0">
+                  <div class="flex items-baseline gap-2">
+                    <span
+                      class="text-[24px] md:text-[28px] lg:text-[38px] font-bold leading-none text-white tabular-nums"
+                      data-testid="connexion-weather-temp"
+                    >
+                      {{ w.temperatureC }} °C
+                    </span>
+                    <span
+                      class="text-xs md:text-sm font-semibold text-white"
+                      data-testid="connexion-weather-city"
+                    >
+                      Thiès
+                    </span>
+                  </div>
+                  <p
+                    class="mt-0.5 text-xs md:text-sm font-medium text-white leading-tight"
+                    data-testid="connexion-weather-label"
+                  >
+                    {{ w.label }}
+                  </p>
+                  <p
+                    class="text-[11px] md:text-xs font-medium text-white/95 leading-tight tabular-nums"
+                    data-testid="connexion-weather-minmax"
+                  >
+                    Min {{ w.minTempC }} °C · Max {{ w.maxTempC }} °C
+                  </p>
+                </div>
+              </div>
+            }
+          </div>
+
+          <!-- Bouton accessible de mise en pause de l'animation en bas à gauche, sur le voile -->
+          @if (environmentAllowsVideo() && !videoError() && !tornDown()) {
+            <div class="hidden md:flex items-center">
+              <button
+                type="button"
+                data-testid="toggle-video-pause-btn"
+                (click)="toggleUserPause()"
+                [attr.aria-pressed]="userPaused()"
+                class="inline-flex min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl bg-[#0a2540]/92 hover:bg-[#0a2540] text-white border border-white/25 shadow-lg items-center gap-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+              >
+                @if (userPaused()) {
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                } @else {
+                  <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                  </svg>
+                }
+                <span>{{ userPaused() ? 'Reprendre l’animation' : 'Mettre l’animation en pause' }}</span>
+              </button>
+            </div>
+          }
+        </div>
+      </section>
+
+      <!-- Panneau formulaire opaque (fond de page du thème), centré en hauteur et largeur -->
       <main
         role="main"
-        class="relative z-10 w-full min-h-dvh flex flex-col items-center justify-center px-4 py-6 sm:py-10"
+        data-testid="auth-form-pane"
+        class="w-full flex-1 bg-background text-on-background px-4 py-5 pb-10 md:h-full md:overflow-y-auto md:px-6 md:py-8 flex flex-col items-center justify-start md:justify-center"
       >
-        <ng-content />
+        <div class="w-full max-w-[420px] md:my-auto">
+          <ng-content />
+        </div>
       </main>
-
-      <!-- Bouton accessible de mise en pause de l'animation (grand écran uniquement) -->
-      @if (environmentAllowsVideo() && !videoError() && !tornDown()) {
-        <button
-          type="button"
-          data-testid="toggle-video-pause-btn"
-          (click)="toggleUserPause()"
-          [attr.aria-pressed]="userPaused()"
-          class="hidden md:inline-flex fixed bottom-4 left-4 z-20 min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl bg-[#0a2540]/92 hover:bg-[#0a2540] text-white border border-white/25 shadow-lg items-center gap-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
-        >
-          @if (userPaused()) {
-            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          } @else {
-            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-            </svg>
-          }
-          <span>{{ userPaused() ? 'Reprendre l’animation' : 'Mettre l’animation en pause' }}</span>
-        </button>
-      }
     </div>
   `,
 })
 export class AuthBackdropComponent implements OnInit, OnDestroy {
+  private readonly ngZone = inject(NgZone);
   readonly blurDataUri = LOGIN_POSTER_BLUR_DATA_URI;
 
   @ViewChild('bgVideo') private bgVideoRef?: ElementRef<HTMLVideoElement>;
@@ -246,6 +370,19 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
   readonly videoVisible = signal<boolean>(false);
   readonly tornDown = signal<boolean>(false);
 
+  readonly isOnline = signal<boolean>(
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
+  readonly clockNow = signal<Date>(new Date());
+  readonly clockParts = computed<DakarDateTimeParts>(() => formatDakarDateTime(this.clockNow()));
+
+  readonly weather = signal<PublicWeatherDto | null>(null);
+  readonly visibleWeather = computed(() => (this.isOnline() ? this.weather() : null));
+  readonly weatherIconKind = computed(() => {
+    const w = this.visibleWeather();
+    return w ? resolveWeatherCodeInfo(w.weatherCode).icon : 'sun';
+  });
+
   readonly shouldMountVideo = computed(
     () =>
       !this.tornDown() &&
@@ -256,7 +393,10 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
   );
 
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private weatherTimer: ReturnType<typeof setTimeout> | null = null;
   private idleCallbackId: number | null = null;
+  private clockTimer: ReturnType<typeof setTimeout> | null = null;
+  private weatherStarted = false;
   private motionQuery: MediaQueryList | null = null;
   private networkInfo: NetworkInformationLike | null = null;
   private batteryManager: BatteryManagerLike | null = null;
@@ -264,12 +404,27 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
   private inViewport = true;
   private intersectionObserver: IntersectionObserver | null = null;
 
-  private readonly onConstraintChange = () => this.evaluateEnvironment();
-  private readonly onLoad = () => this.scheduleIdleVideoMount();
-  private readonly onVisibilityChange = () => this.syncPlaybackState();
+  private readonly onConstraintChange = () => {
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    this.isOnline.set(online);
+    this.evaluateEnvironment();
+    if (online && this.loadGateOpen() && !this.weather() && !this.tornDown()) {
+      this.triggerWeatherFetch();
+    }
+  };
+  private readonly onLoad = () => this.schedulePostLoadTasks();
+  private readonly onVisibilityChange = () => {
+    this.syncPlaybackState();
+    if (typeof document !== 'undefined' && !document.hidden) {
+      this.clockNow.set(new Date());
+      this.scheduleNextClockTick();
+    }
+  };
 
   ngOnInit(): void {
     this.userPaused.set(this.readSessionPaused());
+    this.clockNow.set(new Date());
+    this.scheduleNextClockTick();
     this.bindEnvironmentWatchers();
     this.evaluateEnvironment();
     this.bindLoadTrigger();
@@ -305,13 +460,40 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Libère immédiatement la vidéo (pause, retrait des sources, load()) lors de la connexion ou sortie.
+   * Libère immédiatement la vidéo (pause, retrait des sources, load()) et le minuteur d'horloge.
    */
   teardown(): void {
     this.tornDown.set(true);
+    this.clearWeatherTimer();
     this.clearScheduledMount();
+    this.clearClockTimer();
     this.unloadVideoElement();
     this.unbindEnvironmentWatchers();
+  }
+
+  private clearWeatherTimer(): void {
+    if (this.weatherTimer !== null) {
+      clearTimeout(this.weatherTimer);
+      this.weatherTimer = null;
+    }
+  }
+
+  private scheduleNextClockTick(): void {
+    this.clearClockTimer();
+    if (this.tornDown()) return;
+    const delay = msUntilNextMinute(Date.now());
+    this.clockTimer = setTimeout(() => {
+      if (this.tornDown()) return;
+      this.clockNow.set(new Date());
+      this.scheduleNextClockTick();
+    }, delay);
+  }
+
+  private clearClockTimer(): void {
+    if (this.clockTimer !== null) {
+      clearTimeout(this.clockTimer);
+      this.clockTimer = null;
+    }
   }
 
   private readSessionPaused(): boolean {
@@ -334,29 +516,39 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
 
   private bindLoadTrigger(): void {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
-    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    this.ngZone.runOutsideAngular(() => {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
 
-    if (document.readyState === 'complete') {
-      this.scheduleIdleVideoMount();
-    } else {
-      window.addEventListener('load', this.onLoad, { once: true });
-    }
+      if (document.readyState === 'complete') {
+        this.schedulePostLoadTasks();
+      } else {
+        window.addEventListener('load', this.onLoad, { once: true });
+      }
 
-    if (typeof IntersectionObserver !== 'undefined') {
-      setTimeout(() => {
-        const el = this.mediaLayerRef?.nativeElement;
-        if (!el || this.tornDown()) return;
-        this.intersectionObserver = new IntersectionObserver((entries) => {
-          this.inViewport = entries.some((e) => e.isIntersecting);
-          this.syncPlaybackState();
-        });
-        this.intersectionObserver.observe(el);
-      }, 0);
-    }
+      if (typeof IntersectionObserver !== 'undefined') {
+        setTimeout(() => {
+          const el = this.mediaLayerRef?.nativeElement;
+          if (!el || this.tornDown()) return;
+          this.intersectionObserver = new IntersectionObserver((entries) => {
+            this.inViewport = entries.some((e) => e.isIntersecting);
+            this.syncPlaybackState();
+          });
+          this.intersectionObserver.observe(el);
+        }, 0);
+      }
+    });
   }
 
-  private scheduleIdleVideoMount(): void {
-    if (this.tornDown() || this.loadGateOpen()) return;
+  private schedulePostLoadTasks(): void {
+    if (this.tornDown()) return;
+    if (!this.weatherStarted && this.weatherTimer === null) {
+      this.weatherTimer = setTimeout(() => {
+        this.weatherTimer = null;
+        this.triggerWeatherFetch();
+      }, 250);
+    }
+    if (this.loadGateOpen()) return;
+
     const openGate = () => {
       if (this.tornDown()) return;
       this.clearScheduledMount();
@@ -369,6 +561,17 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
       this.idleCallbackId = ric(openGate, { timeout: 1000 });
     }
     this.idleTimer = setTimeout(openGate, 1000);
+  }
+
+  private triggerWeatherFetch(): void {
+    if (this.weatherStarted || this.tornDown()) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    this.weatherStarted = true;
+    void fetchPublicWeather().then((data) => {
+      if (!this.tornDown() && data) {
+        this.weather.set(data);
+      }
+    });
   }
 
   private clearScheduledMount(): void {

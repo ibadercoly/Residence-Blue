@@ -25,7 +25,7 @@ import {
     <app-auth-backdrop #backdrop>
       <section
         aria-labelledby="change-password-heading"
-        class="w-full max-w-[440px] rounded-2xl bg-[#ffffff] border border-outline-variant/50 shadow-2xl p-6 sm:p-8 flex flex-col gap-5 text-[#161d20]"
+        class="w-full max-w-[420px] rounded-2xl bg-surface-container-lowest border border-outline-variant/60 shadow-xl p-6 sm:p-8 flex flex-col gap-5 text-on-surface"
       >
         <header class="flex items-center gap-3.5">
           <div class="w-12 h-12 rounded-full bg-[#e6f3f4] p-0.5 ring-1 ring-primary/25 flex items-center justify-center shadow-sm shrink-0 overflow-hidden">
@@ -54,7 +54,7 @@ import {
 
         <div class="space-y-1.5">
           <p class="text-sm font-semibold text-primary">Première connexion</p>
-          <h1 id="change-password-heading" class="font-serif text-[26px] leading-tight font-bold text-[#161d20]">
+          <h1 id="change-password-heading" class="font-serif text-[26px] leading-tight font-bold text-on-surface">
             Choisissez votre mot de passe personnel
           </h1>
           <p class="text-sm text-on-surface-variant leading-snug">
@@ -66,7 +66,7 @@ import {
           <div
             role="alert"
             data-testid="initial-password-error"
-            class="rounded-xl border border-[#ba1a1a]/40 bg-[#ffdad6]/70 px-4 py-3 text-sm font-semibold text-[#93000a] flex items-start gap-2"
+            class="rounded-xl border border-error/40 bg-error-container/70 px-4 py-3 text-sm font-semibold text-on-error-container flex items-start gap-2"
           >
             <svg class="w-5 h-5 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
@@ -77,7 +77,7 @@ import {
 
         <form (submit)="handleSubmit($event)" class="flex flex-col gap-4">
           <div class="flex flex-col gap-1.5">
-            <label for="new-initial-pwd" class="text-sm font-semibold text-[#161d20]">
+            <label for="new-initial-pwd" class="text-sm font-semibold text-on-surface">
               Nouveau mot de passe
             </label>
             <div class="relative flex items-center">
@@ -91,13 +91,13 @@ import {
                 autocomplete="new-password"
                 autofocus
                 required
-                class="h-14 w-full rounded-xl border border-outline-variant bg-[#f8fbfd] pl-4 pr-14 text-[18px] text-[#161d20] outline-none focus:bg-[#ffffff] focus:border-primary focus:ring-2 focus:ring-primary/25"
+                class="h-14 w-full rounded-xl border border-outline-variant bg-surface-container-low pl-4 pr-14 text-[18px] text-on-surface outline-none focus:bg-surface-container-lowest focus:border-primary focus:ring-2 focus:ring-primary/25"
               />
               <button
                 type="button"
                 (click)="showNew.update((v) => !v)"
                 aria-label="Afficher ou masquer le nouveau mot de passe"
-                class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-[#161d20] flex items-center justify-center cursor-pointer"
+                class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer"
               >
                 @if (showNew()) {
                   <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -113,7 +113,7 @@ import {
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <label for="confirm-initial-pwd" class="text-sm font-semibold text-[#161d20]">
+            <label for="confirm-initial-pwd" class="text-sm font-semibold text-on-surface">
               Confirmez le nouveau mot de passe
             </label>
             <div class="relative flex items-center">
@@ -126,13 +126,13 @@ import {
                 placeholder="Retapez le même mot de passe"
                 autocomplete="new-password"
                 required
-                class="h-14 w-full rounded-xl border border-outline-variant bg-[#f8fbfd] pl-4 pr-14 text-[18px] text-[#161d20] outline-none focus:bg-[#ffffff] focus:border-primary focus:ring-2 focus:ring-primary/25"
+                class="h-14 w-full rounded-xl border border-outline-variant bg-surface-container-low pl-4 pr-14 text-[18px] text-on-surface outline-none focus:bg-surface-container-lowest focus:border-primary focus:ring-2 focus:ring-primary/25"
               />
               <button
                 type="button"
                 (click)="showConfirm.update((v) => !v)"
                 aria-label="Afficher ou masquer la confirmation"
-                class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-[#161d20] flex items-center justify-center cursor-pointer"
+                class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer"
               >
                 @if (showConfirm()) {
                   <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
