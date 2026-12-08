@@ -357,4 +357,74 @@ test.describe('Écran Connexion — Disposition 2 colonnes, Horloge Dakar, Mét�
 
     await context.close();
   });
+
+  test('Centrage vertical et horizontal de la carte (1920x1080, 1024x768, 360x800), 0 scroll horizontal et accès clavier mobile', async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1920, height: 1080 },
+      serviceWorkers: 'block',
+    });
+    const page = await context.newPage();
+
+    await page.route('**/api/meteo/publique', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(SAMPLE_WEATHER_DAY),
+      });
+    });
+
+    for (const vp of [
+      { width: 1920, height: 1080 },
+      { width: 1024, height: 768 },
+      { width: 360, height: 800 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.goto(`${baseURL}/connexion`, { waitUntil: 'networkidle' });
+      await page.locator('#user-login').waitFor({ state: 'visible' });
+
+      const m = await page.evaluate(() => {
+        const pane = document.querySelector('[data-testid="auth-form-pane"]') as HTMLElement;
+        const card = document.querySelector('[data-testid="connexion-card"]') as HTMLElement;
+        const pr = pane.getBoundingClientRect();
+        const cr = card.getBoundingClientRect();
+        return {
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+          bodySw: document.body.scrollWidth,
+          bodyCw: document.body.clientWidth,
+          pane: { left: pr.left, top: pr.top, width: pr.width, height: pr.height, right: pr.right, bottom: pr.bottom },
+          card: { left: cr.left, top: cr.top, width: cr.width, height: cr.height, right: cr.right, bottom: cr.bottom },
+        };
+      });
+
+      expect(m.sw).toBeLessThanOrEqual(m.cw);
+      expect(m.bodySw).toBeLessThanOrEqual(m.bodyCw);
+
+      const paneCenterX = m.pane.left + m.pane.width / 2;
+      const paneCenterY = m.pane.top + m.pane.height / 2;
+      const cardCenterX = m.card.left + m.card.width / 2;
+      const cardCenterY = m.card.top + m.card.height / 2;
+
+      expect(Math.abs(cardCenterX - paneCenterX)).toBeLessThanOrEqual(4);
+      expect(Math.abs(cardCenterY - paneCenterY)).toBeLessThanOrEqual(6);
+      expect(m.card.left).toBeGreaterThanOrEqual(m.pane.left + 12);
+      expect(m.card.right).toBeLessThanOrEqual(m.pane.right - 12);
+    }
+
+    // Mobile avec hauteur réduite (clavier virtuel) : pas de scroll horizontal et bouton accessible par défilement vertical
+    await page.setViewportSize({ width: 360, height: 480 });
+    await page.goto(`${baseURL}/connexion`, { waitUntil: 'networkidle' });
+    await page.locator('#login-btn').scrollIntoViewIfNeeded();
+    await expect(page.locator('#login-btn')).toBeVisible();
+    const overflowShort = await page.evaluate(() => ({
+      sw: document.documentElement.scrollWidth,
+      cw: document.documentElement.clientWidth,
+    }));
+    expect(overflowShort.sw).toBeLessThanOrEqual(overflowShort.cw);
+
+    await context.close();
+  });
 });

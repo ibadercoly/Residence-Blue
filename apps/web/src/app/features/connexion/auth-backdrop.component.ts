@@ -353,10 +353,12 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
       <main
         role="main"
         data-testid="auth-form-pane"
-        class="w-full flex-1 bg-background text-on-background px-4 py-5 pb-10 md:h-full md:overflow-y-auto md:px-6 md:py-8 flex flex-col items-center justify-start"
+        class="w-full flex-1 min-h-0 overflow-y-auto bg-background text-on-background md:h-full"
       >
-        <div class="w-full max-w-[420px] md:my-auto">
-          <ng-content />
+        <div class="w-full min-h-full px-4 py-6 md:px-6 md:py-8 flex items-center justify-center">
+          <div class="w-full max-w-[420px]">
+            <ng-content />
+          </div>
         </div>
       </main>
     </div>
