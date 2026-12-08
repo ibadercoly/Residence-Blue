@@ -291,23 +291,25 @@ interface GlobalSearchResultItem {
               </div>
 
               <div class="py-1">
-                <button
-                  type="button"
-                  (click)="openSessionsModal()"
-                  data-testid="menu-sessions-btn"
-                  role="menuitem"
-                  class="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-surface-container-low transition-colors cursor-pointer"
-                >
-                  <span class="material-symbols-outlined text-[20px] text-primary">devices</span>
-                  <div>
-                    <div class="font-medium text-sm text-on-surface">Appareils connectés</div>
-                    <div class="text-[11px] text-outline">
-                      {{ isDirection() ? 'Supervision & révocation Direction' : 'Vos sessions actives' }}
+                @if (canManageConnectedDevices()) {
+                  <button
+                    type="button"
+                    (click)="openSessionsModal()"
+                    data-testid="menu-sessions-btn"
+                    role="menuitem"
+                    class="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-surface-container-low transition-colors cursor-pointer"
+                  >
+                    <span class="material-symbols-outlined text-[20px] text-primary">devices</span>
+                    <div>
+                      <div class="font-medium text-sm text-on-surface">Appareils connectés</div>
+                      <div class="text-[11px] text-outline">
+                        Supervision & révocation Direction
+                      </div>
                     </div>
-                  </div>
-                </button>
+                  </button>
 
-                <div class="my-1 border-t border-outline-variant/40"></div>
+                  <div class="my-1 border-t border-outline-variant/40"></div>
+                }
 
                 <button
                   type="button"
@@ -476,14 +478,17 @@ interface GlobalSearchResultItem {
                       </span>
                       <span>{{ isDarkMode() ? 'Mode clair' : 'Mode nuit' }}</span>
                     </button>
-                    <button
-                      type="button"
-                      (click)="openSessionsModal()"
-                      class="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-container-low text-sm text-on-surface"
-                    >
-                      <span class="material-symbols-outlined text-[18px] text-primary">devices</span>
-                      <span>Appareils connectés</span>
-                    </button>
+                    @if (canManageConnectedDevices()) {
+                      <button
+                        type="button"
+                        (click)="openSessionsModal()"
+                        data-testid="mobile-menu-sessions-btn"
+                        class="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-container-low text-sm text-on-surface"
+                      >
+                        <span class="material-symbols-outlined text-[18px] text-primary">devices</span>
+                        <span>Appareils connectés</span>
+                      </button>
+                    }
                     <button
                       type="button"
                       (click)="logout()"
@@ -783,6 +788,12 @@ export class HeaderComponent implements OnInit, OnDestroy {
   });
 
   readonly isDirection = computed(() => this.currentUser()?.role === Role.DIRECTION);
+  readonly canManageConnectedDevices = computed(() => {
+    const user = this.currentUser();
+    return Boolean(
+      user && (this.authService.isDirector() || user.role === Role.DIRECTION || user.isPrimaryAdmin),
+    );
+  });
   readonly canCreateReservation = computed(() => {
     const r = this.currentUser()?.role;
     return r === Role.DIRECTION || r === Role.RECEPTION;
