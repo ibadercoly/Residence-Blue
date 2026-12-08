@@ -17,4 +17,5 @@ export * from './notifications';
 export * from './daily-staff';
 export * from './seminar';
 export * from './shifts';
+export * from './meteo';
 

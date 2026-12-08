@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  NgZone,
   OnDestroy,
   OnInit,
   ViewChild,
@@ -29,7 +30,7 @@ import {
     <app-auth-backdrop #backdrop>
       <section
         aria-labelledby="connexion-heading"
-        class="w-full max-w-[440px] rounded-2xl bg-[#ffffff] border border-outline-variant/50 shadow-2xl p-6 sm:p-8 flex flex-col gap-5 text-[#161d20]"
+        class="w-full max-w-[420px] rounded-2xl bg-surface-container-lowest border border-outline-variant/60 shadow-xl p-6 sm:p-8 flex flex-col gap-5 text-on-surface"
         data-testid="connexion-card"
       >
         <!-- En-tête identité hôtel (issu de la route publique) -->
@@ -69,7 +70,7 @@ import {
         <div>
           <h1
             id="connexion-heading"
-            class="font-serif text-[28px] leading-tight font-bold text-[#161d20]"
+            class="font-serif text-[28px] leading-tight font-bold text-on-surface"
           >
             Connexion
           </h1>
@@ -115,7 +116,7 @@ import {
           <div class="flex flex-col gap-1.5">
             <label
               for="user-login"
-              class="text-sm font-semibold text-[#161d20]"
+              class="text-sm font-semibold text-on-surface"
             >
               Adresse e-mail
             </label>
@@ -125,22 +126,22 @@ import {
               type="email"
               inputmode="email"
               autocomplete="username"
-              autofocus
               [value]="login()"
               (input)="onLoginChange($event)"
+              (focus)="ensureSubmitVisible()"
               [disabled]="isSubmitting()"
               [attr.aria-invalid]="loginInvalid()"
               [attr.aria-describedby]="loginInvalid() ? 'user-login-error' : null"
               [class]="
                 loginInvalid()
-                  ? 'w-full h-14 px-4 rounded-xl bg-[#ffffff] text-[#161d20] text-[18px] leading-normal border-2 border-[#ba1a1a] outline-none focus:ring-2 focus:ring-[#ba1a1a]/25 transition-colors'
-                  : 'w-full h-14 px-4 rounded-xl bg-[#f8fbfd] text-[#161d20] text-[18px] leading-normal border border-outline-variant outline-none focus:bg-[#ffffff] focus:border-primary focus:ring-2 focus:ring-primary/25 transition-colors'
+                  ? 'w-full h-14 px-4 rounded-xl bg-surface-container-lowest text-on-surface text-[18px] leading-normal border-2 border-error outline-none focus:ring-2 focus:ring-error/25 transition-colors'
+                  : 'w-full h-14 px-4 rounded-xl bg-surface-container-low text-on-surface text-[18px] leading-normal border border-outline-variant outline-none focus:bg-surface-container-lowest focus:border-primary focus:ring-2 focus:ring-primary/25 transition-colors'
               "
             />
             @if (loginInvalid()) {
               <p
                 id="user-login-error"
-                class="text-sm font-medium text-[#ba1a1a] flex items-center gap-1.5"
+                class="text-sm font-medium text-error flex items-center gap-1.5"
                 role="alert"
               >
                 <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -155,7 +156,7 @@ import {
           <div class="flex flex-col gap-1.5">
             <label
               for="user-password"
-              class="text-sm font-semibold text-[#161d20]"
+              class="text-sm font-semibold text-on-surface"
             >
               Mot de passe
             </label>
@@ -166,13 +167,14 @@ import {
                 autocomplete="current-password"
                 [value]="password()"
                 (input)="onPasswordChange($event)"
+                (focus)="ensureSubmitVisible()"
                 [disabled]="isSubmitting()"
                 [attr.aria-invalid]="passwordInvalid()"
                 [attr.aria-describedby]="passwordInvalid() ? 'user-password-error' : null"
                 [class]="
                   passwordInvalid()
-                    ? 'w-full h-14 pl-4 pr-14 rounded-xl bg-[#ffffff] text-[#161d20] text-[18px] leading-normal border-2 border-[#ba1a1a] outline-none focus:ring-2 focus:ring-[#ba1a1a]/25 transition-colors'
-                    : 'w-full h-14 pl-4 pr-14 rounded-xl bg-[#f8fbfd] text-[#161d20] text-[18px] leading-normal border border-outline-variant outline-none focus:bg-[#ffffff] focus:border-primary focus:ring-2 focus:ring-primary/25 transition-colors'
+                    ? 'w-full h-14 pl-4 pr-14 rounded-xl bg-surface-container-lowest text-on-surface text-[18px] leading-normal border-2 border-error outline-none focus:ring-2 focus:ring-error/25 transition-colors'
+                    : 'w-full h-14 pl-4 pr-14 rounded-xl bg-surface-container-low text-on-surface text-[18px] leading-normal border border-outline-variant outline-none focus:bg-surface-container-lowest focus:border-primary focus:ring-2 focus:ring-primary/25 transition-colors'
                 "
               />
               <button
@@ -181,7 +183,7 @@ import {
                 (click)="togglePasswordVisibility()"
                 [attr.aria-pressed]="showPassword()"
                 aria-label="Afficher ou masquer le mot de passe"
-                class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-[#161d20] hover:bg-surface-container-low flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+                class="absolute right-1.5 min-w-[44px] min-h-[44px] rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
               >
                 @if (showPassword()) {
                   <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -197,7 +199,7 @@ import {
             @if (passwordInvalid()) {
               <p
                 id="user-password-error"
-                class="text-sm font-medium text-[#ba1a1a] flex items-center gap-1.5"
+                class="text-sm font-medium text-error flex items-center gap-1.5"
                 role="alert"
               >
                 <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -211,7 +213,7 @@ import {
           <!-- Bannière d'erreur d'authentification juste sous les champs -->
           @if (errorMessage()) {
             <div
-              class="p-3.5 rounded-xl bg-[#ffdad6]/70 border border-[#ba1a1a]/40 text-[#93000a] flex items-start gap-2.5"
+              class="p-3.5 rounded-xl bg-error-container/70 border border-error/40 text-on-error-container flex items-start gap-2.5"
               role="alert"
               aria-live="assertive"
               data-test="error-banner"
@@ -287,7 +289,7 @@ import {
 
           @if (forgotPasswordOpen()) {
             <div
-              class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/50 text-sm text-[#161d20] space-y-1.5"
+              class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/50 text-sm text-on-surface space-y-1.5"
               role="status"
               data-testid="forgot-password-message"
             >
@@ -327,6 +329,7 @@ import {
 })
 export class ConnexionPageComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly authService = inject(AuthService);
+  private readonly ngZone = inject(NgZone, { optional: true });
   private readonly router = inject(Router, { optional: true });
   private readonly route = inject(ActivatedRoute, { optional: true });
 
@@ -373,17 +376,26 @@ export class ConnexionPageComponent implements OnInit, AfterViewInit, OnDestroy 
       window.addEventListener('offline', this.onOnlineChange);
     }
     void fetchPublicHotelIdentity().then((identity) => {
-      this.publicIdentity.set(identity);
+      if (typeof this.ngZone?.run === 'function') {
+        this.ngZone.run(() => this.publicIdentity.set(identity));
+      } else {
+        this.publicIdentity.set(identity);
+      }
     });
   }
 
   ngAfterViewInit(): void {
-    setTimeout(() => {
+    const focusFn = () => {
       const el = this.loginInputRef?.nativeElement;
       if (el && typeof document !== 'undefined' && document.activeElement !== el) {
-        el.focus();
+        el.focus({ preventScroll: true });
       }
-    }, 0);
+    };
+    if (typeof this.ngZone?.runOutsideAngular === 'function') {
+      this.ngZone.runOutsideAngular(() => setTimeout(focusFn, 0));
+    } else {
+      setTimeout(focusFn, 0);
+    }
   }
 
   ngOnDestroy(): void {
@@ -416,6 +428,16 @@ export class ConnexionPageComponent implements OnInit, AfterViewInit, OnDestroy 
 
   onForgotPassword(): void {
     this.forgotPasswordOpen.update((open) => !open);
+  }
+
+  ensureSubmitVisible(): void {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
+    setTimeout(() => {
+      document.getElementById('login-btn')?.scrollIntoView?.({
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+    }, 150);
   }
 
   async handleLogin(event?: Event): Promise<void> {
