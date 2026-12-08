@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { deleteE2eUsers } from './auth-e2e.helper';
+import { createE2eUser, deleteE2eUsers, getApiAuthHeaders, loginViaUi } from './auth-e2e.helper';
 import { execE2eNodeScript } from './e2e-db.helper';
 
 function runPrismaSnippet(js: string) {
@@ -107,10 +107,44 @@ test.describe('Sécurité En Ligne — Vérifications Navigateur E2E', () => {
 
     await page.waitForURL('**/tableau-de-bord', { timeout: 25000 });
 
-    // Modale Appareils connectés (ModalShellComponent)
+    // Modale Appareils connectés (ModalShellComponent) — visible pour DIRECTION / Admin
     await page.getByTestId('user-profile-dropdown-btn').click();
+    await expect(page.getByTestId('menu-sessions-btn')).toBeVisible();
+    await expect(page.getByTestId('menu-logout-btn')).toBeVisible();
     await page.getByTestId('menu-sessions-btn').click();
     await expect(page.getByTestId('sessions-modal')).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId('sessions-modal')).toContainText('Session actuelle');
+  });
+
+  test('masque « Appareils connectés » pour RECEPTION (desktop et mobile) et bloque GET /api/auth/sessions en 403', async ({
+    page,
+    request,
+  }) => {
+    const reception = createE2eUser('RECEPTION');
+    createdEmails.push(reception.email);
+
+    // 1. Vérification sécurité API directe : un employé RECEPTION reçoit 403 sur GET /api/auth/sessions
+    const headers = await getApiAuthHeaders(request, reception.email, reception.password);
+    const apiRes = await request.get('/api/auth/sessions', { headers });
+    expect(apiRes.status()).toBe(403);
+
+    // 2. Vérification UI Desktop : menu profil sans « Appareils connectés », déconnexion intacte
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await loginViaUi(page, reception.email, reception.password);
+
+    await page.getByTestId('user-profile-dropdown-btn').click();
+    await expect(page.getByTestId('user-profile-dropdown')).toBeVisible();
+    await expect(page.getByTestId('menu-logout-btn')).toBeVisible();
+    await expect(page.getByTestId('menu-sessions-btn')).toHaveCount(0);
+    await expect(page.getByTestId('user-profile-dropdown').getByText('Appareils connectés')).toHaveCount(0);
+
+    // Fermer le menu via backdrop puis vérifier aussi le menu mobile (< 768 px)
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.getByTestId('user-profile-dropdown-mobile-btn').click();
+    await expect(page.getByTestId('user-profile-dropdown-mobile')).toBeVisible();
+    await expect(page.getByTestId('theme-toggle-mobile')).toBeVisible();
+    await expect(page.getByTestId('mobile-menu-sessions-btn')).toHaveCount(0);
+    await expect(page.getByTestId('user-profile-dropdown-mobile').getByText('Appareils connectés')).toHaveCount(0);
   });
 });
