@@ -70,3 +70,49 @@ export function resolveWeatherCodeInfo(code: number): WeatherCodeInfo {
     icon: entry.icon,
   };
 }
+
+/**
+ * Convertit un symbol_code MET Norway (Locationforecast 2.0) vers notre table de codes,
+ * libellé en français et indicateur jour/nuit.
+ */
+export function resolveMetNoSymbolCode(
+  symbolCode: string,
+  fallbackIsDay: boolean = true,
+): WeatherCodeInfo & { isDay: boolean } {
+  const raw = typeof symbolCode === 'string' ? symbolCode.trim().toLowerCase() : '';
+  const isDay = raw.endsWith('_day')
+    ? true
+    : raw.endsWith('_night') || raw.endsWith('_polartwilight')
+      ? false
+      : fallbackIsDay;
+
+  const base = raw.replace(/_(day|night|polartwilight)$/, '');
+  let mappedCode = 2;
+
+  if (base === 'clearsky') {
+    mappedCode = 0;
+  } else if (base === 'fair') {
+    mappedCode = 1;
+  } else if (base === 'partlycloudy') {
+    mappedCode = 2;
+  } else if (base === 'cloudy') {
+    mappedCode = 3;
+  } else if (base === 'fog') {
+    mappedCode = 45;
+  } else if (base.includes('thunder')) {
+    mappedCode = base.includes('heavy') ? 99 : 95;
+  } else if (base.includes('heavyrain')) {
+    mappedCode = base.includes('showers') ? 82 : 65;
+  } else if (base.includes('lightrain')) {
+    mappedCode = base.includes('showers') ? 80 : 61;
+  } else if (base.includes('rain')) {
+    mappedCode = base.includes('showers') ? 81 : 63;
+  } else if (base.includes('sleet') || base.includes('snow')) {
+    mappedCode = 73;
+  }
+
+  return {
+    ...resolveWeatherCodeInfo(mappedCode),
+    isDay,
+  };
+}

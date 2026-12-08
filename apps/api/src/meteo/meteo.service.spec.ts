@@ -1,20 +1,23 @@
 import {
+  DEFAULT_METEO_USER_AGENT,
   METEO_CACHE_TTL_MS,
   METEO_STALE_MAX_AGE_MS,
   MeteoService,
 } from './meteo.service';
 
-describe('MeteoService — cache 30 min, repli 3 h, timeout 3 s et filtrage strict', () => {
-  it('interroge la source pour Thiès, arrondit en entiers, sert depuis le cache 30 min puis conserve jusqu’à 3 h en cas d’erreur et renvoie null au-delà', async () => {
+describe('MeteoService (MET Norway) — cache 30 min, repli 3 h, timeout 3 s et filtrage strict', () => {
+  it('interroge MET Norway avec User-Agent identifié, arrondit en entiers, sert depuis le cache 30 min, garde 3 h sur erreur puis renvoie null', async () => {
     let nowMs = Date.UTC(2026, 11, 8, 12, 0, 0);
     let fetchCount = 0;
     let shouldFail = false;
+    let seenHeaders: Record<string, string> | undefined;
 
     const service = new MeteoService();
     service.configureForTest({
       nowFn: () => nowMs,
-      fetchFn: (async () => {
+      fetchFn: (async (_url: string, init?: RequestInit) => {
         fetchCount += 1;
+        seenHeaders = init?.headers as Record<string, string>;
         if (shouldFail) {
           throw new Error('Upstream down');
         }
@@ -22,26 +25,49 @@ describe('MeteoService — cache 30 min, repli 3 h, timeout 3 s et filtrage stri
           ok: true,
           status: 200,
           json: async () => ({
-            latitude: 14.79,
-            longitude: -16.93,
-            generationtime_ms: 0.4,
-            current: {
-              temperature_2m: 31.4,
-              weather_code: 0,
-              is_day: 1,
-            },
-            daily: {
-              temperature_2m_min: [23.6],
-              temperature_2m_max: [33.2],
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [-16.93, 14.79, 40] },
+            properties: {
+              timeseries: [
+                {
+                  time: '2026-12-08T06:00:00Z',
+                  data: {
+                    instant: { details: { air_temperature: 23.6 } },
+                    next_6_hours: {
+                      summary: { symbol_code: 'clearsky_day' },
+                      details: { air_temperature_min: 23.6, air_temperature_max: 29.0 },
+                    },
+                  },
+                },
+                {
+                  time: '2026-12-08T12:00:00Z',
+                  data: {
+                    instant: { details: { air_temperature: 31.4 } },
+                    next_1_hours: { summary: { symbol_code: 'clearsky_day' } },
+                    next_6_hours: {
+                      summary: { symbol_code: 'clearsky_day' },
+                      details: { air_temperature_min: 28.0, air_temperature_max: 33.2 },
+                    },
+                  },
+                },
+                {
+                  time: '2026-12-09T12:00:00Z',
+                  data: {
+                    instant: { details: { air_temperature: 40.0 } },
+                    next_1_hours: { summary: { symbol_code: 'rain' } },
+                  },
+                },
+              ],
             },
           }),
         } as unknown as Response;
       }) as typeof fetch,
     });
 
-    // 1er appel : interroge la source
+    // 1er appel : interroge MET Norway
     const first = await service.getPublicWeather();
     expect(fetchCount).toBe(1);
+    expect(seenHeaders?.['User-Agent']).toBe(DEFAULT_METEO_USER_AGENT);
     expect(first).toEqual({
       temperatureC: 31,
       weatherCode: 0,
@@ -87,7 +113,7 @@ describe('MeteoService — cache 30 min, repli 3 h, timeout 3 s et filtrage stri
       fetchFn: (async () => ({
         ok: true,
         status: 200,
-        json: async () => ({ current: {} }),
+        json: async () => ({ properties: { timeseries: [] } }),
       })) as unknown as typeof fetch,
     });
 

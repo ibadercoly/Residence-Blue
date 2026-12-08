@@ -1,4 +1,4 @@
-import { resolveWeatherCodeInfo } from '../meteo';
+import { resolveMetNoSymbolCode, resolveWeatherCodeInfo } from '../meteo';
 
 describe('meteo.ts — table des codes météo vers libellés français et icônes', () => {
   it('associe les codes météo principaux à leur libellé simple et leur icône', () => {
@@ -13,5 +13,38 @@ describe('meteo.ts — table des codes météo vers libellés français et icôn
   it('retourne un repli sûr en français pour un code inconnu ou non fini', () => {
     expect(resolveWeatherCodeInfo(999)).toEqual({ code: 999, label: 'Temps variable', icon: 'partly-cloudy' });
     expect(resolveWeatherCodeInfo(Number.NaN)).toEqual({ code: -1, label: 'Temps variable', icon: 'partly-cloudy' });
+  });
+
+  it('convertit les symbol_code MET Norway (jour, nuit, pluie, orage) vers la table partagée', () => {
+    expect(resolveMetNoSymbolCode('clearsky_day')).toEqual({
+      code: 0,
+      label: 'Ciel dégagé',
+      icon: 'sun',
+      isDay: true,
+    });
+    expect(resolveMetNoSymbolCode('clearsky_night')).toEqual({
+      code: 0,
+      label: 'Ciel dégagé',
+      icon: 'sun',
+      isDay: false,
+    });
+    expect(resolveMetNoSymbolCode('lightrain_day')).toEqual({
+      code: 61,
+      label: 'Pluie faible',
+      icon: 'rain',
+      isDay: true,
+    });
+    expect(resolveMetNoSymbolCode('rainandthunder', false)).toEqual({
+      code: 95,
+      label: 'Orage',
+      icon: 'storm',
+      isDay: false,
+    });
+    expect(resolveMetNoSymbolCode('fog', true)).toEqual({
+      code: 45,
+      label: 'Brouillard',
+      icon: 'fog',
+      isDay: true,
+    });
   });
 });

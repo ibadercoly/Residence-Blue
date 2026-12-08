@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  NgZone,
   OnDestroy,
   OnInit,
   ViewChild,
@@ -125,7 +126,6 @@ import {
               type="email"
               inputmode="email"
               autocomplete="username"
-              autofocus
               [value]="login()"
               (input)="onLoginChange($event)"
               (focus)="ensureSubmitVisible()"
@@ -329,6 +329,7 @@ import {
 })
 export class ConnexionPageComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly authService = inject(AuthService);
+  private readonly ngZone = inject(NgZone, { optional: true });
   private readonly router = inject(Router, { optional: true });
   private readonly route = inject(ActivatedRoute, { optional: true });
 
@@ -375,17 +376,26 @@ export class ConnexionPageComponent implements OnInit, AfterViewInit, OnDestroy 
       window.addEventListener('offline', this.onOnlineChange);
     }
     void fetchPublicHotelIdentity().then((identity) => {
-      this.publicIdentity.set(identity);
+      if (typeof this.ngZone?.run === 'function') {
+        this.ngZone.run(() => this.publicIdentity.set(identity));
+      } else {
+        this.publicIdentity.set(identity);
+      }
     });
   }
 
   ngAfterViewInit(): void {
-    setTimeout(() => {
+    const focusFn = () => {
       const el = this.loginInputRef?.nativeElement;
       if (el && typeof document !== 'undefined' && document.activeElement !== el) {
-        el.focus();
+        el.focus({ preventScroll: true });
       }
-    }, 0);
+    };
+    if (typeof this.ngZone?.runOutsideAngular === 'function') {
+      this.ngZone.runOutsideAngular(() => setTimeout(focusFn, 0));
+    } else {
+      setTimeout(focusFn, 0);
+    }
   }
 
   ngOnDestroy(): void {

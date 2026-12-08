@@ -171,7 +171,7 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
   standalone: true,
   imports: [CommonModule, WeatherIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block min-h-dvh w-full' },
+  host: { class: 'block w-full' },
   template: `
     <div
       class="min-h-dvh w-full overflow-x-hidden bg-background text-on-background flex flex-col md:grid md:grid-cols-[40%_60%] lg:grid-cols-[60%_40%] md:h-dvh md:overflow-hidden"
@@ -257,7 +257,7 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
               </p>
               <div class="mt-0.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
                 <p
-                  class="font-display-lg text-[28px] md:text-[32px] lg:text-[56px] leading-[1.08] font-medium text-white break-words"
+                  class="font-display-lg text-[28px] md:text-[32px] lg:text-[56px] leading-[1.08] font-medium text-white"
                   data-testid="connexion-clock-date"
                 >
                   {{ clockParts().dateLabel }}
@@ -312,6 +312,12 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
                   >
                     Min {{ w.minTempC }} °C · Max {{ w.maxTempC }} °C
                   </p>
+                  <p
+                    class="text-[10px] font-medium text-white/90 leading-tight"
+                    data-testid="connexion-weather-attribution"
+                  >
+                    Données MET Norway
+                  </p>
                 </div>
               </div>
             }
@@ -347,7 +353,7 @@ export function extractHotelPhones(identity: PublicHotelIdentity | null): string
       <main
         role="main"
         data-testid="auth-form-pane"
-        class="w-full flex-1 bg-background text-on-background px-4 py-5 pb-10 md:h-full md:overflow-y-auto md:px-6 md:py-8 flex flex-col items-center justify-start md:justify-center"
+        class="w-full flex-1 bg-background text-on-background px-4 py-5 pb-10 md:h-full md:overflow-y-auto md:px-6 md:py-8 flex flex-col items-center justify-start"
       >
         <div class="w-full max-w-[420px] md:my-auto">
           <ng-content />
@@ -424,9 +430,6 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.userPaused.set(this.readSessionPaused());
     this.clockNow.set(new Date());
-    this.scheduleNextClockTick();
-    this.bindEnvironmentWatchers();
-    this.evaluateEnvironment();
     this.bindLoadTrigger();
   }
 
@@ -482,11 +485,15 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
     this.clearClockTimer();
     if (this.tornDown()) return;
     const delay = msUntilNextMinute(Date.now());
-    this.clockTimer = setTimeout(() => {
-      if (this.tornDown()) return;
-      this.clockNow.set(new Date());
-      this.scheduleNextClockTick();
-    }, delay);
+    this.ngZone.runOutsideAngular(() => {
+      this.clockTimer = setTimeout(() => {
+        if (this.tornDown()) return;
+        this.ngZone.run(() => {
+          this.clockNow.set(new Date());
+        });
+        this.scheduleNextClockTick();
+      }, delay);
+    });
   }
 
   private clearClockTimer(): void {
@@ -520,47 +527,71 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
 
       if (document.readyState === 'complete') {
-        this.schedulePostLoadTasks();
+        this.schedulePostLoadTasks(550);
       } else {
         window.addEventListener('load', this.onLoad, { once: true });
-      }
-
-      if (typeof IntersectionObserver !== 'undefined') {
-        setTimeout(() => {
-          const el = this.mediaLayerRef?.nativeElement;
-          if (!el || this.tornDown()) return;
-          this.intersectionObserver = new IntersectionObserver((entries) => {
-            this.inViewport = entries.some((e) => e.isIntersecting);
-            this.syncPlaybackState();
-          });
-          this.intersectionObserver.observe(el);
-        }, 0);
       }
     });
   }
 
-  private schedulePostLoadTasks(): void {
+  private ensureViewportObserver(): void {
+    if (this.intersectionObserver || typeof IntersectionObserver === 'undefined' || this.tornDown()) {
+      return;
+    }
+    const el = this.mediaLayerRef?.nativeElement;
+    if (!el) return;
+    this.intersectionObserver = new IntersectionObserver((entries) => {
+      this.inViewport = entries.some((e) => e.isIntersecting);
+      this.syncPlaybackState();
+    });
+    this.intersectionObserver.observe(el);
+  }
+
+  private schedulePostLoadTasks(initialDelayMs = 0): void {
     if (this.tornDown()) return;
     if (!this.weatherStarted && this.weatherTimer === null) {
       this.weatherTimer = setTimeout(() => {
         this.weatherTimer = null;
         this.triggerWeatherFetch();
-      }, 250);
+      }, initialDelayMs + 600);
     }
     if (this.loadGateOpen()) return;
 
     const openGate = () => {
       if (this.tornDown()) return;
       this.clearScheduledMount();
-      this.loadGateOpen.set(true);
+      this.bindEnvironmentWatchers();
+      this.ngZone.run(() => {
+        this.evaluateEnvironment();
+      });
+      setTimeout(() => {
+        if (this.tornDown()) return;
+        this.scheduleNextClockTick();
+        this.ngZone.run(() => {
+          this.loadGateOpen.set(true);
+        });
+        setTimeout(() => this.ensureViewportObserver(), 50);
+      }, 150);
     };
 
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const ric = (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
-        .requestIdleCallback;
-      this.idleCallbackId = ric(openGate, { timeout: 1000 });
+    const scheduleIdleGate = () => {
+      if (this.tornDown() || this.loadGateOpen()) return;
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        const ric = (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
+          .requestIdleCallback;
+        this.idleCallbackId = ric(openGate, { timeout: 250 });
+      }
+      this.idleTimer = setTimeout(openGate, 250);
+    };
+
+    if (initialDelayMs > 0) {
+      this.idleTimer = setTimeout(() => {
+        this.idleTimer = null;
+        scheduleIdleGate();
+      }, initialDelayMs);
+    } else {
+      scheduleIdleGate();
     }
-    this.idleTimer = setTimeout(openGate, 1000);
   }
 
   private triggerWeatherFetch(): void {
@@ -569,7 +600,9 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
     this.weatherStarted = true;
     void fetchPublicWeather().then((data) => {
       if (!this.tornDown() && data) {
-        this.weather.set(data);
+        this.ngZone.run(() => {
+          this.weather.set(data);
+        });
       }
     });
   }
@@ -606,19 +639,26 @@ export class AuthBackdropComponent implements OnInit, OnDestroy {
       this.networkInfo.addEventListener?.('change', this.onConstraintChange);
     }
     if (typeof nav.getBattery === 'function') {
-      void nav
-        .getBattery()
-        .then((battery) => {
-          if (this.tornDown()) return;
-          this.batteryManager = battery;
-          this.lowBattery = !battery.charging && battery.level <= 0.2;
-          battery.addEventListener?.('levelchange', this.onBatteryUpdate);
-          battery.addEventListener?.('chargingchange', this.onBatteryUpdate);
-          this.evaluateEnvironment();
-        })
-        .catch(() => {
-          // API batterie non disponible
-        });
+      this.ngZone.runOutsideAngular(() => {
+        setTimeout(() => {
+          if (this.tornDown() || typeof nav.getBattery !== 'function') return;
+          void nav
+            .getBattery()
+            .then((battery) => {
+              if (this.tornDown()) return;
+              this.batteryManager = battery;
+              this.lowBattery = !battery.charging && battery.level <= 0.2;
+              battery.addEventListener?.('levelchange', this.onBatteryUpdate);
+              battery.addEventListener?.('chargingchange', this.onBatteryUpdate);
+              this.ngZone.run(() => {
+                this.evaluateEnvironment();
+              });
+            })
+            .catch(() => {
+              // API batterie non disponible
+            });
+        }, 900);
+      });
     }
   }
 

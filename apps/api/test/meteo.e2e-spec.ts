@@ -6,12 +6,13 @@ import { AppModule } from '../src/app.module';
 import { SanitizedExceptionFilter } from '../src/common/filters/http-exception.filter';
 import { MeteoController } from '../src/meteo/meteo.controller';
 import {
+  DEFAULT_METEO_USER_AGENT,
   METEO_CACHE_TTL_MS,
   METEO_STALE_MAX_AGE_MS,
   MeteoService,
 } from '../src/meteo/meteo.service';
 
-describe('GET /api/meteo/publique — Route publique météo (Intégration)', () => {
+describe('GET /api/meteo/publique — Route publique météo MET Norway (Intégration)', () => {
   let app: INestApplication;
   let meteoService: MeteoService;
   let meteoController: MeteoController;
@@ -20,6 +21,7 @@ describe('GET /api/meteo/publique — Route publique météo (Intégration)', ()
 
   let upstreamMode: 'ok' | 'error' | 'timeout' = 'ok';
   let upstreamCalls = 0;
+  let lastUserAgent: string | undefined;
   let simulatedNowMs = Date.UTC(2026, 11, 8, 14, 0, 0);
 
   const originalMeteoUrl = process.env.METEO_API_URL;
@@ -28,6 +30,7 @@ describe('GET /api/meteo/publique — Route publique météo (Intégration)', ()
   beforeAll(async () => {
     mockServer = http.createServer((req, res) => {
       upstreamCalls += 1;
+      lastUserAgent = req.headers['user-agent'];
       if (upstreamMode === 'timeout') {
         // Ne répond pas dans le délai de 3 s
         setTimeout(() => {
@@ -46,17 +49,32 @@ describe('GET /api/meteo/publique — Route publique météo (Intégration)', ()
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          latitude: 14.79,
-          longitude: -16.93,
-          elevation: 40,
-          current: {
-            temperature_2m: 31.2,
-            weather_code: 0,
-            is_day: 1,
-          },
-          daily: {
-            temperature_2m_min: [23.8],
-            temperature_2m_max: [33.4],
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [-16.93, 14.79, 40] },
+          properties: {
+            timeseries: [
+              {
+                time: '2026-12-08T06:00:00Z',
+                data: {
+                  instant: { details: { air_temperature: 23.8 } },
+                  next_6_hours: {
+                    summary: { symbol_code: 'clearsky_day' },
+                    details: { air_temperature_min: 23.8, air_temperature_max: 30.1 },
+                  },
+                },
+              },
+              {
+                time: '2026-12-08T14:00:00Z',
+                data: {
+                  instant: { details: { air_temperature: 31.2 } },
+                  next_1_hours: { summary: { symbol_code: 'clearsky_day' } },
+                  next_6_hours: {
+                    summary: { symbol_code: 'clearsky_day' },
+                    details: { air_temperature_min: 27.5, air_temperature_max: 33.4 },
+                  },
+                },
+              },
+            ],
           },
         }),
       );
@@ -70,7 +88,7 @@ describe('GET /api/meteo/publique — Route publique météo (Intégration)', ()
       });
     });
 
-    process.env.METEO_API_URL = `http://127.0.0.1:${mockUpstreamPort}/v1/forecast`;
+    process.env.METEO_API_URL = `http://127.0.0.1:${mockUpstreamPort}/weatherapi/locationforecast/2.0/compact`;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -90,6 +108,7 @@ describe('GET /api/meteo/publique — Route publique météo (Intégration)', ()
   afterEach(() => {
     upstreamMode = 'ok';
     upstreamCalls = 0;
+    lastUserAgent = undefined;
     simulatedNowMs = Date.UTC(2026, 11, 8, 14, 0, 0);
     meteoService.configureForTest({ nowFn: () => simulatedNowMs });
     meteoController.resetRateLimitForTest();
@@ -115,9 +134,10 @@ describe('GET /api/meteo/publique — Route publique météo (Intégration)', ()
     await new Promise<void>((resolve) => mockServer?.close(() => resolve()));
   });
 
-  it('renvoie uniquement les 7 champs prévus sans auth, puis sert le 2e appel depuis le cache', async () => {
+  it('envoie User-Agent MET Norway, renvoie uniquement les 7 champs prévus sans auth, puis sert depuis le cache', async () => {
     const res1 = await request(app.getHttpServer()).get('/api/meteo/publique').expect(200);
     expect(upstreamCalls).toBe(1);
+    expect(lastUserAgent).toBe(DEFAULT_METEO_USER_AGENT);
     expect(Object.keys(res1.body).sort()).toEqual([
       'isDay',
       'label',

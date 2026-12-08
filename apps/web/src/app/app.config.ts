@@ -1,7 +1,7 @@
-import { ApplicationConfig, Injectable, inject, isDevMode, provideZoneChangeDetection } from '@angular/core';
-import { PreloadingStrategy, Route, provideRouter, withPreloading } from '@angular/router';
+import { ApplicationConfig, ApplicationRef, Injectable, inject, isDevMode, provideZoneChangeDetection } from '@angular/core';
+import { NavigationEnd, PreloadingStrategy, Route, Router, provideRouter, withPreloading } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
-import { Observable, of } from 'rxjs';
+import { Observable, filter, first, of, race, timer } from 'rxjs';
 import { AuthService } from './core/services/auth.service';
 import { routes } from './app.routes';
 
@@ -18,13 +18,35 @@ export class AuthenticatedPreloadingStrategy implements PreloadingStrategy {
   }
 }
 
+function connexionAwareSwStrategy(): Observable<unknown> {
+  const appRef = inject(ApplicationRef);
+  const router = inject(Router);
+  const stableOnce$ = appRef.isStable.pipe(first((stable) => stable));
+  const onAuthScreen =
+    typeof window !== 'undefined' &&
+    (window.location.pathname.startsWith('/connexion') ||
+      window.location.pathname.startsWith('/changer-mot-de-passe'));
+  if (!onAuthScreen) {
+    return race(stableOnce$, timer(30000));
+  }
+  const leftAuthScreen$ = router.events.pipe(
+    filter((ev): ev is NavigationEnd => ev instanceof NavigationEnd),
+    filter(
+      (ev) =>
+        !ev.urlAfterRedirects.startsWith('/connexion') &&
+        !ev.urlAfterRedirects.startsWith('/changer-mot-de-passe'),
+    ),
+  );
+  return race(timer(4500), leftAuthScreen$);
+}
+
 export const appConfig: ApplicationConfig = {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
     provideRouter(routes, withPreloading(AuthenticatedPreloadingStrategy)),
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
-      registrationStrategy: 'registerWhenStable:30000',
+      registrationStrategy: connexionAwareSwStrategy,
     }),
   ],
 };
