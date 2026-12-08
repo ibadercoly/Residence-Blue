@@ -147,4 +147,95 @@ test.describe('Tailles des menus et icônes de navigation (UI tactile & responsi
     await page.getByTestId('nav-planning-personnel').click();
     await expect(page).toHaveURL(/\/planning-personnel$/);
   });
+
+  test('en-tête mobile (360px) : bouton Mode Nuit non tronqué et espacement icône/texte >= 12px sur Demandes en attente (clair et nuit)', async ({
+    page,
+  }) => {
+    await page.route('**/api/shifts/replacements/pending', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: '[]',
+      });
+    });
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await loginViaUi(page, dirUser.email, dirUser.password);
+    await expect(page.getByTestId('demandes-en-attente-empty')).toBeVisible({ timeout: 20000 });
+    await page.evaluate(() => document.fonts.ready);
+
+    // 1. Aucun scroll horizontal à 360px
+    const overflowLight = await page.evaluate(() => ({
+      sw: document.documentElement.scrollWidth,
+      cw: document.documentElement.clientWidth,
+    }));
+    expect(overflowLight.sw).toBeLessThanOrEqual(overflowLight.cw);
+
+    // 2. Espacement icône/texte >= 12px en mode clair sur "Demandes en attente"
+    const emptySpacingLight = await page.evaluate(() => {
+      const box = document.querySelector('[data-testid="demandes-en-attente-empty"]') as HTMLElement;
+      const icon = box.querySelector('.material-symbols-outlined') as HTMLElement;
+      const label = box.querySelector('span:last-child') as HTMLElement;
+      const boxCs = getComputedStyle(box);
+      const labelCs = getComputedStyle(label);
+      return {
+        gapPx: label.getBoundingClientRect().left - icon.getBoundingClientRect().right,
+        textBg: boxCs.backgroundColor,
+        textColor: labelCs.color,
+      };
+    });
+    expect(emptySpacingLight.gapPx).toBeGreaterThanOrEqual(12);
+    expect(emptySpacingLight.textColor).not.toBe(emptySpacingLight.textBg);
+
+    // 3. Ouvrir le menu profil mobile et vérifier que le bouton Mode Nuit n'est pas rogné par le header
+    await page.getByTestId('user-profile-dropdown-mobile-btn').click();
+    const dropdown = page.getByTestId('user-profile-dropdown-mobile');
+    const mobileThemeBtn = page.getByTestId('theme-toggle-mobile');
+    await expect(dropdown).toBeVisible();
+    await expect(mobileThemeBtn).toBeVisible();
+
+    const dropdownMetrics = await page.evaluate(() => {
+      const bar = document.querySelector('app-header header.md\\:hidden > div') as HTMLElement;
+      const menu = document.querySelector('[data-testid="user-profile-dropdown-mobile"]') as HTMLElement;
+      const btn = document.querySelector('[data-testid="theme-toggle-mobile"]') as HTMLElement;
+      const menuRect = menu.getBoundingClientRect();
+      const btnRect = btn.getBoundingClientRect();
+      return {
+        barOverflowY: getComputedStyle(bar).overflowY,
+        menuBottom: menuRect.bottom,
+        btnTop: btnRect.top,
+        btnBottom: btnRect.bottom,
+        btnHeight: Math.round(btnRect.height),
+        viewportHeight: window.innerHeight,
+      };
+    });
+    expect(dropdownMetrics.barOverflowY).not.toBe('hidden');
+    expect(dropdownMetrics.btnHeight).toBeGreaterThanOrEqual(44);
+    expect(dropdownMetrics.btnBottom).toBeLessThanOrEqual(dropdownMetrics.menuBottom + 1);
+    expect(dropdownMetrics.btnBottom).toBeLessThanOrEqual(dropdownMetrics.viewportHeight);
+
+    // 4. Activation du mode nuit depuis le menu mobile
+    await mobileThemeBtn.click();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+    // 5. Espacement icône/texte >= 12px et lisibilité en mode nuit + 0 scroll horizontal
+    const emptySpacingDark = await page.evaluate(() => {
+      const box = document.querySelector('[data-testid="demandes-en-attente-empty"]') as HTMLElement;
+      const icon = box.querySelector('.material-symbols-outlined') as HTMLElement;
+      const label = box.querySelector('span:last-child') as HTMLElement;
+      const boxCs = getComputedStyle(box);
+      const labelCs = getComputedStyle(label);
+      return {
+        sw: document.documentElement.scrollWidth,
+        cw: document.documentElement.clientWidth,
+        gapPx: label.getBoundingClientRect().left - icon.getBoundingClientRect().right,
+        textBg: boxCs.backgroundColor,
+        textColor: labelCs.color,
+      };
+    });
+    expect(emptySpacingDark.sw).toBeLessThanOrEqual(emptySpacingDark.cw);
+    expect(emptySpacingDark.gapPx).toBeGreaterThanOrEqual(12);
+    expect(emptySpacingDark.textColor).not.toBe(emptySpacingDark.textBg);
+  });
 });

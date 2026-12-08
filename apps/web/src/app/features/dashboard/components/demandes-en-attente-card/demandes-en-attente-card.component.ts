@@ -53,12 +53,15 @@ import { ModalShellComponent } from '../../../../shared/components/modal-shell/m
       @if (requests().length === 0) {
         <div
           data-testid="demandes-en-attente-empty"
-          class="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-[18px] font-medium text-slate-800"
+          class="flex items-center gap-4 rounded-xl border border-slate-200 dark:border-outline-variant/60 bg-slate-50 dark:bg-surface-container-low px-4 py-4 text-[18px] font-medium text-slate-800 dark:text-on-surface"
         >
-          <span class="material-symbols-outlined text-[22px] text-emerald-800" aria-hidden="true">
+          <span
+            class="material-symbols-outlined w-6 h-6 shrink-0 inline-flex items-center justify-center text-[22px] text-emerald-800 dark:text-emerald-300"
+            aria-hidden="true"
+          >
             check_circle
           </span>
-          <span>Aucune demande de remplacement en attente de validation.</span>
+          <span class="min-w-0 flex-1 leading-snug">Aucune demande de remplacement en attente de validation.</span>
         </div>
       } @else {
         <ul class="space-y-3" data-testid="demandes-en-attente-list">

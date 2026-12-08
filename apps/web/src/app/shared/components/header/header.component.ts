@@ -350,7 +350,7 @@ interface GlobalSearchResultItem {
       <div
         [class]="
           (isSingleScreenProfile() ? 'px-2.5 sm:px-gutter-sm' : 'px-3 sm:px-gutter-sm') +
-          ' h-16 flex items-center justify-between gap-2 max-w-full overflow-hidden'
+          ' h-16 flex items-center justify-between gap-2 max-w-full'
         "
       >
         <div class="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
@@ -471,7 +471,7 @@ interface GlobalSearchResultItem {
                       type="button"
                       (click)="toggleTheme(); closeMenu()"
                       data-testid="theme-toggle-mobile"
-                      class="w-full min-h-[44px] text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-container-low text-sm text-on-surface cursor-pointer"
+                      class="w-full min-h-[44px] text-left px-3 py-2 flex items-center gap-3 hover:bg-surface-container-low text-sm text-on-surface cursor-pointer"
                     >
                       <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
                         {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
