@@ -1,0 +1,126 @@
+name: Déploiement Production (Webdock)
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - 'design/**'
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      rebuild_all:
+        description: 'Reconstruire toutes les images (api, web, backup)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+concurrency:
+  group: production-webdock-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Déployer sur Webdock
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérifier les secrets de déploiement
+        id: check_secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "${DEPLOY_HOST:-}" ] || [ -z "${DEPLOY_USER:-}" ] || [ -z "${DEPLOY_SSH_KEY:-}" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Secrets DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY absents — déploiement ignoré."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Déployer en SSH sur Webdock
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_DOMAIN: ${{ secrets.DEPLOY_DOMAIN || 'residenceblu.vps.webdock.cloud' }}
+          REBUILD_ALL: ${{ github.event.inputs.rebuild_all || 'false' }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "env DEPLOY_DOMAIN='${DEPLOY_DOMAIN}' REBUILD_ALL='${REBUILD_ALL}' bash -s" <<'REMOTE_EOF'
+          set -euo pipefail
+          cd /opt/residence-blue
+
+          PREV_SHA="$(git rev-parse HEAD)"
+          git fetch origin master
+          git pull --ff-only origin master
+          NEW_SHA="$(git rev-parse HEAD)"
+
+          CHANGED_FILES=""
+          if [ "$PREV_SHA" != "$NEW_SHA" ]; then
+            CHANGED_FILES="$(git diff --name-only "$PREV_SHA" "$NEW_SHA")"
+          fi
+
+          NEEDS_API=false
+          NEEDS_WEB=false
+          NEEDS_BACKUP=false
+
+          if [ "${REBUILD_ALL}" = "true" ]; then
+            NEEDS_API=true
+            NEEDS_WEB=true
+            NEEDS_BACKUP=true
+          elif [ -n "$CHANGED_FILES" ]; then
+            if echo "$CHANGED_FILES" | grep -qE '^(apps/api/|packages/shared/|package(-lock)?\.json|tsconfig.*\.json|docker-compose\.prod\.yml)'; then
+              NEEDS_API=true
+            fi
+            if echo "$CHANGED_FILES" | grep -qE '^(apps/web/|packages/shared/|package(-lock)?\.json|tsconfig.*\.json|docker-compose\.prod\.yml)'; then
+              NEEDS_WEB=true
+            fi
+            if echo "$CHANGED_FILES" | grep -qE '^docker/backup/'; then
+              NEEDS_BACKUP=true
+            fi
+          fi
+
+          echo "[DEPLOY] $PREV_SHA -> $NEW_SHA (api=$NEEDS_API web=$NEEDS_WEB backup=$NEEDS_BACKUP)"
+
+          if [ "$NEEDS_API" = "true" ]; then
+            docker compose -f docker-compose.prod.yml build api
+            docker builder prune -af
+          fi
+
+          if [ "$NEEDS_WEB" = "true" ]; then
+            docker compose -f docker-compose.prod.yml build web
+            docker builder prune -af
+          fi
+
+          if [ "$NEEDS_BACKUP" = "true" ]; then
+            docker compose -f docker-compose.prod.yml build backup
+            docker builder prune -af
+          fi
+
+          if [ "$NEEDS_API" = "true" ] || [ "$NEEDS_BACKUP" = "true" ]; then
+            docker compose -f docker-compose.prod.yml up -d
+          elif [ "$NEEDS_WEB" = "true" ]; then
+            docker compose -f docker-compose.prod.yml up -d --no-deps web
+          else
+            docker compose -f docker-compose.prod.yml up -d
+          fi
+
+          docker image prune -f
+          sleep 10
+          docker compose -f docker-compose.prod.yml ps
+          df -h /
+          curl -fsS --retry 10 --retry-delay 3 --retry-connrefused "https://${DEPLOY_DOMAIN}/api/health"
+          echo ""
+          echo "[DEPLOY] Déploiement terminé avec succès."
+          REMOTE_EOF
