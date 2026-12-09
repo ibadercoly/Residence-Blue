@@ -119,4 +119,42 @@ describe('RestaurantV3Service', () => {
     await service.loadCatalog();
     expect(service.activeCooksCount()).toBe(0);
   });
+
+  it('joue une cloche de notification cuisine plus claire et plus forte quand le son est actif', () => {
+    const frequencies: number[] = [];
+    const peakGains: number[] = [];
+    const fakeCtx = {
+      state: 'running',
+      currentTime: 10,
+      destination: {},
+      createOscillator: jest.fn(() => ({
+        type: 'sine',
+        frequency: {
+          setValueAtTime: jest.fn((f: number) => frequencies.push(f)),
+        },
+        connect: jest.fn(),
+        start: jest.fn(),
+        stop: jest.fn(),
+      })),
+      createGain: jest.fn(() => ({
+        gain: {
+          setValueAtTime: jest.fn((g: number) => peakGains.push(g)),
+          exponentialRampToValueAtTime: jest.fn(),
+        },
+        connect: jest.fn(),
+      })),
+    };
+    (globalThis as any).window = { AudioContext: jest.fn(() => fakeCtx) };
+
+    (service as any).userInteracted = true;
+    service.playNotificationTone('NEW_ORDER');
+
+    expect(frequencies).toEqual([1318.5, 2637, 1568, 3136]);
+    expect(Math.max(...peakGains)).toBeGreaterThanOrEqual(0.3);
+
+    service.toggleSound();
+    const callsBeforeMuted = fakeCtx.createOscillator.mock.calls.length;
+    service.playNotificationTone('NEW_ORDER');
+    expect(fakeCtx.createOscillator.mock.calls.length).toBe(callsBeforeMuted);
+  });
 });

@@ -201,18 +201,58 @@ export class RestaurantV3Service {
     try {
       const ctx = getSharedAudioContext();
       if (!ctx) return;
+      const now = ctx.currentTime;
+      // Cloche de service claire et audible en cuisine (double tintement avec harmonique brillante)
+      const strikes =
+        kind === 'ORDER_READY'
+          ? [
+              { offset: 0, freq: 1046.5, harmonic: 2093, peakGain: 0.3, duration: 0.45 },
+              { offset: 0.12, freq: 1568, harmonic: 3136, peakGain: 0.3, duration: 0.5 },
+            ]
+          : [
+              { offset: 0, freq: 1318.5, harmonic: 2637, peakGain: 0.34, duration: 0.5 },
+              { offset: 0.14, freq: 1568, harmonic: 3136, peakGain: 0.34, duration: 0.55 },
+            ];
+
+      for (const strike of strikes) {
+        this.triggerBellStrike(
+          ctx,
+          now + strike.offset,
+          strike.freq,
+          strike.harmonic,
+          strike.peakGain,
+          strike.duration,
+        );
+      }
+    } catch {
+      // Ignorer si AudioContext est bloqué
+    }
+  }
+
+  /** Déclenche un tintement de cloche clair (fondamentale + harmonique d'octave). */
+  private triggerBellStrike(
+    ctx: AudioContext,
+    startTime: number,
+    freq: number,
+    harmonicFreq: number,
+    peakGain: number,
+    duration: number,
+  ): void {
+    const partials = [
+      { frequency: freq, gain: peakGain, decay: duration },
+      { frequency: harmonicFreq, gain: Number((peakGain * 0.42).toFixed(3)), decay: duration * 0.5 },
+    ];
+    for (const part of partials) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(kind === 'ORDER_READY' ? 880 : 660, ctx.currentTime);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+      osc.frequency.setValueAtTime(part.frequency, startTime);
+      gain.gain.setValueAtTime(part.gain, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + part.decay);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.25);
-    } catch {
-      // Ignorer si AudioContext est bloqué
+      osc.start(startTime);
+      osc.stop(startTime + part.decay);
     }
   }
 
