@@ -69,7 +69,7 @@ const SENEGAL_PHONE_RE =
   ],
   template: `
     <div
-      class="flex flex-col h-[calc(100dvh-5rem)] w-full max-w-full overflow-hidden bg-[#f8fafc] font-['Manrope',sans-serif]"
+      class="flex flex-col h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-5rem)] w-full max-w-full overflow-hidden bg-[#f8fafc] font-['Manrope',sans-serif]"
       data-testid="clients-v2-root"
     >
       <!-- Grille principale : 2 colonnes >= 900px, 1 colonne plein écran < 900px -->
@@ -163,7 +163,7 @@ const SENEGAL_PHONE_RE =
               tabindex="0"
               aria-label="Liste des clients"
               data-testid="directory-list"
-              class="flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden focus:outline-none pb-20 min-[900px]:pb-4"
+              class="flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden focus:outline-none pb-24 min-[900px]:pb-4"
             >
               @if (clientsService.isLoading() && clientsService.items().length === 0) {
                 <div class="p-3 space-y-2" data-testid="directory-skeleton">
@@ -197,7 +197,9 @@ const SENEGAL_PHONE_RE =
                     </div>
                     <ul role="listbox" aria-label="Clients commençant par {{ group.letter }}">
                       @for (guest of group.items; track guest.id) {
-                        <li>
+                        <li
+                          class="max-[899px]:mx-3 max-[899px]:my-2 max-[899px]:rounded-2xl max-[899px]:border max-[899px]:border-slate-200 max-[899px]:bg-white max-[899px]:shadow-sm max-[899px]:overflow-hidden flex items-center"
+                        >
                           <button
                             type="button"
                             role="option"
@@ -206,7 +208,7 @@ const SENEGAL_PHONE_RE =
                             (click)="openGuest(guest.id)"
                             (mouseenter)="clientsService.prefetchGuest(guest.id)"
                             (focus)="clientsService.prefetchGuest(guest.id)"
-                            class="w-full text-left px-4 py-2.5 flex items-center gap-3 border-b border-slate-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00666f]"
+                            class="flex-1 min-w-0 text-left px-4 py-2.5 flex items-center gap-3 min-[900px]:border-b min-[900px]:border-slate-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00666f]"
                             [class]="
                               clientsService.selectedGuestId() === guest.id && !quickCreateMode()
                                 ? 'bg-[#00666f]/10 border-l-4 border-l-[#00666f]'
@@ -250,6 +252,20 @@ const SENEGAL_PHONE_RE =
                               ></span>
                             }
                           </button>
+
+                          <!-- Action Modifier dédiée sur carte mobile (< 900px, zone tactile >= 44x44px) -->
+                          <button
+                            type="button"
+                            (click)="openGuestEdit(guest.id, $event)"
+                            [attr.data-testid]="'guest-edit-btn-' + guest.id"
+                            [attr.aria-label]="'Modifier ' + guest.fullName"
+                            title="Modifier"
+                            class="min-[900px]:hidden shrink-0 mr-2.5 w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 text-[#00666f] hover:bg-[#00666f]/10 flex items-center justify-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00666f]"
+                          >
+                            <span class="material-symbols-outlined text-[20px] leading-none" aria-hidden="true">
+                              edit
+                            </span>
+                          </button>
                         </li>
                       }
                     </ul>
@@ -284,9 +300,9 @@ const SENEGAL_PHONE_RE =
             }
           </div>
 
-          <!-- Bouton "+ Nouveau client" fixé en bas de l'annuaire -->
+          <!-- Bouton "+ Nouveau client" fixé en bas de l'annuaire sur desktop -->
           <div
-            class="p-3 border-t border-slate-200 bg-white shrink-0 fixed bottom-0 left-0 right-0 z-20 min-[900px]:static"
+            class="hidden min-[900px]:block p-3 border-t border-slate-200 bg-white shrink-0"
           >
             <app-action-button
               label="+ Nouveau client"
@@ -296,6 +312,20 @@ const SENEGAL_PHONE_RE =
               (action)="startQuickCreate()"
             ></app-action-button>
           </div>
+
+          <!-- Bouton flottant (FAB) "+ Nouveau client" sur mobile/tablette (< 900px, au-dessus de la barre de navigation) -->
+          @if (!mobileDetailOpen()) {
+            <button
+              type="button"
+              (click)="startQuickCreate()"
+              data-testid="mobile-new-client-fab"
+              aria-label="Nouveau client"
+              class="min-[900px]:hidden fixed right-4 bottom-[88px] md:bottom-6 z-30 min-h-[56px] h-14 px-5 rounded-full bg-[#00666f] hover:bg-[#004d54] text-white shadow-xl flex items-center justify-center gap-2 text-sm font-bold transition-transform active:scale-95 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00666f] cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[24px] leading-none" aria-hidden="true">add</span>
+              <span>Nouveau client</span>
+            </button>
+          }
         </aside>
 
         <!-- COLONNE DROITE : ACCUEIL / CRÉATION RAPIDE / FICHE CLIENT -->
@@ -1325,6 +1355,11 @@ export class ClientsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     this.mobileDetailOpen.set(true);
     this.clientsService.selectGuest(id);
     this.router.navigate(['/clients', id], { replaceUrl: false });
+  }
+
+  openGuestEdit(id: string, event: Event): void {
+    event.stopPropagation();
+    this.openGuest(id);
   }
 
   backToDirectoryMobile(): void {

@@ -168,4 +168,103 @@ test.describe('Clients V2 Fluide (E2E & Responsive)', () => {
     // Nettoyage (suppression réservée DIRECTION, ignorer si 403 en session Réception)
     await page.request.delete(`/api/guests/${created.id}`, { headers }).catch(() => {});
   });
+
+  test('mobile (360px) : boutons Nouveau client (>= 56px) et Modifier (>= 44x44px) visibles en clair et nuit sans scroll horizontal', async ({
+    page,
+  }) => {
+    const suffix = Date.now().toString().slice(-4);
+    const fullName = `Awa Diouf ${suffix}`;
+    const phone = `+221 77 812 ${suffix.slice(0, 2)} ${suffix.slice(2, 4)}`;
+
+    const headers = await getApiAuthHeaders(page.request, dirUser.email, dirUser.password);
+    const createRes = await page.request.post('/api/guests', {
+      headers,
+      data: { fullName, phone },
+    });
+    expect(createRes.ok()).toBe(true);
+    const created = await createRes.json();
+
+    try {
+      await page.setViewportSize({ width: 360, height: 780 });
+      await page.goto('/clients', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('directory-pane')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+
+      await page.getByTestId('directory-search').fill(suffix);
+      await expect(page.getByTestId(`guest-row-${created.id}`)).toBeVisible();
+
+      // 1. Bouton FAB "Nouveau client" visible au-dessus de la barre de navigation mobile (>= 56px)
+      const fab = page.getByTestId('mobile-new-client-fab');
+      await expect(fab).toBeVisible();
+
+      // 2. Bouton "Modifier" (icône crayon >= 44x44px) visible sur la carte client
+      const editBtn = page.getByTestId(`guest-edit-btn-${created.id}`);
+      await expect(editBtn).toBeVisible();
+
+      const lightMetrics = await page.evaluate((guestId) => {
+        const fabEl = document.querySelector('[data-testid="mobile-new-client-fab"]') as HTMLElement;
+        const navEl = document.querySelector('nav[aria-label="Navigation mobile"]') as HTMLElement | null;
+        const editEl = document.querySelector(`[data-testid="guest-edit-btn-${guestId}"]`) as HTMLElement;
+        const fabRect = fabEl.getBoundingClientRect();
+        const editRect = editEl.getBoundingClientRect();
+        const navRect = navEl ? navEl.getBoundingClientRect() : null;
+        return {
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+          fabHeight: Math.round(fabRect.height),
+          fabBottom: Math.round(fabRect.bottom),
+          navTop: navRect ? Math.round(navRect.top) : 9999,
+          editW: Math.round(editRect.width),
+          editH: Math.round(editRect.height),
+          fabColor: getComputedStyle(fabEl).color,
+          fabBg: getComputedStyle(fabEl).backgroundColor,
+          editColor: getComputedStyle(editEl).color,
+          editBg: getComputedStyle(editEl).backgroundColor,
+        };
+      }, created.id);
+
+      expect(lightMetrics.sw).toBeLessThanOrEqual(lightMetrics.cw);
+      expect(lightMetrics.fabHeight).toBeGreaterThanOrEqual(56);
+      expect(lightMetrics.fabBottom).toBeLessThanOrEqual(lightMetrics.navTop);
+      expect(lightMetrics.editW).toBeGreaterThanOrEqual(44);
+      expect(lightMetrics.editH).toBeGreaterThanOrEqual(44);
+      expect(lightMetrics.fabColor).not.toBe(lightMetrics.fabBg);
+      expect(lightMetrics.editColor).not.toBe(lightMetrics.editBg);
+
+      // 3. Bascule en mode nuit via le menu profil mobile et vérification visibilité + 0 overflow
+      await page.getByTestId('user-profile-dropdown-mobile-btn').click();
+      await page.getByTestId('theme-toggle-mobile').click();
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+
+      const darkMetrics = await page.evaluate((guestId) => {
+        const fabEl = document.querySelector('[data-testid="mobile-new-client-fab"]') as HTMLElement;
+        const editEl = document.querySelector(`[data-testid="guest-edit-btn-${guestId}"]`) as HTMLElement;
+        return {
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+          fabColor: getComputedStyle(fabEl).color,
+          fabBg: getComputedStyle(fabEl).backgroundColor,
+          editColor: getComputedStyle(editEl).color,
+          editBg: getComputedStyle(editEl).backgroundColor,
+        };
+      }, created.id);
+      expect(darkMetrics.sw).toBeLessThanOrEqual(darkMetrics.cw);
+      expect(darkMetrics.fabColor).not.toBe(darkMetrics.fabBg);
+      expect(darkMetrics.editColor).not.toBe(darkMetrics.editBg);
+
+      // 4. Clic sur le FAB "Nouveau client" -> ouvre le panneau de création rapide, puis retour
+      await fab.click();
+      await expect(page.getByTestId('quick-create-panel')).toBeVisible();
+      await page.getByTestId('mobile-back-btn').click();
+      await expect(page.getByTestId('directory-pane')).toBeVisible();
+
+      // 5. Clic sur "Modifier" de la carte client -> ouvre la fiche client avec les données du client
+      await editBtn.click();
+      await expect(page.getByTestId('client-detail-panel')).toBeVisible();
+      await expect(page.getByTestId('inline-display-fullName')).toContainText(fullName);
+      await expect(page.getByTestId('inline-display-phone')).toContainText(phone);
+    } finally {
+      await page.request.delete(`/api/guests/${created.id}`, { headers }).catch(() => {});
+    }
+  });
 });

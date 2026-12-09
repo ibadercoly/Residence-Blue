@@ -156,4 +156,15 @@ describe('ClientsPageComponent (V2 Fluide)', () => {
     } as unknown as KeyboardEvent);
     expect(openSpy).toHaveBeenCalledWith('g-1');
   });
+
+  it('devrait ouvrir la fiche client sans propagation lors du clic sur Modifier mobile', () => {
+    const stopPropagation = jest.fn();
+    const openSpy = jest.spyOn(component, 'openGuest');
+    component.openGuestEdit('g-2', { stopPropagation } as unknown as Event);
+
+    expect(stopPropagation).toHaveBeenCalled();
+    expect(openSpy).toHaveBeenCalledWith('g-2');
+    expect(component.mobileDetailOpen()).toBe(true);
+    expect(component.quickCreateMode()).toBe(false);
+  });
 });
