@@ -149,12 +149,16 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
           }
         </main>
       } @else {
-      <!-- 1. Barre du haut (72 px, fond principal) -->
+      <!-- 1. Barre du haut (>= 72 px, 3 zones Flexbox distinctes, wrap propre si écran étroit) -->
       <header
-        class="min-h-[72px] min-[1024px]:h-[72px] shrink-0 bg-primary text-on-primary px-3 lg:px-5 flex flex-wrap min-[1024px]:flex-nowrap items-center justify-between gap-2 max-[1023px]:py-2 max-w-full"
+        class="min-h-[72px] shrink-0 bg-primary text-on-primary px-2.5 2xl:px-5 py-2.5 flex flex-wrap items-center justify-between gap-x-2.5 2xl:gap-x-6 gap-y-2.5 max-w-full"
         data-testid="cuisine-topbar"
       >
-        <div class="flex items-center gap-2.5 min-w-0">
+        <!-- ZONE GAUCHE : toque, titre "Cuisine" et heure HH:mm -->
+        <div
+          class="flex items-center gap-1.5 2xl:gap-2 shrink-0 whitespace-nowrap"
+          data-testid="cuisine-header-left"
+        >
           @if (isKitchenOnly()) {
             <button
               type="button"
@@ -166,10 +170,10 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">menu</span>
             </button>
           }
-          <span class="material-symbols-outlined text-[26px] shrink-0" aria-hidden="true">chef_hat</span>
-          <h1 class="text-xl font-bold tracking-tight whitespace-nowrap">Cuisine</h1>
+          <span class="material-symbols-outlined text-[22px] 2xl:text-[26px] shrink-0" aria-hidden="true">chef_hat</span>
+          <h1 class="text-base 2xl:text-xl font-bold tracking-tight whitespace-nowrap shrink-0">Cuisine</h1>
           <span
-            class="text-xl font-bold tabular-nums px-2.5 py-1 rounded-xl bg-on-primary/15 whitespace-nowrap"
+            class="text-sm 2xl:text-xl font-bold tabular-nums px-2 2xl:px-2.5 py-1 rounded-xl bg-on-primary/15 whitespace-nowrap shrink-0"
             data-testid="cuisine-clock"
             aria-label="Heure actuelle"
           >
@@ -177,8 +181,12 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
           </span>
         </div>
 
-        <!-- Filtres par type -->
-        <nav class="flex flex-wrap items-center gap-1.5 max-w-full" aria-label="Filtrer les commandes">
+        <!-- ZONE CENTRE : filtres par type -->
+        <nav
+          class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 2xl:gap-2.5 shrink-0 max-w-full"
+          aria-label="Filtrer les commandes"
+          data-testid="cuisine-header-filters"
+        >
           @for (f of filters; track f.id) {
             <button
               type="button"
@@ -187,8 +195,8 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
               [attr.aria-pressed]="activeFilter() === f.id"
               [class]="
                 activeFilter() === f.id
-                  ? 'min-h-[44px] px-3 rounded-xl bg-on-primary text-primary font-bold text-sm whitespace-nowrap focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60'
-                  : 'min-h-[44px] px-3 rounded-xl bg-on-primary/15 text-on-primary font-semibold text-sm whitespace-nowrap hover:bg-on-primary/25 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60'
+                  ? 'min-h-[44px] px-2 2xl:px-3.5 rounded-xl bg-on-primary text-primary font-bold text-xs 2xl:text-sm whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60'
+                  : 'min-h-[44px] px-2 2xl:px-3.5 rounded-xl bg-on-primary/15 text-on-primary font-semibold text-xs 2xl:text-sm whitespace-nowrap shrink-0 hover:bg-on-primary/25 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60'
               "
             >
               {{ f.label }}
@@ -196,10 +204,13 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
           }
         </nav>
 
-        <!-- Compteur, SSE, Son, Mode nuit -->
-        <div class="flex flex-wrap items-center gap-2 max-w-full">
+        <!-- ZONE DROITE : compteur, SSE, Son, Mode nuit, Terminer ma journée -->
+        <div
+          class="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 shrink-0 max-w-full"
+          data-testid="cuisine-header-right"
+        >
           <span
-            class="px-3 py-1.5 rounded-xl bg-on-primary/15 font-bold text-sm whitespace-nowrap"
+            class="px-2 2xl:px-2.5 py-1.5 rounded-xl bg-on-primary/15 font-bold text-xs 2xl:text-[13px] whitespace-nowrap shrink-0"
             data-testid="cuisine-active-count"
           >
             {{ activeOrdersCount() }}
@@ -208,7 +219,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
 
           @if (restaurant.sseConnected() && restaurant.isOnline()) {
             <span
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-sm whitespace-nowrap"
+              class="inline-flex items-center gap-1.5 px-2 2xl:px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs 2xl:text-[13px] whitespace-nowrap shrink-0"
               data-testid="cuisine-sse-status"
               role="status"
             >
@@ -217,7 +228,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
             </span>
           } @else {
             <span
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-error text-on-error font-bold text-sm whitespace-nowrap"
+              class="inline-flex items-center gap-1.5 px-2 2xl:px-2.5 py-1.5 rounded-xl bg-error text-on-error font-bold text-xs 2xl:text-[13px] whitespace-nowrap shrink-0"
               data-testid="cuisine-sse-status"
               role="alert"
             >
@@ -231,9 +242,9 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
             (click)="restaurant.toggleSound()"
             [attr.aria-pressed]="restaurant.soundEnabled()"
             data-testid="cuisine-sound-toggle"
-            class="min-h-[44px] px-3 rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary font-bold text-sm inline-flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
+            class="min-h-[44px] px-2 2xl:px-2.5 rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary font-bold text-xs 2xl:text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
           >
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+            <span class="material-symbols-outlined text-[18px] 2xl:text-[20px]" aria-hidden="true">
               {{ restaurant.soundEnabled() ? 'volume_up' : 'volume_off' }}
             </span>
             <span>Son</span>
@@ -246,7 +257,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
             [attr.aria-label]="isDarkMode() ? 'Passer au mode clair' : 'Passer au mode nuit'"
             [attr.aria-pressed]="isDarkMode()"
             [title]="isDarkMode() ? 'Mode clair' : 'Mode nuit'"
-            class="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary font-bold text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
+            class="min-h-[44px] min-w-[44px] px-2 2xl:px-2.5 rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary font-bold text-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
           >
             <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
               {{ isDarkMode() ? 'light_mode' : 'dark_mode' }}
@@ -258,7 +269,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
               type="button"
               (click)="openEndMyDayModal()"
               data-testid="btn-end-my-day"
-              class="min-h-[44px] px-3 rounded-xl bg-on-primary/20 hover:bg-on-primary/30 text-on-primary border border-on-primary/40 font-bold text-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
+              class="min-h-[44px] px-2 2xl:px-2.5 rounded-xl bg-on-primary/20 hover:bg-on-primary/30 text-on-primary border border-on-primary/40 font-bold text-xs 2xl:text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary/60"
             >
               <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
               <span>Terminer ma journée</span>
