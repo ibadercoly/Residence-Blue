@@ -99,7 +99,7 @@ test.describe('Écran Cuisine (/cuisine) : refonte UI panneau plat manquant', ()
       await cookPage.getByTestId('cuisine-filter-TABLE').click();
       const queueCard = cookPage.getByTestId(`cuisine-queue-card-${createdOrder.id}`);
       const activeDest = cookPage.getByTestId('cuisine-active-destination');
-      await expect(queueCard.or(activeDest)).toBeVisible({ timeout: 10000 });
+      await expect(queueCard.or(activeDest).first()).toBeVisible({ timeout: 10000 });
       if (await queueCard.isVisible().catch(() => false)) {
         await queueCard.click();
       }
@@ -258,6 +258,119 @@ test.describe('Écran Cuisine (/cuisine) : refonte UI panneau plat manquant', ()
     } finally {
       await cookContext.close();
       await assistantContext.close();
+    }
+  });
+
+  test('mobile (360px) : boutons "Oui, tout est là" et "Il manque un plat" empilés à 100% visibles sans coupure, ouverture du panneau, et côte à côte sur PC (1280px)', async ({
+    browser,
+    request,
+  }) => {
+    const assistantHeaders = await getApiAuthHeaders(
+      request,
+      assistantUser.email,
+      assistantUser.password,
+    );
+    const catalogRes = await request.get('/api/restaurant/catalog', {
+      headers: assistantHeaders,
+    });
+    expect(catalogRes.ok()).toBe(true);
+    const catalog = await catalogRes.json();
+    const kitchenProducts = (catalog.products || []).filter(
+      (p: any) => p.status === 'AVAILABLE' && (p.prepStation || 'CUISINE') === 'CUISINE',
+    );
+    expect(kitchenProducts.length).toBeGreaterThanOrEqual(2);
+
+    const createOrderRes = await request.post('/api/restaurant/orders', {
+      headers: assistantHeaders,
+      data: {
+        destinationType: 'TABLE',
+        tableLabel: `${tablePrefix} Mobile`,
+        items: kitchenProducts.slice(0, 4).map((p: any) => ({ productId: p.id, quantity: 1 })),
+      },
+    });
+    expect(createOrderRes.status()).toBe(201);
+    const createdOrder = await createOrderRes.json();
+
+    const cookContext = await browser.newContext({ viewport: { width: 360, height: 800 } });
+    const cookPage = await cookContext.newPage();
+
+    try {
+      await signInAndWait(cookPage, cookUser, '**/cuisine');
+
+      await cookPage.getByTestId('cuisine-filter-TABLE').click();
+      const queueCard = cookPage.getByTestId(`cuisine-queue-card-${createdOrder.id}`);
+      const activeDest = cookPage.getByTestId('cuisine-active-destination');
+      await expect(queueCard.or(activeDest).first()).toBeVisible({ timeout: 10000 });
+      if (await queueCard.isVisible().catch(() => false)) {
+        await queueCard.click();
+      }
+      await expect(activeDest).toContainText(`${tablePrefix} Mobile`, { timeout: 10000 });
+
+      const allBtn = cookPage.getByTestId('cuisine-btn-all-available');
+      const missingBtn = cookPage.getByTestId('cuisine-btn-missing-dish');
+      await expect(allBtn).toBeVisible();
+      await expect(missingBtn).toBeVisible();
+
+      const mobileMetrics = await cookPage.evaluate(() => {
+        const panel = document
+          .querySelector('[data-testid="cuisine-detail-panel"]')
+          ?.getBoundingClientRect();
+        const container = document
+          .querySelector('[data-testid="cuisine-accept-actions"]')
+          ?.getBoundingClientRect();
+        const all = document
+          .querySelector('[data-testid="cuisine-btn-all-available"]')
+          ?.getBoundingClientRect();
+        const missing = document
+          .querySelector('[data-testid="cuisine-btn-missing-dish"]')
+          ?.getBoundingClientRect();
+        return {
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          stackedVertically: Boolean(all && missing) && (missing?.top ?? 0) >= (all?.bottom ?? 0) - 1,
+          allFullWidth: Boolean(all && container) && Math.abs((all?.width ?? 0) - (container?.width ?? 0)) <= 2,
+          missingFullWidth:
+            Boolean(missing && container) && Math.abs((missing?.width ?? 0) - (container?.width ?? 0)) <= 2,
+          allInsidePanel: Boolean(all && panel) && (all?.bottom ?? 9999) <= (panel?.bottom ?? 0) + 1,
+          missingInsidePanel:
+            Boolean(missing && panel) && (missing?.bottom ?? 9999) <= (panel?.bottom ?? 0) + 1,
+        };
+      });
+
+      expect(mobileMetrics.overflowX).toBeLessThanOrEqual(0);
+      expect(mobileMetrics.stackedVertically).toBe(true);
+      expect(mobileMetrics.allFullWidth).toBe(true);
+      expect(mobileMetrics.missingFullWidth).toBe(true);
+      expect(mobileMetrics.allInsidePanel).toBe(true);
+      expect(mobileMetrics.missingInsidePanel).toBe(true);
+
+      // Cliquer sur "Il manque un plat" ouvre bien le panneau de signalement sur mobile
+      await missingBtn.click();
+      await expect(cookPage.getByTestId('cuisine-missing-panel')).toBeVisible();
+      await expect(cookPage.getByTestId('cuisine-missing-dishes-list')).toBeVisible();
+      await cookPage.getByTestId('cuisine-missing-close').click();
+      await expect(cookPage.getByTestId('cuisine-missing-panel')).toBeHidden();
+
+      // Sur PC (1280px), les 2 boutons restent côte à côte
+      await cookPage.setViewportSize({ width: 1280, height: 800 });
+      await expect(allBtn).toBeVisible();
+      await expect(missingBtn).toBeVisible();
+      const desktopMetrics = await cookPage.evaluate(() => {
+        const all = document
+          .querySelector('[data-testid="cuisine-btn-all-available"]')
+          ?.getBoundingClientRect();
+        const missing = document
+          .querySelector('[data-testid="cuisine-btn-missing-dish"]')
+          ?.getBoundingClientRect();
+        return {
+          sideBySide:
+            Boolean(all && missing) &&
+            Math.abs((all?.top ?? 0) - (missing?.top ?? 0)) <= 4 &&
+            (missing?.left ?? 0) >= (all?.right ?? 0) - 1,
+        };
+      });
+      expect(desktopMetrics.sideBySide).toBe(true);
+    } finally {
+      await cookContext.close();
     }
   });
 });

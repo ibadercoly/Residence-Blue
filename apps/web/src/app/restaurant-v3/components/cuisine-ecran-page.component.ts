@@ -70,8 +70,8 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
     <div
       [class]="
         isKitchenOnly()
-          ? 'h-[100dvh] w-full overflow-hidden flex flex-col bg-surface text-on-surface select-none'
-          : 'h-[calc(100dvh-5rem)] max-md:h-[calc(100dvh-10rem)] w-full overflow-hidden flex flex-col bg-surface text-on-surface select-none md:rounded-2xl md:border md:border-outline-variant/40'
+          ? 'h-[100dvh] max-md:h-auto max-md:min-h-[100dvh] w-full overflow-hidden max-md:overflow-y-auto flex flex-col bg-surface text-on-surface select-none'
+          : 'h-[calc(100dvh-5rem)] max-md:h-auto max-md:min-h-[calc(100dvh-10rem)] w-full overflow-hidden max-md:overflow-y-auto flex flex-col bg-surface text-on-surface select-none md:rounded-2xl md:border md:border-outline-variant/40'
       "
       data-testid="cuisine-ecran-root"
     >
@@ -348,7 +348,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
       }
 
       <!-- Corps principal : colonne gauche (360 px) + panneau droit -->
-      <div class="flex-1 min-h-0 flex max-[900px]:flex-col gap-4 p-4 overflow-hidden">
+      <div class="flex-1 min-h-0 flex max-[900px]:flex-col gap-4 max-md:gap-3 p-4 max-md:p-2.5 overflow-hidden max-md:overflow-visible">
         <!-- 2. Colonne de gauche (360 px en paysage, sous le panneau droit en portrait) -->
         <aside
           class="min-[1150px]:w-[360px] min-[900px]:w-[280px] shrink-0 max-[900px]:order-2 flex flex-col gap-3 min-h-0 overflow-hidden bg-surface-container-low rounded-2xl p-4 border border-outline-variant/40"
@@ -438,7 +438,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
 
         <!-- 3. Panneau de droite : commande en cours de traitement -->
         <section
-          class="flex-1 min-w-0 min-h-0 max-[900px]:order-1 bg-surface-container-lowest rounded-2xl p-5 lg:p-6 border border-outline-variant/40 flex flex-col justify-between gap-4 overflow-hidden"
+          class="flex-1 min-w-0 min-h-0 max-md:flex-none max-md:max-h-[calc(100dvh-1rem)] max-[900px]:order-1 bg-surface-container-lowest rounded-2xl p-5 max-md:p-3.5 lg:p-6 border border-outline-variant/40 flex flex-col justify-between gap-4 max-md:gap-3 overflow-hidden"
           aria-label="Commande sélectionnée"
           data-testid="cuisine-detail-panel"
         >
@@ -465,17 +465,17 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
             @let order = activeOrder()!;
 
             <!-- En-tête commande + frise 1. Accepter, 2. Préparer, 3. Prête -->
-            <div class="shrink-0 flex flex-col gap-3">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex items-center gap-3 min-w-0">
+            <div class="shrink-0 flex flex-col gap-3 max-md:gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-3 max-md:gap-2">
+                <div class="flex items-center gap-3 max-md:gap-2 min-w-0">
                   <span
-                    class="material-symbols-outlined text-[44px] text-primary shrink-0"
+                    class="material-symbols-outlined text-[44px] max-md:text-[30px] text-primary shrink-0"
                     aria-hidden="true"
                   >
                     {{ destinationIcon(order) }}
                   </span>
                   <h2
-                    class="text-[52px] max-[900px]:text-[34px] leading-[1.08] font-bold text-on-surface truncate"
+                    class="text-[52px] max-[900px]:text-[34px] max-md:text-[26px] leading-[1.08] font-bold text-on-surface truncate"
                     data-testid="cuisine-active-destination"
                   >
                     {{ destinationLabel(order) }}
@@ -496,7 +496,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                     </span>
                   }
                   <span
-                    class="px-4 py-2 rounded-full bg-surface-container text-on-surface-variant text-lg font-bold shrink-0"
+                    class="px-4 max-md:px-3 py-2 max-md:py-1 rounded-full bg-surface-container text-on-surface-variant text-lg max-md:text-sm font-bold shrink-0"
                     data-testid="cuisine-active-received"
                   >
                     Reçue il y a {{ waitMinutes(order) }} min
@@ -506,7 +506,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
 
               <!-- Frise 1. Accepter, 2. Préparer, 3. Prête -->
               <ol
-                class="grid grid-cols-3 gap-3"
+                class="grid grid-cols-3 gap-3 max-md:gap-1.5"
                 aria-label="Étapes de préparation"
                 data-testid="cuisine-active-timeline"
               >
@@ -639,18 +639,18 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                 </div>
               </div>
             } @else {
-              <!-- Liste des plats normale (taille dynamique >= 24px si > 6 lignes, zéro défilement) -->
+              <!-- Liste des plats normale (défilement interne sur mobile pour garder les boutons fixes en bas) -->
               <ul
-                class="flex-1 min-h-0 flex flex-col justify-center gap-2.5 overflow-hidden"
+                class="flex-1 min-h-0 max-md:max-h-[30dvh] max-md:justify-start max-md:overflow-y-auto flex flex-col justify-center gap-2.5 overflow-hidden pr-1"
                 data-testid="cuisine-active-dishes"
               >
                 @for (line of order.items; track line.id) {
                   <li
-                    class="flex items-center gap-4 min-w-0"
+                    class="flex items-center gap-4 max-md:gap-3 min-w-0 shrink-0"
                     [attr.data-testid]="'cuisine-active-line-' + line.id"
                   >
                     <span
-                      class="w-12 h-12 rounded-full bg-primary text-on-primary text-2xl font-bold flex items-center justify-center shrink-0"
+                      class="w-12 h-12 max-md:w-10 max-md:h-10 rounded-full bg-primary text-on-primary text-2xl max-md:text-lg font-bold flex items-center justify-center shrink-0"
                     >
                       {{ line.quantity }}
                     </span>
@@ -659,22 +659,22 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                         [style.fontSize.px]="dishFontSizePx(order.items.length)"
                         [class]="
                           line.isUnavailable
-                            ? 'font-bold leading-tight line-through text-error'
-                            : 'font-bold leading-tight text-on-surface'
+                            ? 'font-bold leading-tight line-through text-error max-md:!text-xl'
+                            : 'font-bold leading-tight text-on-surface max-md:!text-xl'
                         "
                       >
                         {{ line.name }}
                       </span>
                       @if (line.notes) {
                         <span
-                          class="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-lg font-bold"
+                          class="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-lg max-md:text-sm font-bold"
                         >
                           {{ line.notes }}
                         </span>
                       }
                       @if (line.isUnavailable) {
                         <span
-                          class="px-3 py-1 rounded-full bg-error-container text-on-error-container text-lg font-bold"
+                          class="px-3 py-1 rounded-full bg-error-container text-on-error-container text-lg max-md:text-sm font-bold"
                         >
                           Indisponible
                         </span>
@@ -685,20 +685,23 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
               </ul>
 
               <!-- Actions selon les 3 états -->
-              <div class="shrink-0 flex flex-col gap-3">
+              <div class="shrink-0 flex flex-col gap-3 max-md:gap-2">
                 @if (isAcceptableOrder(order)) {
                   @if (acceptStep() === 'ASK') {
-                    <p class="text-2xl font-bold text-on-surface">
+                    <p class="text-2xl max-md:text-lg font-bold text-on-surface">
                       Avez-vous tous les plats ?
                     </p>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div
+                      class="flex flex-col md:flex-row gap-2.5 md:gap-4 w-full"
+                      data-testid="cuisine-accept-actions"
+                    >
                       <button
                         type="button"
                         (click)="acceptStep.set('DURATION')"
                         data-testid="cuisine-btn-all-available"
-                        class="h-[84px] rounded-2xl bg-primary text-on-primary font-bold text-[26px] inline-flex items-center justify-center gap-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50"
+                        class="w-full md:flex-1 min-h-[56px] h-[56px] md:h-[84px] px-4 rounded-xl md:rounded-2xl bg-primary text-on-primary font-bold text-lg md:text-[26px] inline-flex items-center justify-center gap-2.5 md:gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50"
                       >
-                        <span class="material-symbols-outlined text-[32px]" aria-hidden="true">
+                        <span class="material-symbols-outlined text-[24px] md:text-[32px]" aria-hidden="true">
                           check_circle
                         </span>
                         Oui, tout est là
@@ -707,9 +710,9 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                         type="button"
                         (click)="openMissingPanel()"
                         data-testid="cuisine-btn-missing-dish"
-                        class="h-[84px] rounded-2xl border-2 border-error text-error bg-surface-container-lowest font-bold text-[26px] inline-flex items-center justify-center gap-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-error/40"
+                        class="w-full md:flex-1 min-h-[56px] h-[56px] md:h-[84px] px-4 rounded-xl md:rounded-2xl border-2 border-error text-error bg-surface-container-lowest font-bold text-lg md:text-[26px] inline-flex items-center justify-center gap-2.5 md:gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-error/40"
                       >
-                        <span class="material-symbols-outlined text-[32px]" aria-hidden="true">
+                        <span class="material-symbols-outlined text-[24px] md:text-[32px]" aria-hidden="true">
                           error_outline
                         </span>
                         Il manque un plat
@@ -1333,7 +1336,7 @@ export class CuisineEcranPageComponent implements OnInit, OnDestroy {
   timelineStepClass(order: RestaurantOrderV3, step: 1 | 2 | 3): string {
     const current = this.isReadyOrder(order) ? 3 : this.isInPreparationOrder(order) ? 2 : 1;
     const base =
-      'min-h-[44px] px-3 py-2 rounded-xl text-center text-lg font-bold flex items-center justify-center ';
+      'min-h-[44px] max-md:min-h-[36px] px-3 max-md:px-1.5 py-2 max-md:py-1 rounded-xl text-center text-lg max-md:text-xs font-bold flex items-center justify-center whitespace-nowrap ';
     if (step === current) {
       if (step === 3) return base + 'bg-emerald-600 text-white';
       return base + 'bg-primary text-on-primary';
