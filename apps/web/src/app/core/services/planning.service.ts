@@ -23,7 +23,8 @@ import {
   PlanningReservation,
   PlanningFilterType,
   PlanningDailyMetrics,
-  ReservationStatusType
+  ReservationStatusType,
+  isInactivePlanningStatus,
 } from '../models/planning.model';
 
 @Injectable({
@@ -396,22 +397,24 @@ export class PlanningService implements OnDestroy {
   /** 3 chiffres clés du jour (Arrivées aujourd'hui, Départs aujourd'hui, Chambres libres) */
   readonly dailyMetrics = computed<PlanningDailyMetrics>(() => {
     const todayIso = this.todayIso();
-    const all = this.allReservations();
+    const active = this.allReservations().filter((r) => !isInactivePlanningStatus(r.status));
 
-    // Arrivées aujourd'hui : checkInDate === today
-    const arrivalsToday = all.filter(r => r.checkInDate === todayIso).length;
+    // Arrivées aujourd'hui (hors séjours déjà clôturés ou annulés)
+    const arrivalsToday = active.filter((r) => r.checkInDate === todayIso).length;
 
-    // Départs aujourd'hui : checkOutDate === today ou status === 'DEPART_AUJ'
-    const departuresToday = all.filter(r => r.checkOutDate === todayIso || r.status === 'DEPART_AUJ').length;
+    // Départs aujourd'hui encore en cours (hors séjours déjà clôturés ou annulés)
+    const departuresToday = active.filter(
+      (r) => r.checkOutDate === todayIso || r.status === 'DEPART_AUJ',
+    ).length;
 
-    // Chambres occupées aujourd'hui (hors départs déjà libérés)
+    // Chambres occupées aujourd'hui (hors départs déjà libérés, clôturés ou annulés)
     const occupiedTodaySet = new Set(
-      all
-        .filter(r => {
+      active
+        .filter((r) => {
           if (r.status === 'DEPART_AUJ' || r.status === 'CHECKOUT') return false;
           return r.checkInDate <= todayIso && r.checkOutDate > todayIso;
         })
-        .map(r => r.roomNumber)
+        .map((r) => r.roomNumber),
     );
 
     const freeRoomsToday = Math.max(0, this.catalogRooms.length - occupiedTodaySet.size);
@@ -419,7 +422,7 @@ export class PlanningService implements OnDestroy {
     return {
       arrivalsToday,
       departuresToday,
-      freeRoomsToday
+      freeRoomsToday,
     };
   });
 
@@ -430,11 +433,11 @@ export class PlanningService implements OnDestroy {
 
     const weekStartIso = days[0].dateIso;
     const weekEndIso = days[days.length - 1].dateIso;
-    const all = this.allReservations();
+    const active = this.allReservations().filter((r) => !isInactivePlanningStatus(r.status));
 
     return this.catalogRooms.map(room => {
-      // Trouver les réservations qui intersectent la semaine courante
-      const roomReservations = all
+      // Trouver les réservations actives qui intersectent la semaine courante
+      const roomReservations = active
         .filter(r => r.roomNumber === room.number)
         .filter(r => !(r.checkOutDate <= weekStartIso || r.checkInDate > weekEndIso))
         .map(r => {
@@ -501,7 +504,17 @@ export class PlanningService implements OnDestroy {
       id: res.id,
       guestName: res.guestName,
       status: res.status,
-      statusBadge: res.statusLabel || (res.status === 'EN_SEJOUR' ? 'En séjour' : res.status === 'CONFIRME' ? 'Confirmée' : 'Départ aujourd\'hui'),
+      statusBadge:
+        res.statusLabel ||
+        (res.status === 'EN_SEJOUR'
+          ? 'En séjour'
+          : res.status === 'CONFIRME'
+            ? 'Confirmée'
+            : res.status === 'TERMINE' || res.status === 'CHECKED_OUT'
+              ? 'Terminé'
+              : res.status === 'ANNULE' || res.status === 'CANCELLED'
+                ? 'Annulée'
+                : "Départ aujourd'hui"),
       roomNumber: res.roomNumber,
       roomCategory: room ? `Chambre ${room.number} • ${room.category}` : `Chambre ${res.roomNumber}`,
       roomDescription: room?.description || '',

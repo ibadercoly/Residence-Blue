@@ -5,7 +5,10 @@ import { addDaysToIso } from '../../core/utils/dakar-date.util';
 import { ReservationModalService } from '../../core/services/reservation-modal.service';
 import { RoomsService } from '../../core/services/rooms.service';
 import { NetworkService } from '../../core/offline/network.service';
-import { ReservationStatusType } from '../../core/models/planning.model';
+import {
+  ReservationStatusType,
+  isInactivePlanningStatus,
+} from '../../core/models/planning.model';
 import { formatFcfa } from '@residence-blue/shared';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { ActionButtonComponent } from '../../shared/components/action-button/action-button.component';
@@ -831,12 +834,30 @@ export class PlanningPageComponent {
     const todayIso = this.planningService.todayIso();
     const currentDayIso = days[dayIndex]?.dateIso || todayIso;
     const isTodayColumn = currentDayIso === todayIso;
-    const all = this.planningService.allReservations();
+    // Exclure les réservations déjà clôturées (TERMINE / CHECKED_OUT) ou annulées
+    const active = this.planningService
+      .allReservations()
+      .filter((r) => !isInactivePlanningStatus(r.status));
 
-    const arrivals = all.filter(r => r.checkInDate === currentDayIso);
-    const departures = all.filter(r => r.checkOutDate === currentDayIso || (r.status === 'DEPART_AUJ' && isTodayColumn));
-    const staying = all.filter(r => {
-      if (r.checkInDate === currentDayIso || r.checkOutDate === currentDayIso) return false;
+    // Arrivées : clients attendus ce jour-là dont le check-in n'a pas encore été fait
+    const arrivals = active.filter(
+      (r) =>
+        r.checkInDate === currentDayIso &&
+        r.status !== 'EN_SEJOUR' &&
+        r.status !== 'DEPART_AUJ' &&
+        r.status !== 'CHECKOUT',
+    );
+    const departures = active.filter(
+      (r) => r.checkOutDate === currentDayIso || (r.status === 'DEPART_AUJ' && isTodayColumn),
+    );
+    // En séjour : clients présents ce jour-là (y compris arrivés aujourd'hui et déjà check-in)
+    const staying = active.filter((r) => {
+      if (r.checkOutDate === currentDayIso || (r.status === 'DEPART_AUJ' && isTodayColumn)) {
+        return false;
+      }
+      if (r.checkInDate === currentDayIso) {
+        return r.status === 'EN_SEJOUR';
+      }
       return r.checkInDate < currentDayIso && r.checkOutDate > currentDayIso;
     });
 
@@ -938,6 +959,12 @@ export class PlanningPageComponent {
       case 'DEPART_AUJ':
       case 'CHECKOUT':
         return 'bg-amber-100 text-amber-950 border border-amber-300';
+      case 'TERMINE':
+      case 'CHECKED_OUT':
+        return 'bg-slate-100 text-slate-700 border border-slate-300';
+      case 'ANNULE':
+      case 'CANCELLED':
+        return 'bg-rose-50 text-rose-800 border border-rose-200';
       case 'CONFIRME':
       case 'ARRIVEE_AUJ':
       default:

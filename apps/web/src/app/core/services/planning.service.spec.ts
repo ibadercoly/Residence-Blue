@@ -673,4 +673,49 @@ describe('PlanningService', () => {
     });
   });
 
+  it('devrait exclure les réservations TERMINE et ANNULE des chiffres du jour et de la grille active', () => {
+    const beforeMetrics = service.dailyMetrics();
+    service.allReservations.update((list) => [
+      ...list,
+      {
+        id: 'res-106-termine',
+        guestName: 'Client Déjà Parti',
+        roomNumber: '106',
+        startDayIndex: 0,
+        durationDays: 2,
+        checkInDate: '2026-11-10',
+        checkOutDate: '2026-11-12',
+        status: 'TERMINE',
+        statusLabel: 'Terminé',
+        nights: 2,
+        totalFcfa: 170000,
+        remainingFcfa: 0,
+      },
+      {
+        id: 'res-302-annule',
+        guestName: 'Client Annulé',
+        roomNumber: '302',
+        startDayIndex: 0,
+        durationDays: 1,
+        checkInDate: '2026-11-10',
+        checkOutDate: '2026-11-11',
+        status: 'ANNULE',
+        statusLabel: 'Annulée',
+        nights: 1,
+        totalFcfa: 90000,
+        remainingFcfa: 0,
+      },
+    ]);
+
+    const afterMetrics = service.dailyMetrics();
+    expect(afterMetrics.arrivalsToday).toBe(beforeMetrics.arrivalsToday);
+    expect(afterMetrics.departuresToday).toBe(beforeMetrics.departuresToday);
+    expect(afterMetrics.freeRoomsToday).toBe(beforeMetrics.freeRoomsToday);
+
+    const room106 = service.roomsWithWeekReservations().find((r) => r.number === '106');
+    const room302 = service.roomsWithWeekReservations().find((r) => r.number === '302');
+    expect(room106?.reservations).toHaveLength(0);
+    expect(room302?.reservations).toHaveLength(0);
+  });
+
 });

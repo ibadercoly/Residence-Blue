@@ -140,4 +140,77 @@ describe('PlanningPageComponent', () => {
     expect(offlineComp.networkService.isOnline()).toBe(true);
   });
 
+  it('classe correctement Arrivées, En séjour et exclut TERMINE/ANNULE dans la vue mobile', () => {
+    const todayIso = service.todayIso();
+    const parts = todayIso.split('-').map(Number);
+    const tomorrow = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1))
+      .toISOString()
+      .slice(0, 10);
+    const yesterday = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 1))
+      .toISOString()
+      .slice(0, 10);
+
+    service.allReservations.set([
+      {
+        id: 'res-confirme-auj',
+        guestName: 'Client Attendu',
+        roomNumber: '101',
+        startDayIndex: 0,
+        durationDays: 2,
+        checkInDate: todayIso,
+        checkOutDate: tomorrow,
+        status: 'CONFIRME',
+        nights: 1,
+        totalFcfa: 50000,
+        remainingFcfa: 50000,
+      },
+      {
+        id: 'res-checkin-auj',
+        guestName: 'Client Déjà Arrivé',
+        roomNumber: '102',
+        startDayIndex: 0,
+        durationDays: 2,
+        checkInDate: todayIso,
+        checkOutDate: tomorrow,
+        status: 'EN_SEJOUR',
+        nights: 1,
+        totalFcfa: 50000,
+        remainingFcfa: 0,
+      },
+      {
+        id: 'res-termine-auj',
+        guestName: 'Client Clôturé',
+        roomNumber: '103',
+        startDayIndex: 0,
+        durationDays: 2,
+        checkInDate: todayIso,
+        checkOutDate: tomorrow,
+        status: 'TERMINE',
+        nights: 1,
+        totalFcfa: 50000,
+        remainingFcfa: 0,
+      },
+      {
+        id: 'res-depart-auj',
+        guestName: 'Client Départ',
+        roomNumber: '104',
+        startDayIndex: 0,
+        durationDays: 1,
+        checkInDate: yesterday,
+        checkOutDate: todayIso,
+        status: 'DEPART_AUJ',
+        nights: 1,
+        totalFcfa: 50000,
+        remainingFcfa: 0,
+      },
+    ]);
+
+    component.selectedMobileDayIndex.set(0);
+    const sections = component.mobileSectionReservations();
+
+    expect(sections.arrivals.map((r) => r.id)).toEqual(['res-confirme-auj']);
+    expect(sections.staying.map((r) => r.id)).toEqual(['res-checkin-auj']);
+    expect(sections.departures.map((r) => r.id)).toEqual(['res-depart-auj']);
+  });
+
 });

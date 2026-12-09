@@ -14,7 +14,29 @@ export interface PlanningDay {
   dateIso: string; // '2026-11-10'
 }
 
-export type ReservationStatusType = 'CHECKOUT' | 'EN_SEJOUR' | 'CONFIRME' | 'ARRIVEE_AUJ' | 'CONFLIT' | 'DEPART_AUJ';
+export type ReservationStatusType =
+  | 'CHECKOUT'
+  | 'CHECKED_OUT'
+  | 'TERMINE'
+  | 'ANNULE'
+  | 'CANCELLED'
+  | 'OPTION'
+  | 'EN_SEJOUR'
+  | 'CONFIRME'
+  | 'ARRIVEE_AUJ'
+  | 'CONFLIT'
+  | 'DEPART_AUJ';
+
+/** Retourne true si la réservation est clôturée (check-out effectué) ou annulée. */
+export function isInactivePlanningStatus(status?: string | null): boolean {
+  const upper = (status || '').toUpperCase();
+  return (
+    upper === 'TERMINE' ||
+    upper === 'CHECKED_OUT' ||
+    upper === 'ANNULE' ||
+    upper === 'CANCELLED'
+  );
+}
 
 export interface PlanningReservation {
   id: string;
