@@ -519,41 +519,72 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
             <!-- Liste des plats (ou sélection plats indisponibles si acceptStep === 'MISSING') -->
             @if (isAcceptableOrder(order) && acceptStep() === 'MISSING') {
               <div
-                class="flex-1 min-h-0 flex flex-col justify-between gap-3 overflow-hidden"
+                class="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto"
                 data-testid="cuisine-missing-panel"
               >
-                <div class="flex flex-col gap-2 min-h-0 overflow-hidden">
-                  <p class="text-xl font-bold text-error">
+                <!-- 1. En-tête du panneau : titre en rouge + bouton fermer (X) -->
+                <div class="shrink-0 flex items-center justify-between gap-3">
+                  <p
+                    class="text-lg sm:text-xl font-bold text-error leading-snug"
+                    data-testid="cuisine-missing-title"
+                  >
                     Cochez le ou les plats indisponibles :
                   </p>
-                  <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5 overflow-hidden">
-                    @for (line of order.items; track line.id) {
-                      <button
-                        type="button"
-                        (click)="toggleMissingLine(line.id)"
-                        [attr.data-testid]="'cuisine-missing-line-' + line.id"
-                        [attr.aria-pressed]="missingLineIds().includes(line.id)"
-                        [class]="
-                          missingLineIds().includes(line.id)
-                            ? 'min-h-[64px] px-4 py-3 rounded-xl border-2 border-error bg-error-container text-on-error-container flex items-center gap-3 text-left font-bold text-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-error/40'
-                            : 'min-h-[64px] px-4 py-3 rounded-xl border-2 border-outline-variant bg-surface-container-low text-on-surface flex items-center gap-3 text-left font-semibold text-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/40'
-                        "
-                      >
-                        <span class="material-symbols-outlined text-[28px]" aria-hidden="true">
-                          {{
-                            missingLineIds().includes(line.id)
-                              ? 'check_box'
-                              : 'check_box_outline_blank'
-                          }}
-                        </span>
-                        <span class="truncate">{{ line.quantity }}× {{ line.name }}</span>
-                      </button>
-                    }
-                  </div>
+                  <button
+                    type="button"
+                    (click)="cancelAcceptSubStep()"
+                    data-testid="cuisine-missing-close"
+                    aria-label="Fermer le panneau plat indisponible"
+                    class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/40"
+                  >
+                    <span class="material-symbols-outlined text-[24px]" aria-hidden="true">close</span>
+                  </button>
                 </div>
 
+                <!-- 2. Liste des plats : pleine largeur, défilement vertical interne si nombreux plats -->
+                <div
+                  class="flex-1 min-h-[140px] w-full flex flex-col gap-2.5 overflow-y-auto pr-1"
+                  data-testid="cuisine-missing-dishes-list"
+                >
+                  @for (line of order.items; track line.id) {
+                    <button
+                      type="button"
+                      (click)="toggleMissingLine(line.id)"
+                      [attr.data-testid]="'cuisine-missing-line-' + line.id"
+                      [attr.aria-pressed]="missingLineIds().includes(line.id)"
+                      [class]="
+                        missingLineIds().includes(line.id)
+                          ? 'min-h-[56px] w-full px-4 py-3 rounded-xl border-2 border-error bg-error-container text-on-error-container flex items-center justify-between gap-3 text-left font-bold text-lg sm:text-xl shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-error/40'
+                          : 'min-h-[56px] w-full px-4 py-3 rounded-xl border-2 border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-between gap-3 text-left font-semibold text-lg sm:text-xl shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/40'
+                      "
+                    >
+                      <span class="material-symbols-outlined text-[28px] shrink-0" aria-hidden="true">
+                        {{
+                          missingLineIds().includes(line.id)
+                            ? 'check_box'
+                            : 'check_box_outline_blank'
+                        }}
+                      </span>
+                      <span class="flex-1 min-w-0 truncate">{{ line.name }}</span>
+                      <span
+                        [class]="
+                          missingLineIds().includes(line.id)
+                            ? 'shrink-0 px-3 py-1 rounded-full bg-error text-on-error text-base font-bold tabular-nums'
+                            : 'shrink-0 px-3 py-1 rounded-full bg-surface-container-high text-on-surface text-base font-bold tabular-nums'
+                        "
+                      >
+                        × {{ line.quantity }}
+                      </span>
+                    </button>
+                  }
+                </div>
+
+                <!-- 3. Choix du motif : grille claire (2 colonnes 50/50 + Autre pleine largeur) -->
                 <div class="shrink-0 flex flex-col gap-3">
-                  <div class="flex flex-wrap items-center gap-4">
+                  <div
+                    class="grid grid-cols-2 gap-2.5 w-full"
+                    data-testid="cuisine-missing-reasons"
+                  >
                     @for (reason of unavailableReasons; track reason) {
                       <button
                         type="button"
@@ -561,9 +592,10 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                         [attr.data-testid]="'cuisine-missing-reason-' + reason"
                         [attr.aria-pressed]="missingReasonPreset() === reason"
                         [class]="
-                          missingReasonPreset() === reason
-                            ? 'min-h-[64px] px-5 rounded-xl bg-primary text-on-primary font-bold text-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50'
-                            : 'min-h-[64px] px-5 rounded-xl bg-surface-container text-on-surface font-semibold text-xl border border-outline-variant focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50'
+                          (reason === 'Autre' ? 'col-span-2 ' : '') +
+                          (missingReasonPreset() === reason
+                            ? 'min-h-[52px] px-4 rounded-xl bg-primary text-on-primary border-2 border-primary font-bold text-base sm:text-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50'
+                            : 'min-h-[52px] px-4 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface border-2 border-outline-variant font-semibold text-base sm:text-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50')
                         "
                       >
                         {{ reason }}
@@ -576,17 +608,21 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                         [(ngModel)]="missingReasonCustom"
                         placeholder="Précisez le motif..."
                         data-testid="cuisine-missing-custom-input"
-                        class="min-h-[64px] flex-1 min-w-[200px] px-4 rounded-xl border-2 border-outline bg-surface text-on-surface text-xl font-medium"
+                        class="col-span-2 min-h-[52px] w-full px-4 rounded-xl border-2 border-outline bg-surface text-on-surface text-lg font-medium"
                       />
                     }
                   </div>
 
-                  <div class="flex items-center gap-4">
+                  <!-- 4. Boutons d'action : Retour (30%) et Prévenir l'assistant (70%) -->
+                  <div
+                    class="grid grid-cols-10 gap-3 w-full"
+                    data-testid="cuisine-missing-actions"
+                  >
                     <button
                       type="button"
                       (click)="cancelAcceptSubStep()"
                       data-testid="cuisine-missing-cancel"
-                      class="min-h-[64px] px-6 rounded-xl border-2 border-outline text-on-surface font-bold text-2xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50"
+                      class="col-span-3 min-h-[56px] sm:min-h-[64px] px-3 rounded-xl border-2 border-outline bg-surface-container-lowest hover:bg-surface-container text-on-surface font-bold text-lg sm:text-xl cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50"
                     >
                       Retour
                     </button>
@@ -595,7 +631,7 @@ const UNAVAILABLE_REASONS = ['Plus de stock', 'Cuisson impossible', 'Autre'] as 
                       [disabled]="missingLineIds().length === 0 || restaurant.busyAction()"
                       (click)="submitMissingDishes(order)"
                       data-testid="cuisine-missing-submit"
-                      class="flex-1 min-h-[64px] px-6 rounded-xl bg-error text-on-error font-bold text-2xl disabled:opacity-45 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-error/50"
+                      class="col-span-7 min-h-[56px] sm:min-h-[64px] px-4 rounded-xl bg-error hover:bg-error/90 text-on-error font-bold text-lg sm:text-xl disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-error/50"
                     >
                       Prévenir l'assistant
                     </button>
