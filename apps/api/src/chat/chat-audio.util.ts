@@ -118,3 +118,15 @@ export function resolveChatAudioFile(filename: string): {
   const contentType = filename.toLowerCase().endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
   return { filePath, contentType };
 }
+
+export function deleteChatAudioFile(audioUrl?: string | null): void {
+  if (!audioUrl) return;
+  const filename = path.basename(audioUrl.split('?')[0]);
+  const resolved = resolveChatAudioFile(filename);
+  if (!resolved) return;
+  try {
+    fs.unlinkSync(resolved.filePath);
+  } catch {
+    // Ignorer si déjà supprimé
+  }
+}

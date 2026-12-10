@@ -21,52 +21,44 @@ function cleanupChatMessages(): void {
 
 async function installMediaRecorderMock(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const fakeStream = {
-      getTracks: () => [{ stop: () => {} }],
-    };
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: {
-        getUserMedia: async () => fakeStream,
+        getUserMedia: async () => {
+          const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+          const ctx = new AudioCtx();
+          if (ctx.state === 'suspended') {
+            await ctx.resume();
+          }
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          gain.gain.value = 0.05;
+          osc.frequency.value = 440;
+          const dest = ctx.createMediaStreamDestination();
+          osc.connect(gain);
+          gain.connect(dest);
+          osc.start();
+          (dest.stream as any).__ctx = ctx;
+          (dest.stream as any).__osc = osc;
+          const origGetTracks = dest.stream.getTracks.bind(dest.stream);
+          dest.stream.getTracks = () =>
+            origGetTracks().map((track) => {
+              const origStop = track.stop.bind(track);
+              track.stop = () => {
+                try {
+                  osc.stop();
+                  void ctx.close();
+                } catch {
+                  // ignorer
+                }
+                origStop();
+              };
+              return track;
+            });
+          return dest.stream;
+        },
       },
     });
-
-    class MockMediaRecorder {
-      state = 'inactive';
-      mimeType = 'audio/webm';
-      ondataavailable: ((evt: any) => void) | null = null;
-      onstop: (() => void) | null = null;
-
-      static isTypeSupported(mime: string): boolean {
-        return mime === 'audio/webm' || mime === 'audio/mp4';
-      }
-
-      constructor(_stream: any, options?: { mimeType?: string }) {
-        if (options?.mimeType) {
-          this.mimeType = options.mimeType;
-        }
-      }
-
-      start(): void {
-        this.state = 'recording';
-      }
-
-      stop(): void {
-        if (this.state === 'inactive') return;
-        this.state = 'inactive';
-        const blob = new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x6d, 0x6f, 0x63, 0x6b])], {
-          type: this.mimeType,
-        });
-        if (typeof this.ondataavailable === 'function') {
-          this.ondataavailable({ data: blob });
-        }
-        if (typeof this.onstop === 'function') {
-          this.onstop();
-        }
-      }
-    }
-
-    (window as any).MediaRecorder = MockMediaRecorder;
   });
 }
 
@@ -95,6 +87,14 @@ test.describe('Messagerie interne (Texte, Vocal, SSE & Sécurité)', () => {
 
     const dirPage = await dirContext.newPage();
     const recPage = await recContext.newPage();
+    const cspErrors: string[] = [];
+    for (const p of [dirPage, recPage]) {
+      p.on('console', (msg) => {
+        if (msg.type() === 'error' && /Content Security Policy|Refused to load media/i.test(msg.text())) {
+          cspErrors.push(msg.text());
+        }
+      });
+    }
     await installMediaRecorderMock(recPage);
 
     try {
@@ -134,18 +134,67 @@ test.describe('Messagerie interne (Texte, Vocal, SSE & Sécurité)', () => {
         timeout: 15000,
       });
 
-      // 4. La Réception clique sur le micro, vérifie l'indicateur et envoie le vocal mocké -> Direction voit <audio>
+      // 4. La Réception clique sur le micro, enregistre un vrai flux WebAudio, et envoie -> Direction lit le vocal sans erreur CSP
       await recPage.getByTestId('chat-mic-btn').click();
       await expect(recPage.getByTestId('chat-recording-indicator')).toContainText(
         "En train d'enregistrer...",
       );
       await expect(recPage.getByTestId('chat-recording-cancel')).toBeVisible();
+      await recPage.waitForTimeout(700);
       await recPage.getByTestId('chat-recording-send').click();
 
       await expect(recPage.getByTestId('chat-audio-player').first()).toBeVisible({
         timeout: 15000,
       });
-      await expect(dirPage.getByTestId('chat-audio-player').first()).toBeVisible({
+      const dirAudio = dirPage.getByTestId('chat-audio-player').first();
+      await expect(dirAudio).toBeVisible({ timeout: 15000 });
+
+      const playbackResult = await dirAudio.evaluate(async (el: HTMLAudioElement) => {
+        if (el.readyState < 1) {
+          await new Promise<void>((resolve) => {
+            const done = () => resolve();
+            el.addEventListener('loadedmetadata', done, { once: true });
+            el.addEventListener('canplay', done, { once: true });
+            el.addEventListener('error', done, { once: true });
+            setTimeout(done, 4000);
+          });
+        }
+        try {
+          await el.play();
+        } catch (err: any) {
+          return {
+            ok: false,
+            playError: err?.message || String(err),
+            mediaError: el.error?.code ?? null,
+            readyState: el.readyState,
+            src: el.currentSrc || el.src,
+          };
+        }
+        return {
+          ok: el.error === null && !el.paused,
+          playError: null,
+          mediaError: el.error?.code ?? null,
+          readyState: el.readyState,
+          src: el.currentSrc || el.src,
+        };
+      });
+      expect(cspErrors).toEqual([]);
+      expect(playbackResult.mediaError).toBeNull();
+      expect(playbackResult.readyState).toBeGreaterThanOrEqual(1);
+      expect(playbackResult.ok).toBe(true);
+
+      // 5. La Direction sélectionne son message "Bonjour-..." et le supprime -> disparaît en temps réel des deux écrans
+      const dirGreetingBubble = dirPage
+        .locator('[data-testid^="chat-bubble-"]', { hasText: uniqueGreeting })
+        .first();
+      await dirGreetingBubble.click();
+      await expect(dirPage.getByTestId('chat-selection-bar')).toBeVisible();
+      await dirPage.getByTestId('chat-delete-selected-btn').click();
+
+      await expect(dirPage.getByTestId('chat-messages-list')).not.toContainText(uniqueGreeting, {
+        timeout: 10000,
+      });
+      await expect(recPage.getByTestId('chat-messages-list')).not.toContainText(uniqueGreeting, {
         timeout: 15000,
       });
 

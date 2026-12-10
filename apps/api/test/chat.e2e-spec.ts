@@ -134,7 +134,10 @@ describe('Messagerie interne — API, SSE, Audio & Sécurité (e2e)', () => {
         const { done, value } = await Promise.race([
           reader.read(),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Timeout attente événement SSE')), 6000),
+            setTimeout(
+              () => reject(new Error(`Timeout attente événement SSE (${needle}). Reçu: ${acc}`)),
+              6000,
+            ),
           ),
         ]);
         if (done) break;
@@ -145,11 +148,12 @@ describe('Messagerie interne — API, SSE, Audio & Sécurité (e2e)', () => {
     };
 
     try {
-      // 3. Réception envoie un message texte
+      // 3. Réception envoie un message texte (clé idempotente unique par exécution)
+      const idemKey = `chat-e2e-text-${Date.now()}`;
       const postTextRes = await request(app.getHttpServer())
         .post('/api/chat/messages')
         .set('Authorization', `Bearer ${roleTokens['RECEPTION'].token}`)
-        .set('Idempotency-Key', 'chat-e2e-text-1')
+        .set('Idempotency-Key', idemKey)
         .send({ content: 'Client 204 souhaite un départ tardif' })
         .expect(201);
 
@@ -161,7 +165,7 @@ describe('Messagerie interne — API, SSE, Audio & Sécurité (e2e)', () => {
       const replayRes = await request(app.getHttpServer())
         .post('/api/chat/messages')
         .set('Authorization', `Bearer ${roleTokens['RECEPTION'].token}`)
-        .set('Idempotency-Key', 'chat-e2e-text-1')
+        .set('Idempotency-Key', idemKey)
         .send({ content: 'Client 204 souhaite un départ tardif' })
         .expect(201);
       expect(replayRes.body.id).toBe(textMsgId);
@@ -233,6 +237,31 @@ describe('Messagerie interne — API, SSE, Audio & Sécurité (e2e)', () => {
           contentType: 'audio/webm',
         });
       expect([400, 413]).toContain(oversizedStatus.status);
+
+      // 7. Suppression de message : validation UUID, blocage CUISINIER (403), et suppression + SSE MESSAGE_DELETED
+      await request(app.getHttpServer())
+        .delete('/api/chat/messages/not-a-uuid')
+        .set('Authorization', `Bearer ${roleTokens['RECEPTION'].token}`)
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .delete(`/api/chat/messages/${textMsgId}`)
+        .set('Authorization', `Bearer ${roleTokens['CUISINIER'].token}`)
+        .expect(403);
+
+      // La Réception supprime son message vocal -> fichier supprimé (404 ensuite) et événement SSE émis
+      await request(app.getHttpServer())
+        .delete(`/api/chat/messages/${audioRes.body.message.id}`)
+        .set('Authorization', `Bearer ${roleTokens['RECEPTION'].token}`)
+        .expect(200);
+
+      const deleteSse = await readUntilMatch('MESSAGE_DELETED');
+      expect(deleteSse).toContain(audioRes.body.message.id);
+
+      await request(app.getHttpServer())
+        .get(audioRes.body.audioUrl)
+        .set('Authorization', `Bearer ${roleTokens['DIRECTION'].token}`)
+        .expect(404);
     } finally {
       await reader.cancel().catch(() => undefined);
       sseAbort.abort();

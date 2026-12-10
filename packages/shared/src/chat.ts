@@ -21,9 +21,10 @@ export interface ChatMessagesListResponse {
 
 export interface ChatStreamEvent {
   eventId: number;
-  type: 'MESSAGE_CREATED' | 'MESSAGES_READ' | 'HEARTBEAT';
+  type: 'MESSAGE_CREATED' | 'MESSAGES_READ' | 'MESSAGE_DELETED' | 'HEARTBEAT';
   message?: ChatMessageDto;
   readerId?: string;
   messageIds?: string[];
+  deletedMessageId?: string;
   timestamp: string;
 }

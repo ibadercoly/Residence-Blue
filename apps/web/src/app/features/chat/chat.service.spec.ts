@@ -110,5 +110,50 @@ describe('ChatService (Web Unit)', () => {
     });
     expect(service.unreadCount()).toBe(1);
     expect(service.messages().some((m) => m.id === 'sse-msg-1')).toBe(true);
+
+    // Événement SSE MESSAGE_DELETED retire le message instantanément
+    service.applyStreamEvent({
+      eventId: 11,
+      type: 'MESSAGE_DELETED',
+      deletedMessageId: 'sse-msg-1',
+      timestamp: new Date().toISOString(),
+    });
+    expect(service.messages().some((m) => m.id === 'sse-msg-1')).toBe(false);
+  });
+
+  it('autorise la suppression de ses propres messages ou pour Direction, mais pas ceux d’un autre pour Réception', async () => {
+    const recService = new ChatService();
+    const ownMsg: any = {
+      id: 'm-own',
+      senderId: 'user-rec-1',
+      senderName: 'Assistant',
+      senderRole: 'RECEPTION',
+      receiverId: null,
+      content: 'Mon message',
+      type: 'TEXT',
+      audioUrl: null,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    };
+    const otherMsg: any = { ...ownMsg, id: 'm-dir', senderId: 'user-dir-1', senderRole: 'DIRECTION' };
+
+    (recService as any).authService = {
+      currentUser: currentUserSignal,
+      currentRole: roleSignal,
+      isDirector: () => false,
+      isAuthenticated: () => true,
+      getAuthHeaders: () => ({ Authorization: 'Bearer test-token' }),
+      authenticatedFetch: jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ deletedId: 'm-own' }) })),
+    };
+    (recService as any).network = { isOnline: signal(true) };
+
+    recService.messages.set([ownMsg, otherMsg]);
+    expect(recService.canDeleteMessage(ownMsg)).toBe(true);
+    expect(recService.canDeleteMessage(otherMsg)).toBe(false);
+
+    const ok = await recService.deleteMessage('m-own');
+    expect(ok).toBe(true);
+    expect(recService.messages().map((m) => m.id)).toEqual(['m-dir']);
+    recService.stopStream();
   });
 });
