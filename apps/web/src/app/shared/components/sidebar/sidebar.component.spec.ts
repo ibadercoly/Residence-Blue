@@ -96,4 +96,34 @@ describe('SidebarComponent - Navigation et Menu Paramètres', () => {
     );
     expect(cookSidebar.canAccessPlanningPersonnel()).toBe(false);
   });
+
+  it('insère "Messagerie" (chat) juste avant "Paramètres" pour DIRECTION, l’affiche pour RECEPTION et la masque pour CUISINIER/MAINTENANCE', () => {
+    const dirAuth = createMockAuthService(Role.DIRECTION, true);
+    const dirSidebar = new SidebarComponent(undefined, dirAuth, new ModuleConfigService(dirAuth));
+    const dirItems = dirSidebar.activeMenuItems();
+    const msgIdx = dirItems.findIndex((i) => i.id === 'messagerie');
+    const paramIdx = dirItems.findIndex((i) => i.id === 'parametres');
+
+    expect(msgIdx).toBeGreaterThan(-1);
+    expect(paramIdx).toBeGreaterThan(-1);
+    expect(msgIdx).toBe(paramIdx - 1);
+    expect(dirItems[msgIdx]).toMatchObject({
+      id: 'messagerie',
+      label: 'Messagerie',
+      icon: 'chat',
+      route: '/messagerie',
+    });
+
+    const recAuth = createMockAuthService(Role.RECEPTION, false);
+    const recSidebar = new SidebarComponent(undefined, recAuth, new ModuleConfigService(recAuth));
+    expect(recSidebar.activeMenuItems().some((i) => i.id === 'messagerie')).toBe(true);
+
+    const cookAuth = createMockAuthService(Role.CUISINIER, false);
+    const cookSidebar = new SidebarComponent(undefined, cookAuth, new ModuleConfigService(cookAuth));
+    expect(cookSidebar.activeMenuItems().some((i) => i.id === 'messagerie')).toBe(false);
+
+    const maintAuth = createMockAuthService(Role.MAINTENANCE, false);
+    const maintSidebar = new SidebarComponent(undefined, maintAuth, new ModuleConfigService(maintAuth));
+    expect(maintSidebar.activeMenuItems().some((i) => i.id === 'messagerie')).toBe(false);
+  });
 });

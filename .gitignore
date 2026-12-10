@@ -10,3 +10,5 @@ test-results
 *.rar
 apps/api/backups/
 images/*.mp4
+uploads/chat/
+uploads/*/chat/

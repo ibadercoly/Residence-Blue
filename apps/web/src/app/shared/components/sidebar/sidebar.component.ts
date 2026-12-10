@@ -11,6 +11,7 @@ import {
 import { AuthService } from '../../../core/services/auth.service';
 import { ModuleConfigService, NavMenuItem } from '../../../core/services/module-config.service';
 import { RestaurantV3Service } from '../../../restaurant-v3/services/restaurant-v3.service';
+import { ChatService } from '../../../features/chat/chat.service';
 
 export interface NavItem {
   path: string;
@@ -105,12 +106,19 @@ export interface NavItem {
                   (rla.isActive ? ' rb-menu-entry-active' : '')
                 "
               >
-                <svg
-                  class="rb-menu-svg-icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                >
+                @if (item.id === 'messagerie') {
+                  <span
+                    class="material-symbols-outlined w-7 h-7 text-[28px] leading-none flex items-center justify-center shrink-0"
+                    style="color: var(--couleur-menu-item);"
+                    aria-hidden="true"
+                  >chat</span>
+                } @else {
+                  <svg
+                    class="rb-menu-svg-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
                   @switch (item.id) {
                     @case ('dashboard') {
                       <!-- Accueil : 4 tuiles, accent sur les 2 tuiles diagonales -->
@@ -202,8 +210,18 @@ export interface NavItem {
                       <line x1="3" y1="18.5" x2="21" y2="18.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
                     }
                   }
-                </svg>
+                  </svg>
+                }
                 <span class="flex-1 truncate">{{ item.label }}</span>
+                @if (item.id === 'messagerie' && unreadChatCount() > 0) {
+                  <span
+                    data-testid="nav-messagerie-unread-badge"
+                    class="ml-auto inline-flex min-w-[22px] h-[22px] items-center justify-center rounded-full bg-[#e11d48] px-1.5 text-[11px] font-extrabold text-white shadow-sm shrink-0"
+                    [attr.aria-label]="unreadChatCount() + ' message(s) non lu(s)'"
+                  >
+                    {{ unreadChatCount() }}
+                  </span>
+                }
                 @if (item.id === 'restaurant' && readyOrdersCount() > 0) {
                   <span
                     data-testid="nav-restaurant-ready-badge"
@@ -326,6 +344,7 @@ export class SidebarComponent {
   private readonly authService: AuthService | null;
   private readonly moduleConfig: ModuleConfigService | null;
   private readonly restaurantService: RestaurantV3Service | null;
+  private readonly chatService: ChatService | null;
   readonly isKitchenOnly: Signal<boolean>;
   readonly isDirector: Signal<boolean>;
   readonly canAccessPlanningPersonnel: Signal<boolean>;
@@ -335,6 +354,7 @@ export class SidebarComponent {
   readonly readyOrdersCount: Signal<number>;
   readonly pendingKitchenOrdersCount: Signal<number>;
   readonly unreadRoomAlertsCount: Signal<number>;
+  readonly unreadChatCount: Signal<number>;
   readonly activeMenuItems: Signal<NavMenuItem[]>;
 
   readonly navItems: NavItem[] = [
@@ -362,6 +382,7 @@ export class SidebarComponent {
     let injectedModuleConfig: ModuleConfigService | null = null;
     let injectedRestaurant: RestaurantV3Service | null = null;
     let injectedHotelSettings: HotelSettingsService | null = null;
+    let injectedChat: ChatService | null = null;
 
     try {
       injectedRooms = inject(RoomsService, { optional: true });
@@ -388,12 +409,18 @@ export class SidebarComponent {
     } catch {
       injectedHotelSettings = null;
     }
+    try {
+      injectedChat = inject(ChatService, { optional: true });
+    } catch {
+      injectedChat = null;
+    }
 
     this.roomsService = roomsServiceOverride ?? injectedRooms;
     this.hotelSettingsService = hotelSettingsOverride ?? injectedHotelSettings;
     this.authService = authServiceOverride ?? injectedAuth;
     this.moduleConfig = moduleConfigOverride ?? injectedModuleConfig;
     this.restaurantService = restaurantServiceOverride ?? injectedRestaurant;
+    this.chatService = injectedChat;
 
     // BUG-038 : toujours lire le nombre de clés depuis les paramètres de l'hôtel (12 par défaut),
     // jamais 0 quand un rôle sans accès aux chambres (Cuisinier) ouvre l'application.
@@ -436,6 +463,11 @@ export class SidebarComponent {
     this.unreadRoomAlertsCount = computed(() =>
       this.roomsService && this.roomsService.canReceiveRoomAlerts()
         ? this.roomsService.unreadAlertsCount()
+        : 0,
+    );
+    this.unreadChatCount = computed(() =>
+      this.chatService && this.chatService.canAccessChat()
+        ? this.chatService.unreadCount()
         : 0,
     );
 

@@ -18,4 +18,5 @@ export * from './daily-staff';
 export * from './seminar';
 export * from './shifts';
 export * from './meteo';
+export * from './chat';
 
