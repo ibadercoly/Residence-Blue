@@ -173,4 +173,61 @@ describe('RoomsService (Tests Unitaires Métier)', () => {
       );
     });
   });
+
+  describe('Ménage en séjour / Client sorti (Choix 1 strict)', () => {
+    it('autorise Réception/Direction à demander le ménage sur chambre OCCUPIED et bloque le rôle HOUSEKEEPING sur requestStayCleaning', async () => {
+      const occupiedRoom = {
+        ...sampleRoom,
+        status: 'OCCUPIED',
+        stayCleaningRequested: false,
+        stayCleaningRequestedAt: null,
+        stayCleaningCompletedAt: null,
+      };
+      mockPrisma.room.findUnique.mockResolvedValueOnce(occupiedRoom);
+      mockPrisma.room.update.mockResolvedValueOnce({
+        ...occupiedRoom,
+        stayCleaningRequested: true,
+        stayCleaningRequestedAt: new Date(),
+        assignedHousekeeper: null,
+      });
+
+      await expect(
+        service.requestStayCleaning(sampleRoom.id, Role.HOUSEKEEPING, 'hk-1'),
+      ).rejects.toThrow(ForbiddenException);
+
+      const res = await service.requestStayCleaning(sampleRoom.id, Role.RECEPTION, 'rec-1');
+      expect(res.stayCleaningRequested).toBe(true);
+      expect(res.status).toBe('OCCUPIED');
+    });
+
+    it('refuse completeStayCleaning si stayCleaningRequested=false (Choix 1) et valide en conservant OCCUPIED si demandé', async () => {
+      mockPrisma.room.findUnique.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: 'OCCUPIED',
+        stayCleaningRequested: false,
+      });
+      await expect(
+        service.completeStayCleaning(sampleRoom.id, Role.HOUSEKEEPING, 'hk-1'),
+      ).rejects.toThrow(BadRequestException);
+
+      mockPrisma.room.findUnique.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: 'OCCUPIED',
+        stayCleaningRequested: true,
+      });
+      mockPrisma.room.update.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: 'OCCUPIED',
+        stayCleaningRequested: false,
+        stayCleaningRequestedAt: null,
+        stayCleaningCompletedAt: new Date(),
+        assignedHousekeeper: null,
+      });
+
+      const done = await service.completeStayCleaning(sampleRoom.id, Role.HOUSEKEEPING, 'hk-1');
+      expect(done.status).toBe('OCCUPIED');
+      expect(done.stayCleaningRequested).toBe(false);
+      expect(done.stayCleaningCompletedAt).toBeTruthy();
+    });
+  });
 });

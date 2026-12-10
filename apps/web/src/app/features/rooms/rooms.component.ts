@@ -484,6 +484,8 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
             (onRejectIntervention)="openRejectInterventionModal($event)"
             (onCompleteIntervention)="completeIntervention($event)"
             (onAssignCategory)="assignRoomCategory(room, $event)"
+            (onRequestStayCleaning)="requestStayCleaning($event)"
+            (onCancelStayCleaning)="cancelStayCleaning($event)"
           ></app-room-status-card>
         } @empty {
           <div class="col-span-full py-12 text-center text-on-surface-variant bg-surface-container-lowest rounded-2xl border border-outline-variant/60">
@@ -1535,6 +1537,14 @@ export class RoomsComponent implements OnInit {
 
   async changeStatus(roomId: string, targetStatus: RoomStatus, reason?: string): Promise<void> {
     await this.roomsService.changeRoomStatus(roomId, targetStatus, reason);
+  }
+
+  async requestStayCleaning(roomId: string): Promise<void> {
+    await this.roomsService.requestStayCleaning(roomId);
+  }
+
+  async cancelStayCleaning(roomId: string): Promise<void> {
+    await this.roomsService.cancelStayCleaning(roomId);
   }
 
   openInterventionModal(room: RoomUiItem): void {

@@ -238,6 +238,25 @@ import { AuthService } from '../../../core/services/auth.service';
               }
             </div>
 
+            <!-- Badge demande de ménage en séjour / recouche faite (client en séjour) -->
+            @if (room.status === RoomStatus.OCCUPIED && room.stayCleaningRequested) {
+              <div
+                class="flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-50 border border-amber-300 text-amber-950 text-xs rounded-lg mb-2 font-bold"
+                [attr.data-testid]="'room-card-stay-cleaning-badge-' + room.number"
+              >
+                <span class="material-symbols-outlined text-[15px] text-amber-700 shrink-0" aria-hidden="true">cleaning_services</span>
+                <span>Client sorti · Ménage demandé</span>
+              </div>
+            } @else if (room.status === RoomStatus.OCCUPIED && room.stayCleaningCompletedAt) {
+              <div
+                class="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs rounded-lg mb-2 font-semibold"
+                [attr.data-testid]="'room-card-stay-cleaned-badge-' + room.number"
+              >
+                <span class="material-symbols-outlined text-[15px] text-emerald-700 shrink-0" aria-hidden="true">done_all</span>
+                <span>Recouche effectuée</span>
+              </div>
+            }
+
             <!-- Badge motif de panne / hors service (visible pour Réception / Direction / Technique) -->
             @if (room.status === RoomStatus.MAINTENANCE) {
               <div
@@ -394,6 +413,25 @@ import { AuthService } from '../../../core/services/auth.service';
 
                 @case (RoomStatus.OCCUPIED) {
                   @if (currentRole === Role.DIRECTION || currentRole === Role.RECEPTION) {
+                    @if (room.stayCleaningRequested) {
+                      <app-action-button
+                        label="Annuler ménage"
+                        icon="close"
+                        variant="outline"
+                        [attr.data-action]="'cancel-stay-cleaning-' + room.number"
+                        [testId]="'btn-cancel-stay-cleaning-' + room.number"
+                        (action)="onCancelStayCleaning.emit(room.id)"
+                      ></app-action-button>
+                    } @else {
+                      <app-action-button
+                        label="Ménage (client sorti)"
+                        icon="cleaning_services"
+                        variant="outline"
+                        [attr.data-action]="'request-stay-cleaning-' + room.number"
+                        [testId]="'btn-request-stay-cleaning-' + room.number"
+                        (action)="onRequestStayCleaning.emit(room.id)"
+                      ></app-action-button>
+                    }
                     <!-- Action principale : Check-out -->
                     <app-action-button
                       label="Check-out"
@@ -596,6 +634,8 @@ export class RoomStatusCardComponent {
   @Output() onRejectIntervention = new EventEmitter<RoomInterventionRequestDto>();
   @Output() onCompleteIntervention = new EventEmitter<string>();
   @Output() onAssignCategory = new EventEmitter<string>();
+  @Output() onRequestStayCleaning = new EventEmitter<string>();
+  @Output() onCancelStayCleaning = new EventEmitter<string>();
 
   readonly RoomStatus = RoomStatus;
   readonly Role = Role;

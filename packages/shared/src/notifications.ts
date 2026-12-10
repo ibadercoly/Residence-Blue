@@ -15,6 +15,11 @@ export type InterventionNotificationType =
   | 'INTERVENTION_APPROUVEE'
   | 'INTERVENTION_REFUSEE';
 
+export type HousekeepingNotificationType =
+  | 'MENAGE_CHAMBRE_OCCUPEE_DEMANDE'
+  | 'MENAGE_CHAMBRE_OCCUPEE_ANNULEE'
+  | 'MENAGE_CHAMBRE_OCCUPEE_TERMINE';
+
 export type RestaurantNotificationType =
   | 'PLAT_CONFIRME_TEMPS'
   | 'TEMPS_AJOUTE'
@@ -26,7 +31,7 @@ export type RestaurantNotificationType =
 export interface AppNotificationDto {
   id: string;
   category: NotificationCategory;
-  type: RestaurantNotificationType | InterventionNotificationType | string;
+  type: RestaurantNotificationType | InterventionNotificationType | HousekeepingNotificationType | string;
   severity: NotificationSeverity;
   /** Ligne 1 : ce qui se passe (nom des plats + action/heure, jamais de prix). */
   title: string;

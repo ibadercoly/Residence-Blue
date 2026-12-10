@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   MessageEvent,
@@ -374,6 +375,67 @@ export class RoomsController {
     const ip = req.ip || req.socket.remoteAddress || undefined;
 
     return this.roomsService.updateStatus(id, dto, effectiveRole, userId, ip);
+  }
+
+  private resolveEffectiveRoomRole(user: any): string {
+    const rawRole = String(user?.role || '').toUpperCase();
+    if (rawRole === 'ADMIN' || rawRole === 'MANAGER') return 'DIRECTION';
+    if (rawRole === 'RECEPTIONIST') return 'RECEPTION';
+    if (['DIRECTION', 'RECEPTION', 'HOUSEKEEPING', 'MAINTENANCE'].includes(rawRole)) {
+      return rawRole;
+    }
+    return isHousekeepingAccount(user) ? 'HOUSEKEEPING' : rawRole;
+  }
+
+  /**
+   * Signale qu'un client en séjour est sorti et demande le nettoyage de sa chambre occupée.
+   * Réservé à DIRECTION et RECEPTION.
+   */
+  @Post(':id/stay-cleaning/request')
+  @HttpCode(HttpStatus.OK)
+  @Acces({ screen: 'chambres', level: 'LECTURE', specialPermission: 'changer_etat_chambre' })
+  async requestStayCleaning(
+    @Param('id') id: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() req: Request,
+  ) {
+    const user = (req as any).user;
+    const effectiveRole = this.resolveEffectiveRoomRole(user);
+    const ip = req.ip || req.socket.remoteAddress || undefined;
+    return this.roomsService.requestStayCleaning(id, effectiveRole, user?.id, ip, idempotencyKey);
+  }
+
+  /**
+   * Annule la demande de ménage en séjour sur une chambre occupée.
+   * Réservé à DIRECTION et RECEPTION.
+   */
+  @Post(':id/stay-cleaning/cancel')
+  @HttpCode(HttpStatus.OK)
+  @Acces({ screen: 'chambres', level: 'LECTURE', specialPermission: 'changer_etat_chambre' })
+  async cancelStayCleaning(@Param('id') id: string, @Req() req: Request) {
+    const user = (req as any).user;
+    const effectiveRole = this.resolveEffectiveRoomRole(user);
+    const ip = req.ip || req.socket.remoteAddress || undefined;
+    return this.roomsService.cancelStayCleaning(id, effectiveRole, user?.id, ip);
+  }
+
+  /**
+   * Valide que le ménage d'une chambre occupée demandée par la Réception est terminé.
+   * La chambre conserve le statut OCCUPIED. Habilité pour HOUSEKEEPING, RECEPTION et DIRECTION.
+   */
+  @AllowDeferredRoles()
+  @Post(':id/stay-cleaning/complete')
+  @HttpCode(HttpStatus.OK)
+  @Acces({ screen: 'chambres', level: 'LECTURE', specialPermission: 'changer_etat_chambre' })
+  async completeStayCleaning(
+    @Param('id') id: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() req: Request,
+  ) {
+    const user = (req as any).user;
+    const effectiveRole = this.resolveEffectiveRoomRole(user);
+    const ip = req.ip || req.socket.remoteAddress || undefined;
+    return this.roomsService.completeStayCleaning(id, effectiveRole, user?.id, ip, idempotencyKey);
   }
 }
 

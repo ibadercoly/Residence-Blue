@@ -9,6 +9,7 @@ describe('MenageChambresComponent', () => {
   let component: MenageChambresComponent;
   let roomsSig: ReturnType<typeof signal<RoomUiItem[]>>;
   let changeRoomStatusMock: jest.Mock;
+  let completeStayCleaningMock: jest.Mock;
   let requestInterventionMock: jest.Mock;
 
   beforeEach(() => {
@@ -75,6 +76,22 @@ describe('MenageChambresComponent', () => {
       return true;
     });
 
+    completeStayCleaningMock = jest.fn().mockImplementation(async (roomId: string) => {
+      roomsSig.update((list) =>
+        list.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                status: RoomStatus.OCCUPIED,
+                stayCleaningRequested: false,
+                stayCleaningCompletedAt: new Date().toISOString(),
+              }
+            : r,
+        ),
+      );
+      return true;
+    });
+
     requestInterventionMock = jest.fn().mockImplementation(async (roomId: string, issueDescription: string) => {
       roomsSig.update((list) =>
         list.map((r) =>
@@ -105,6 +122,7 @@ describe('MenageChambresComponent', () => {
       successMessage: signal<string | null>(null),
       currentRole: () => Role.HOUSEKEEPING,
       changeRoomStatus: changeRoomStatusMock,
+      completeStayCleaning: completeStayCleaningMock,
       requestIntervention: requestInterventionMock,
       pendingInterventions: signal([]),
       syncOutbox: jest.fn(),
@@ -159,5 +177,22 @@ describe('MenageChambresComponent', () => {
     expect(changeRoomStatusMock).not.toHaveBeenCalled();
     expect(component.problemModalRoom()).toBeNull();
     expect(component.hasPendingIntervention(component.occupiedRooms()[0])).toBe(true);
+  });
+
+  it('remonte une chambre OCCUPIED avec stayCleaningRequested=true dans À nettoyer maintenant et la valide via completeStayCleaning sans passer en FREE (Choix 1)', async () => {
+    roomsSig.update((list) =>
+      list.map((r) => (r.id === 'r-102' ? { ...r, stayCleaningRequested: true } : r)),
+    );
+
+    expect(component.cleaningRooms().map((r) => r.number)).toEqual(['101', '102']);
+    expect(component.occupiedRooms().map((r) => r.number)).toEqual([]);
+
+    const stayRoom = component.cleaningRooms().find((r) => r.number === '102')!;
+    await component.markCleaned(stayRoom);
+
+    expect(completeStayCleaningMock).toHaveBeenCalledWith('r-102');
+    expect(changeRoomStatusMock).not.toHaveBeenCalled();
+    expect(component.occupiedRooms().map((r) => r.number)).toEqual(['102']);
+    expect(component.freeRooms().map((r) => r.number)).toEqual(['103']);
   });
 });

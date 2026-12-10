@@ -46,7 +46,14 @@ export function formatRoomAlertMessage(
   roomNumber: string,
   status: RoomStatus,
   reason?: string | null,
+  stayCleaningRequested?: boolean,
 ): string {
+  if (status === RoomStatus.OCCUPIED && stayCleaningRequested) {
+    return `Chambre ${roomNumber} : client sorti, ménage demandé`;
+  }
+  if (status === RoomStatus.OCCUPIED && reason && reason.toLowerCase().includes('recouche')) {
+    return `Chambre ${roomNumber} : nettoyée (client en séjour)`;
+  }
   if (status === RoomStatus.FREE) {
     return `Chambre ${roomNumber} : propre, pr\u00eate \u00e0 louer`;
   }
@@ -1124,6 +1131,304 @@ export class RoomsService {
     }
   }
 
+  /**
+   * Signale qu'un client en séjour est sorti et demande un ménage (recouche).
+   * La chambre reste strictement OCCUPIED.
+   */
+  async requestStayCleaning(roomId: string): Promise<boolean> {
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+
+    const room = this.rooms().find((r) => r.id === roomId);
+    if (!room) {
+      this.errorMessage.set('Chambre introuvable.');
+      return false;
+    }
+    if (room.status !== RoomStatus.OCCUPIED) {
+      this.errorMessage.set('Le ménage en séjour ne concerne que les chambres occupées.');
+      return false;
+    }
+
+    const nowIso = new Date().toISOString();
+    const prevRequested = Boolean(room.stayCleaningRequested);
+    const prevRequestedAt = room.stayCleaningRequestedAt ?? null;
+
+    this.rooms.update((list) =>
+      list.map((r) =>
+        r.id === roomId
+          ? { ...r, stayCleaningRequested: true, stayCleaningRequestedAt: nowIso, syncPending: true }
+          : r,
+      ),
+    );
+    await this.idb.put('rooms', this.rooms().find((r) => r.id === roomId)!);
+
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `stay-clean-req-${Date.now()}`;
+
+    if (!this.network.isOnline()) {
+      await this.outbox.enqueue(
+        'STAY_CLEANING_REQUEST',
+        `/api/rooms/${roomId}/stay-cleaning/request`,
+        {},
+        idempotencyKey,
+      );
+      this.successMessage.set(
+        `Chambre ${room.number} : ménage demandé (client sorti) — en attente de synchronisation.`,
+      );
+      return true;
+    }
+
+    try {
+      const response = await this.apiFetch(`/api/rooms/${roomId}/stay-cleaning/request`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: this.getAuthHeaders({
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        }),
+        body: JSON.stringify({}),
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        this.errorMessage.set(err.message || 'Impossible de demander le ménage en séjour.');
+        if (response.status === 400 || response.status === 403 || response.status === 404) {
+          const rollback: RoomUiItem = {
+            ...room,
+            stayCleaningRequested: prevRequested,
+            stayCleaningRequestedAt: prevRequestedAt,
+            syncPending: false,
+          };
+          this.rooms.update((list) => list.map((r) => (r.id === roomId ? rollback : r)));
+          await this.idb.put('rooms', rollback);
+          return false;
+        }
+        throw new Error(err.message || 'Erreur serveur');
+      }
+
+      const updated = await response.json().catch(() => null);
+      this.rooms.update((list) =>
+        list.map((r) =>
+          r.id === roomId
+            ? this.normalizeRoom({
+                ...r,
+                ...(updated || {}),
+                stayCleaningRequested: true,
+                syncPending: false,
+              })
+            : r,
+        ),
+      );
+      await this.idb.put('rooms', this.rooms().find((r) => r.id === roomId)!);
+      this.successMessage.set(`Chambre ${room.number} : équipe Ménage prévenue (client sorti).`);
+      return true;
+    } catch {
+      await this.outbox.enqueue(
+        'STAY_CLEANING_REQUEST',
+        `/api/rooms/${roomId}/stay-cleaning/request`,
+        {},
+        idempotencyKey,
+      );
+      this.successMessage.set('Connexion perturbée : demande de ménage mise en file hors-ligne.');
+      return true;
+    }
+  }
+
+  /**
+   * Annule une demande de ménage en séjour sur une chambre occupée.
+   */
+  async cancelStayCleaning(roomId: string): Promise<boolean> {
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+
+    const room = this.rooms().find((r) => r.id === roomId);
+    if (!room) {
+      this.errorMessage.set('Chambre introuvable.');
+      return false;
+    }
+
+    const prevRequested = Boolean(room.stayCleaningRequested);
+    const prevRequestedAt = room.stayCleaningRequestedAt ?? null;
+
+    this.rooms.update((list) =>
+      list.map((r) =>
+        r.id === roomId
+          ? { ...r, stayCleaningRequested: false, stayCleaningRequestedAt: null, syncPending: true }
+          : r,
+      ),
+    );
+    await this.idb.put('rooms', this.rooms().find((r) => r.id === roomId)!);
+
+    if (!this.network.isOnline()) {
+      const idempotencyKey = `stay-clean-cancel-${Date.now()}`;
+      await this.outbox.enqueue(
+        'STAY_CLEANING_CANCEL',
+        `/api/rooms/${roomId}/stay-cleaning/cancel`,
+        {},
+        idempotencyKey,
+      );
+      this.successMessage.set(
+        `Chambre ${room.number} : annulation enregistrée (en attente de synchronisation).`,
+      );
+      return true;
+    }
+
+    try {
+      const response = await this.apiFetch(`/api/rooms/${roomId}/stay-cleaning/cancel`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({}),
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        this.errorMessage.set(err.message || 'Impossible d’annuler la demande de ménage.');
+        const rollback: RoomUiItem = {
+          ...room,
+          stayCleaningRequested: prevRequested,
+          stayCleaningRequestedAt: prevRequestedAt,
+          syncPending: false,
+        };
+        this.rooms.update((list) => list.map((r) => (r.id === roomId ? rollback : r)));
+        await this.idb.put('rooms', rollback);
+        return false;
+      }
+
+      this.rooms.update((list) =>
+        list.map((r) =>
+          r.id === roomId
+            ? { ...r, stayCleaningRequested: false, stayCleaningRequestedAt: null, syncPending: false }
+            : r,
+        ),
+      );
+      await this.idb.put('rooms', this.rooms().find((r) => r.id === roomId)!);
+      this.successMessage.set(`Chambre ${room.number} : demande de ménage annulée.`);
+      return true;
+    } catch {
+      this.errorMessage.set('Erreur réseau lors de l’annulation.');
+      return false;
+    }
+  }
+
+  /**
+   * Valide le nettoyage d'une chambre occupée demandée par la Réception (Choix 1 strict).
+   * Conserve le statut OCCUPIED et avertit la Réception en temps réel.
+   */
+  async completeStayCleaning(roomId: string): Promise<boolean> {
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+
+    const room = this.rooms().find((r) => r.id === roomId);
+    if (!room) {
+      this.errorMessage.set('Chambre introuvable.');
+      return false;
+    }
+    if (room.status !== RoomStatus.OCCUPIED || !room.stayCleaningRequested) {
+      this.errorMessage.set(
+        'Aucun ménage en séjour n’a été demandé par la Réception pour cette chambre.',
+      );
+      return false;
+    }
+
+    const prevRequested = Boolean(room.stayCleaningRequested);
+    const prevRequestedAt = room.stayCleaningRequestedAt ?? null;
+    const prevCompletedAt = room.stayCleaningCompletedAt ?? null;
+    const nowIso = new Date().toISOString();
+
+    this.rooms.update((list) =>
+      list.map((r) =>
+        r.id === roomId
+          ? {
+              ...r,
+              stayCleaningRequested: false,
+              stayCleaningRequestedAt: null,
+              stayCleaningCompletedAt: nowIso,
+              syncPending: true,
+            }
+          : r,
+      ),
+    );
+    await this.idb.put('rooms', this.rooms().find((r) => r.id === roomId)!);
+
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `stay-clean-done-${Date.now()}`;
+
+    if (!this.network.isOnline()) {
+      await this.outbox.enqueue(
+        'STAY_CLEANING_COMPLETE',
+        `/api/rooms/${roomId}/stay-cleaning/complete`,
+        {},
+        idempotencyKey,
+      );
+      this.successMessage.set(
+        `Chambre ${room.number} : nettoyée (en séjour) — en attente de synchronisation.`,
+      );
+      return true;
+    }
+
+    try {
+      const response = await this.apiFetch(`/api/rooms/${roomId}/stay-cleaning/complete`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: this.getAuthHeaders({
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        }),
+        body: JSON.stringify({}),
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        this.errorMessage.set(err.message || 'Impossible de valider le ménage en séjour.');
+        if (response.status === 400 || response.status === 403 || response.status === 404) {
+          const rollback: RoomUiItem = {
+            ...room,
+            stayCleaningRequested: prevRequested,
+            stayCleaningRequestedAt: prevRequestedAt,
+            stayCleaningCompletedAt: prevCompletedAt,
+            syncPending: false,
+          };
+          this.rooms.update((list) => list.map((r) => (r.id === roomId ? rollback : r)));
+          await this.idb.put('rooms', rollback);
+          return false;
+        }
+        throw new Error(err.message || 'Erreur serveur');
+      }
+
+      const updated = await response.json().catch(() => null);
+      this.rooms.update((list) =>
+        list.map((r) =>
+          r.id === roomId
+            ? this.normalizeRoom({
+                ...r,
+                ...(updated || {}),
+                stayCleaningRequested: false,
+                syncPending: false,
+              })
+            : r,
+        ),
+      );
+      await this.idb.put('rooms', this.rooms().find((r) => r.id === roomId)!);
+      this.successMessage.set(
+        `Chambre ${room.number} nettoyée (client en séjour). Réception prévenue.`,
+      );
+      return true;
+    } catch {
+      await this.outbox.enqueue(
+        'STAY_CLEANING_COMPLETE',
+        `/api/rooms/${roomId}/stay-cleaning/complete`,
+        {},
+        idempotencyKey,
+      );
+      this.successMessage.set('Connexion perturbée : validation enregistrée hors-ligne.');
+      return true;
+    }
+  }
+
   async syncOutbox(): Promise<void> {
     await this.outbox.syncOutbox();
     await this.fetchFromServer();
@@ -1440,6 +1745,9 @@ export class RoomsService {
       description: r.description || '',
       internalNote: r.internalNote || '',
       maintenanceReason: r.status === RoomStatus.MAINTENANCE ? (r.maintenanceReason ?? null) : null,
+      stayCleaningRequested: Boolean(r.stayCleaningRequested),
+      stayCleaningRequestedAt: r.stayCleaningRequestedAt ?? null,
+      stayCleaningCompletedAt: r.stayCleaningCompletedAt ?? null,
       activeInterventions: Array.isArray(r.activeInterventions) ? r.activeInterventions : undefined,
       isActive: r.isActive !== false,
       syncPending: Boolean(r.syncPending),
@@ -1626,21 +1934,47 @@ export class RoomsService {
           ...room,
           status,
           maintenanceReason: status === RoomStatus.MAINTENANCE ? (evt.reason ?? null) : null,
+          stayCleaningRequested:
+            evt.stayCleaningRequested !== undefined
+              ? Boolean(evt.stayCleaningRequested)
+              : status !== RoomStatus.OCCUPIED
+                ? false
+                : room.stayCleaningRequested,
+          stayCleaningRequestedAt:
+            evt.stayCleaningRequestedAt !== undefined
+              ? evt.stayCleaningRequestedAt
+              : status !== RoomStatus.OCCUPIED
+                ? null
+                : room.stayCleaningRequestedAt,
+          stayCleaningCompletedAt:
+            evt.stayCleaningCompletedAt !== undefined
+              ? evt.stayCleaningCompletedAt
+              : room.stayCleaningCompletedAt,
           syncPending: false,
         });
       }),
     );
 
     if (this.canReceiveRoomAlerts()) {
-      this.pushRoomAlert({
-        eventId: evt.eventId,
-        roomId,
-        roomNumber,
-        status,
-        previousStatus: evt.previousStatus ?? null,
-        reason: evt.reason ?? null,
-        timestamp: evt.timestamp || new Date().toISOString(),
-      });
+      const roleUpper = String(this.currentRole()).toUpperCase();
+      const isStayCleaningCompletionForStaffWithServerBell =
+        status === RoomStatus.OCCUPIED &&
+        evt.stayCleaningRequested === false &&
+        Boolean(evt.stayCleaningCompletedAt) &&
+        (roleUpper === Role.DIRECTION || roleUpper === Role.RECEPTION);
+
+      if (!isStayCleaningCompletionForStaffWithServerBell) {
+        this.pushRoomAlert({
+          eventId: evt.eventId,
+          roomId,
+          roomNumber,
+          status,
+          previousStatus: evt.previousStatus ?? null,
+          reason: evt.reason ?? null,
+          stayCleaningRequested: evt.stayCleaningRequested,
+          timestamp: evt.timestamp || new Date().toISOString(),
+        });
+      }
     }
   }
 
@@ -1651,9 +1985,10 @@ export class RoomsService {
     status: RoomStatus;
     previousStatus?: RoomStatus | null;
     reason?: string | null;
+    stayCleaningRequested?: boolean;
     timestamp: string;
   }): void {
-    const dedupKey = `${input.roomId}:${input.status}:${input.reason ?? ''}`;
+    const dedupKey = `${input.roomId}:${input.status}:${input.stayCleaningRequested ?? ''}:${input.reason ?? ''}`;
     const now = Date.now();
     const lastTs = this.recentAlertTimestamps.get(dedupKey);
     if (lastTs !== undefined && now - lastTs < 3000) {
@@ -1671,7 +2006,12 @@ export class RoomsService {
       status: input.status,
       previousStatus: input.previousStatus ?? null,
       reason: input.reason ?? null,
-      message: formatRoomAlertMessage(input.roomNumber, input.status, input.reason),
+      message: formatRoomAlertMessage(
+        input.roomNumber,
+        input.status,
+        input.reason,
+        input.stayCleaningRequested,
+      ),
       timestamp: input.timestamp,
       read: false,
     };

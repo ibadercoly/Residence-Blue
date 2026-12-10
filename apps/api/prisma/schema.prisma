@@ -238,6 +238,9 @@ model Room {
   description             String?                   @db.Text
   internalNote            String?                   @map("internal_note") @db.Text
   maintenanceReason       String?                   @map("maintenance_reason") @db.Text
+  stayCleaningRequested   Boolean                   @default(false) @map("stay_cleaning_requested")
+  stayCleaningRequestedAt DateTime?                 @map("stay_cleaning_requested_at")
+  stayCleaningCompletedAt DateTime?                 @map("stay_cleaning_completed_at")
   isActive                Boolean                   @default(true) @map("is_active")
   createdAt               DateTime                  @default(now()) @map("created_at")
   updatedAt               DateTime                  @updatedAt @map("updated_at")

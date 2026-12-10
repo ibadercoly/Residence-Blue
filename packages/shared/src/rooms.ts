@@ -110,6 +110,9 @@ export interface RoomDto {
   description?: string;
   internalNote?: string;
   maintenanceReason?: string | null;
+  stayCleaningRequested?: boolean;
+  stayCleaningRequestedAt?: string | null;
+  stayCleaningCompletedAt?: string | null;
   activeInterventions?: RoomInterventionRequestDto[];
   isActive?: boolean;
   createdAt?: string | Date;
@@ -159,6 +162,9 @@ export interface RoomStatusStreamEvent {
   status?: RoomStatus;
   previousStatus?: RoomStatus;
   reason?: string | null;
+  stayCleaningRequested?: boolean;
+  stayCleaningRequestedAt?: string | null;
+  stayCleaningCompletedAt?: string | null;
   timestamp: string;
 }
 
