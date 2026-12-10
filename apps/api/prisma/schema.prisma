@@ -76,6 +76,11 @@ enum SeminarLunchOption {
   BUFFET_2_PLATS
 }
 
+enum ChatMessageType {
+  TEXT
+  AUDIO
+}
+
 model User {
   id                         String          @id @default(uuid()) @db.Uuid
   email                      String          @unique
@@ -117,6 +122,8 @@ model User {
   workShifts                 WorkShift[]                @relation("WorkShiftEmployee")
   replacementRequestsAsked   ShiftReplacementRequest[]  @relation("ShiftReplacementDemandeur")
   replacementRequestsOffered ShiftReplacementRequest[]  @relation("ShiftReplacementRemplacant")
+  sentChatMessages           ChatMessage[]              @relation("ChatSender")
+  receivedChatMessages       ChatMessage[]              @relation("ChatReceiver")
 
   @@map("users")
 }
@@ -861,5 +868,24 @@ model LoginAttemptBucket {
   @@index([lockedUntil])
   @@map("login_attempt_buckets")
 }
+
+model ChatMessage {
+  id         String          @id @default(uuid()) @db.Uuid
+  senderId   String          @map("sender_id") @db.Uuid
+  sender     User            @relation("ChatSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiverId String?         @map("receiver_id") @db.Uuid
+  receiver   User?           @relation("ChatReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+  content    String          @default("") @db.Text
+  type       ChatMessageType @default(TEXT)
+  audioUrl   String?         @map("audio_url")
+  isRead     Boolean         @default(false) @map("is_read")
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([senderId, createdAt])
+  @@index([receiverId, isRead])
+  @@map("chat_messages")
+}
+
 
 

@@ -173,6 +173,12 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'messagerie',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/chat/chat-page.component').then((m) => m.ChatPageComponent),
+  },
+  {
     path: 'parametres',
     canActivate: [authGuard],
     loadComponent: () =>

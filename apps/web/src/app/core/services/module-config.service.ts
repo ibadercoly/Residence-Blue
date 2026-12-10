@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { AppModulesManifest, Role, isRoleAssignable } from '@residence-blue/shared';
+import { AppModulesManifest, Role, isRoleAssignable, normalizeLegacyRole } from '@residence-blue/shared';
 import { AuthService } from './auth.service';
 
 export interface NavMenuItem {
@@ -481,6 +481,17 @@ export class ModuleConfigService {
     const visible = candidates
       .filter((c) => this.authService.hasScreen(c.key, 'LECTURE'))
       .map((c) => c.item);
+
+    const normalizedRole = normalizeLegacyRole(user.role);
+    const canUseInternalChat = this.authService.isDirector() || normalizedRole === Role.RECEPTION;
+    if (canUseInternalChat) {
+      visible.push({
+        id: 'messagerie',
+        label: 'Messagerie',
+        route: '/messagerie',
+        icon: 'chat',
+      });
+    }
 
     // Garder le même critère que le menu Administration et l'API : certains
     // comptes directeurs sont reconnus par isPrimaryAdmin même si leur rôle

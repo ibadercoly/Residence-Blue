@@ -24,6 +24,7 @@ html[data-theme='light'] {
   --couleur-menu-restaurant: #F2A33A;
   --couleur-menu-cuisine: #A3E635;
   --couleur-menu-rapports: #F2785C;
+  --couleur-menu-messagerie: #2DD4BF;
   --couleur-menu-administration: #818CF8;
   --couleur-menu-parametres: #FBBF24;
   --rb-zebra: 248 251 253;
@@ -73,6 +74,7 @@ html[data-theme='light'] {
 .rb-menu-color-restaurant { --couleur-menu-item: var(--couleur-menu-restaurant); }
 .rb-menu-color-cuisine { --couleur-menu-item: var(--couleur-menu-cuisine); }
 .rb-menu-color-rapports { --couleur-menu-item: var(--couleur-menu-rapports); }
+.rb-menu-color-messagerie { --couleur-menu-item: var(--couleur-menu-messagerie); }
 .rb-menu-color-administration { --couleur-menu-item: var(--couleur-menu-administration); }
 .rb-menu-color-parametres { --couleur-menu-item: var(--couleur-menu-parametres); }
 

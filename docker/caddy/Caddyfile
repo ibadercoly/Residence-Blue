@@ -17,7 +17,7 @@
 
 	# Flux temps réel SSE (sans mise en tampon)
 	@sse {
-		path /api/notifications/stream /api/cuisine/stream /api/restaurant/orders/stream /api/rooms/stream
+		path /api/notifications/stream /api/cuisine/stream /api/restaurant/orders/stream /api/rooms/stream /api/chat/stream
 	}
 	handle @sse {
 		reverse_proxy api:3000 {
