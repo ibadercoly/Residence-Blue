@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -9,6 +10,7 @@ import {
   NotFoundException,
   Optional,
   Param,
+  ParseUUIDPipe,
   Post,
   Req,
   Res,
@@ -61,6 +63,15 @@ export class ChatController {
     return this.chatService.sendTextMessage((req as any)?.user, dto, idempotencyKey);
   }
 
+  @Delete('messages/:id')
+  @Roles(Role.DIRECTION, Role.RECEPTION)
+  async deleteMessage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    return this.chatService.deleteMessage((req as any)?.user, id);
+  }
+
   @Post('upload-audio')
   @Roles(Role.DIRECTION, Role.RECEPTION)
   @HttpCode(HttpStatus.CREATED)
@@ -84,8 +95,11 @@ export class ChatController {
     if (!resolved) {
       throw new NotFoundException('Fichier audio introuvable.');
     }
+    const stat = fs.statSync(resolved.filePath);
     res.set({
       'Content-Type': resolved.contentType,
+      'Content-Length': String(stat.size),
+      'Accept-Ranges': 'bytes',
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, max-age=86400',
       'Content-Security-Policy': "default-src 'none'",

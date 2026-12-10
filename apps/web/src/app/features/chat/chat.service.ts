@@ -279,15 +279,61 @@ export class ChatService {
       }
       const data = (await res.json()) as { message?: ChatMessageDto; audioUrl?: string };
       if (data.message) {
-        this.appendMessage(data.message);
         if (data.message.audioUrl) {
           const objectUrl = URL.createObjectURL(blob);
           this.setAudioObjectUrl(data.message.audioUrl, objectUrl);
         }
+        this.appendMessage(data.message);
       }
       return true;
     } catch {
       this.errorMessage.set("Erreur réseau lors de l'envoi du message vocal.");
+      return false;
+    } finally {
+      this.sending.set(false);
+    }
+  }
+
+  canDeleteMessage(msg: ChatMessageDto): boolean {
+    const user = this.authService?.currentUser();
+    if (!user || !this.canAccessChat()) return false;
+    if (msg.pendingOffline) return true;
+    if (this.authService?.isDirector()) return true;
+    return msg.senderId === user.id;
+  }
+
+  async deleteMessage(messageId: string): Promise<boolean> {
+    if (!this.canAccessChat()) return false;
+    const target = this.messages().find((m) => m.id === messageId);
+    if (!target || !this.canDeleteMessage(target)) {
+      return false;
+    }
+
+    if (target.pendingOffline) {
+      this.removeLocalMessage(messageId);
+      return true;
+    }
+
+    if (!this.isOnline()) {
+      this.errorMessage.set('La suppression d’un message nécessite une connexion réseau.');
+      return false;
+    }
+
+    this.clearError();
+    this.sending.set(true);
+    try {
+      const res = await this.apiFetch(`/api/chat/messages/${encodeURIComponent(messageId)}`, {
+        method: 'DELETE',
+        headers: this.authHeaders(),
+      });
+      if (!res.ok) {
+        this.errorMessage.set(await this.extractError(res, 'Impossible de supprimer ce message.'));
+        return false;
+      }
+      this.removeLocalMessage(messageId);
+      return true;
+    } catch {
+      this.errorMessage.set('Erreur réseau lors de la suppression du message.');
       return false;
     } finally {
       this.sending.set(false);
@@ -403,6 +449,35 @@ export class ChatService {
       this.messages.update((prev) =>
         prev.map((m) => (ids.has(m.id) ? { ...m, isRead: true } : m)),
       );
+    } else if (evt.type === 'MESSAGE_DELETED' && evt.deletedMessageId) {
+      this.removeLocalMessage(evt.deletedMessageId);
+    }
+  }
+
+  private removeLocalMessage(messageId: string): void {
+    const existing = this.messages().find((m) => m.id === messageId);
+    if (existing?.audioUrl) {
+      const cachedUrl = this.audioUrlCache.get(existing.audioUrl);
+      if (cachedUrl) {
+        try {
+          URL.revokeObjectURL(cachedUrl);
+        } catch {
+          // Ignorer
+        }
+        this.audioUrlCache.delete(existing.audioUrl);
+      }
+      this.audioBlobUrls.update((curr) => {
+        if (!existing.audioUrl || !(existing.audioUrl in curr)) return curr;
+        const copy = { ...curr };
+        delete copy[existing.audioUrl];
+        return copy;
+      });
+    }
+
+    this.messages.update((prev) => prev.filter((m) => m.id !== messageId));
+    const uid = this.authService?.currentUser()?.id;
+    if (uid) {
+      void this.writeCache(uid, this.messages().filter((m) => !m.pendingOffline));
     }
   }
 
@@ -448,7 +523,12 @@ export class ChatService {
           headers: this.authHeaders(),
         });
         if (!res.ok) return null;
-        const blob = await res.blob();
+        const rawBlob = await res.blob();
+        const fallbackMime = audioUrl.toLowerCase().endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
+        const blob =
+          rawBlob.type && rawBlob.type !== 'application/octet-stream'
+            ? rawBlob
+            : new Blob([rawBlob], { type: fallbackMime });
         const objectUrl = URL.createObjectURL(blob);
         this.setAudioObjectUrl(audioUrl, objectUrl);
         return objectUrl;

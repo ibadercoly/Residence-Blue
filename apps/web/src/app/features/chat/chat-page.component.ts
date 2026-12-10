@@ -97,6 +97,48 @@ import { ChatService } from './chat.service';
           </div>
         }
 
+        @if (selectedMessage(); as selected) {
+          <div
+            class="shrink-0 px-3 sm:px-5 py-2 border-b border-outline-variant/50 bg-surface-container flex flex-wrap items-center justify-between gap-2"
+            data-testid="chat-selection-bar"
+          >
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">
+                check_circle
+              </span>
+              <span class="text-xs sm:text-sm font-bold text-on-surface truncate">
+                Message sélectionné
+              </span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                (click)="clearSelection()"
+                data-testid="chat-selection-cancel"
+                class="min-h-[44px] px-3 rounded-xl border border-outline bg-surface-container-lowest text-on-surface text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                Annuler
+              </button>
+              @if (canDeleteSelected()) {
+                <button
+                  type="button"
+                  (click)="onDeleteSelected()"
+                  [disabled]="chatService.sending()"
+                  data-testid="chat-delete-selected-btn"
+                  class="min-h-[44px] px-3.5 rounded-xl bg-error text-on-error text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
+                  <span>Supprimer</span>
+                </button>
+              } @else {
+                <span class="text-xs text-on-surface-variant">
+                  Suppression réservée à l'auteur ou à la Direction
+                </span>
+              }
+            </div>
+          </div>
+        }
+
         <!-- Zone des messages défilable -->
         <div
           #messagesContainer
@@ -139,10 +181,13 @@ import { ChatService } from './chat.service';
                 </div>
 
                 <div
+                  (click)="toggleSelectMessage(msg, $event)"
+                  [attr.data-testid]="'chat-bubble-' + msg.id"
                   [class]="
-                    isMine(msg)
-                      ? 'max-w-[85%] sm:max-w-[72%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-primary text-on-primary shadow-xs break-words'
-                      : 'max-w-[85%] sm:max-w-[72%] rounded-2xl rounded-tl-sm px-4 py-2.5 bg-surface-container-high text-on-surface border border-outline-variant/50 shadow-xs break-words'
+                    (isMine(msg)
+                      ? 'max-w-[85%] sm:max-w-[72%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-primary text-on-primary shadow-xs break-words cursor-pointer transition-shadow '
+                      : 'max-w-[85%] sm:max-w-[72%] rounded-2xl rounded-tl-sm px-4 py-2.5 bg-surface-container-high text-on-surface border border-outline-variant/50 shadow-xs break-words cursor-pointer transition-shadow ') +
+                    (selectedMessageId() === msg.id ? 'ring-2 ring-error ring-offset-2 ring-offset-surface' : '')
                   "
                 >
                   @if (msg.type === 'AUDIO' && msg.audioUrl) {
@@ -156,7 +201,7 @@ import { ChatService } from './chat.service';
                       @if (audioSrcFor(msg.audioUrl); as srcUrl) {
                         <audio
                           controls
-                          preload="metadata"
+                          preload="auto"
                           [src]="srcUrl"
                           data-testid="chat-audio-player"
                           class="w-full max-w-full h-10"
@@ -278,9 +323,17 @@ export class ChatPageComponent implements OnInit, OnDestroy {
   readonly isRecording = signal<boolean>(false);
   readonly recordingSeconds = signal<number>(0);
   readonly localError = signal<string | null>(null);
+  readonly selectedMessageId = signal<string | null>(null);
 
   readonly isOnline = computed(() => (this.network ? this.network.isOnline() : true));
   readonly displayError = computed(() => this.localError() || this.chatService.errorMessage());
+  readonly selectedMessage = computed(
+    () => this.chatService.messages().find((m) => m.id === this.selectedMessageId()) ?? null,
+  );
+  readonly canDeleteSelected = computed(() => {
+    const selected = this.selectedMessage();
+    return selected ? this.chatService.canDeleteMessage(selected) : false;
+  });
 
   private mediaRecorder: MediaRecorder | null = null;
   private mediaStream: MediaStream | null = null;
@@ -322,6 +375,28 @@ export class ChatPageComponent implements OnInit, OnDestroy {
   dismissError(): void {
     this.localError.set(null);
     this.chatService.clearError();
+  }
+
+  toggleSelectMessage(msg: ChatMessageDto, event?: Event): void {
+    const target = event?.target as HTMLElement | null;
+    if (target?.closest('audio')) {
+      return;
+    }
+    this.selectedMessageId.update((cur) => (cur === msg.id ? null : msg.id));
+  }
+
+  clearSelection(): void {
+    this.selectedMessageId.set(null);
+  }
+
+  async onDeleteSelected(): Promise<void> {
+    const selected = this.selectedMessage();
+    if (!selected) return;
+    this.localError.set(null);
+    const ok = await this.chatService.deleteMessage(selected.id);
+    if (ok) {
+      this.selectedMessageId.set(null);
+    }
   }
 
   async onSendText(): Promise<void> {

@@ -9,7 +9,7 @@ import { ChatMessageDto, ChatMessagesListResponse, ChatStreamEvent } from '@resi
 import { concat, filter, from, map, Observable, Subject } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateChatMessageDto } from './chat.dto';
-import { saveChatAudioFile, UploadedChatAudioFile } from './chat-audio.util';
+import { deleteChatAudioFile, saveChatAudioFile, UploadedChatAudioFile } from './chat-audio.util';
 
 const MAX_HISTORY_MESSAGES = 50;
 const ALLOWED_CHAT_ROLES = new Set<string>(['DIRECTION', 'RECEPTION']);
@@ -23,10 +23,13 @@ export interface ChatActorUser {
 
 interface BufferedChatEvent {
   eventId: number;
-  type: 'MESSAGE_CREATED' | 'MESSAGES_READ';
+  type: 'MESSAGE_CREATED' | 'MESSAGES_READ' | 'MESSAGE_DELETED';
   message?: ChatMessageDto;
   readerId?: string;
   messageIds?: string[];
+  deletedMessageId?: string;
+  senderId?: string;
+  receiverId?: string | null;
   recipientScopeIds?: string[];
   timestamp: string;
 }
@@ -257,6 +260,43 @@ export class ChatService {
     return { message: formatted, audioUrl: savedFile.audioUrl };
   }
 
+  async deleteMessage(rawUser: any, messageId: string): Promise<{ deletedId: string }> {
+    const actor = this.assertChatUser(rawUser);
+    const existing = await this.prisma.chatMessage.findUnique({
+      where: { id: messageId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Message introuvable.');
+    }
+    if (
+      existing.receiverId !== null &&
+      existing.receiverId !== actor.id &&
+      existing.senderId !== actor.id
+    ) {
+      throw new ForbiddenException('Accès refusé à ce message.');
+    }
+    if (existing.senderId !== actor.id && actor.role !== 'DIRECTION') {
+      throw new ForbiddenException('Vous ne pouvez supprimer que vos propres messages.');
+    }
+
+    await this.prisma.chatMessage.delete({
+      where: { id: existing.id },
+    });
+
+    if (existing.type === ChatMessageType.AUDIO && existing.audioUrl) {
+      deleteChatAudioFile(existing.audioUrl);
+    }
+
+    this.emitEvent({
+      type: 'MESSAGE_DELETED',
+      deletedMessageId: existing.id,
+      senderId: existing.senderId,
+      receiverId: existing.receiverId,
+    });
+
+    return { deletedId: existing.id };
+  }
+
   async getUnreadCount(rawUser: any): Promise<{ unreadCount: number }> {
     const actor = this.assertChatUser(rawUser);
     const unreadCount = await this.prisma.chatMessage.count({
@@ -283,6 +323,14 @@ export class ChatService {
       if (evt.type === 'MESSAGES_READ') {
         return true;
       }
+      if (evt.type === 'MESSAGE_DELETED' && evt.deletedMessageId) {
+        return (
+          evt.receiverId === null ||
+          evt.receiverId === undefined ||
+          evt.receiverId === actor.id ||
+          evt.senderId === actor.id
+        );
+      }
       return false;
     };
 
@@ -292,6 +340,7 @@ export class ChatService {
       message: evt.message,
       readerId: evt.readerId,
       messageIds: evt.messageIds,
+      deletedMessageId: evt.deletedMessageId,
       timestamp: evt.timestamp,
     });
 

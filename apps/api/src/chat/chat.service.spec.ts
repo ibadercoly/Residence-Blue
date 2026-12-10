@@ -71,6 +71,15 @@ describe('ChatService (Tests Unitaires)', () => {
           const notSender = where?.senderId?.not;
           return storedMessages.filter((m) => !m.isRead && m.senderId !== notSender).length;
         }),
+        findUnique: jest.fn(async ({ where }: any) =>
+          storedMessages.find((m) => m.id === where.id) || null,
+        ),
+        delete: jest.fn(async ({ where }: any) => {
+          const idx = storedMessages.findIndex((m) => m.id === where.id);
+          if (idx === -1) return null;
+          const [removed] = storedMessages.splice(idx, 1);
+          return removed;
+        }),
       },
       syncOperation: {
         findUnique: jest.fn(
@@ -173,5 +182,33 @@ describe('ChatService (Tests Unitaires)', () => {
       { mimetype: 'audio/mp4', buffer: Buffer.from('mock-mp4-audio') },
     );
     expect(validMp4.audioUrl).toMatch(/^\/api\/chat\/audio\/.+\.m4a$/);
+  });
+
+  it('permet la suppression d’un message (auteur ou Direction), bloque la Réception sur un message Direction et nettoie le fichier audio', async () => {
+    const dirUser = { id: 'dir-1', role: 'DIRECTION' };
+    const recUser = { id: 'rec-1', role: 'RECEPTION' };
+
+    const dirMsg = await service.sendTextMessage(dirUser, { content: 'Consigne direction' });
+    await expect(service.deleteMessage(recUser, dirMsg.id)).rejects.toThrow(ForbiddenException);
+
+    const recAudio = await service.uploadAudioMessage(recUser, {
+      mimetype: 'audio/webm',
+      buffer: Buffer.from('audio-a-supprimer'),
+    });
+    const filename = path.basename(recAudio.audioUrl);
+    expect(fs.existsSync(path.join(tempMediaDir, filename))).toBe(true);
+
+    const delEventPromise = firstValueFrom(service.getStream(dirUser).pipe(take(1)));
+    const delRes = await service.deleteMessage(recUser, recAudio.message.id);
+    expect(delRes.deletedId).toBe(recAudio.message.id);
+    expect(fs.existsSync(path.join(tempMediaDir, filename))).toBe(false);
+
+    const delEvt = await delEventPromise;
+    expect(delEvt.type).toBe('MESSAGE_DELETED');
+    expect(delEvt.deletedMessageId).toBe(recAudio.message.id);
+
+    // La Direction peut supprimer son propre message
+    const delDir = await service.deleteMessage(dirUser, dirMsg.id);
+    expect(delDir.deletedId).toBe(dirMsg.id);
   });
 });
