@@ -8,6 +8,9 @@ export interface RoomStatusBroadcastPayload {
   status: SharedRoomStatus;
   previousStatus: SharedRoomStatus;
   reason?: string | null;
+  stayCleaningRequested?: boolean;
+  stayCleaningRequestedAt?: string | null;
+  stayCleaningCompletedAt?: string | null;
 }
 
 /**

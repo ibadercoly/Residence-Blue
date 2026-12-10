@@ -28,6 +28,7 @@ import { CreateRoomTypeDto, UpdateRoomTypeDto } from './dto/create-room-type.dto
 import { saveRoomImageFile, deleteRoomImageFile, UploadedImageFile } from './rooms-image.util';
 import { RoomEventsService } from './room-events.service';
 import { StaffEventsService } from '../daily-staff/staff-events.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,6 +44,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     @Optional() private readonly roomEventsBus?: RoomEventsService,
     @Optional() private readonly staffEvents?: StaffEventsService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   onModuleInit(): void {
@@ -110,6 +112,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     status: SharedRoomStatus;
     previousStatus: SharedRoomStatus;
     reason?: string | null;
+    stayCleaningRequested?: boolean;
+    stayCleaningRequestedAt?: string | null;
+    stayCleaningCompletedAt?: string | null;
   }): void {
     const evt: RoomStatusStreamEvent = {
       eventId: this.nextEventId++,
@@ -119,6 +124,15 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       status: params.status,
       previousStatus: params.previousStatus,
       reason: params.reason ?? null,
+      ...(params.stayCleaningRequested !== undefined
+        ? { stayCleaningRequested: params.stayCleaningRequested }
+        : {}),
+      ...(params.stayCleaningRequestedAt !== undefined
+        ? { stayCleaningRequestedAt: params.stayCleaningRequestedAt }
+        : {}),
+      ...(params.stayCleaningCompletedAt !== undefined
+        ? { stayCleaningCompletedAt: params.stayCleaningCompletedAt }
+        : {}),
       timestamp: new Date().toISOString(),
     };
     this.recentRoomEventsBuffer.push(evt);
@@ -175,7 +189,8 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       if (
         isHousekeeping &&
         userId &&
-        String(room.status) === 'CLEANING' &&
+        (String(room.status) === 'CLEANING' ||
+          (String(room.status) === 'OCCUPIED' && Boolean(room.stayCleaningRequested))) &&
         room.assignedHousekeeperId &&
         room.assignedHousekeeperId !== userId
       ) {
@@ -965,6 +980,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    const shouldClearStayCleaning =
+      targetStatus !== SharedRoomStatus.OCCUPIED && Boolean((room as any).stayCleaningRequested);
+
     // 2. Transaction atomique : mise à jour du statut + insertion dans audit_log
     const updatedRoom = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.room.update({
@@ -972,6 +990,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         data: {
           status: dto.status as unknown as RoomStatus,
           ...(nextMaintenanceReason !== undefined ? { maintenanceReason: nextMaintenanceReason } : {}),
+          ...(shouldClearStayCleaning
+            ? { stayCleaningRequested: false, stayCleaningRequestedAt: null }
+            : {}),
         },
         include: {
           type: true,
@@ -1012,9 +1033,410 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       status: targetStatus,
       previousStatus: currentStatus,
       reason: targetStatus === SharedRoomStatus.MAINTENANCE ? nextMaintenanceReason ?? null : null,
+      stayCleaningRequested: Boolean((updatedRoom as any).stayCleaningRequested),
+      stayCleaningRequestedAt: (updatedRoom as any).stayCleaningRequestedAt
+        ? new Date((updatedRoom as any).stayCleaningRequestedAt).toISOString()
+        : null,
+      stayCleaningCompletedAt: (updatedRoom as any).stayCleaningCompletedAt
+        ? new Date((updatedRoom as any).stayCleaningCompletedAt).toISOString()
+        : null,
     });
 
     return updatedRoom;
+  }
+
+  private async resolveExistingActorId(userId?: string): Promise<string | null> {
+    if (!userId || !UUID_REGEX.test(userId)) return null;
+    const userExists = await this.prisma.user.findUnique({ where: { id: userId } });
+    return userExists ? userExists.id : null;
+  }
+
+  /**
+   * Demande de ménage en séjour ("client sorti") par la Réception ou la Direction.
+   * La chambre reste OCCUPIED et l'équipe Ménage reçoit une alerte temps réel.
+   */
+  async requestStayCleaning(
+    id: string,
+    userRole: string,
+    userId?: string,
+    ip?: string,
+    idempotencyKey?: string,
+  ) {
+    const roleUpper = String(userRole || '').toUpperCase();
+    if (roleUpper !== 'DIRECTION' && roleUpper !== 'RECEPTION') {
+      throw new ForbiddenException(
+        'Seules la Direction et la Réception peuvent signaler un client sorti pour le ménage.',
+      );
+    }
+
+    const cleanKey = idempotencyKey?.trim();
+    if (cleanKey && this.prisma.syncOperation?.findUnique) {
+      const existingOp = await this.prisma.syncOperation.findUnique({
+        where: { idempotencyKey: cleanKey },
+      });
+      if (existingOp?.result && existingOp.userId === userId) {
+        return existingOp.result as any;
+      }
+    }
+
+    const room = await this.findOne(id);
+    if (room.status !== RoomStatus.OCCUPIED) {
+      throw new BadRequestException(
+        'Le ménage en séjour ne peut être demandé que pour une chambre actuellement occupée.',
+      );
+    }
+
+    if ((room as any).stayCleaningRequested) {
+      return room;
+    }
+
+    const resolvedUserId = await this.resolveExistingActorId(userId);
+    const requestedAt = new Date();
+
+    const updatedRoom = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.room.update({
+        where: { id },
+        data: {
+          stayCleaningRequested: true,
+          stayCleaningRequestedAt: requestedAt,
+        },
+        include: {
+          type: true,
+          assignedHousekeeper: { select: { id: true, fullName: true } },
+          tariffCategory: {
+            include: {
+              tariffs: {
+                where: { isActive: true },
+                orderBy: { displayOrder: 'asc' },
+              },
+            },
+          },
+        },
+      });
+
+      await appendChainedAuditLog(tx, {
+        userId: resolvedUserId,
+        action: 'ROOM_STAY_CLEANING_REQUESTED',
+        entity: 'Room',
+        entityId: room.id,
+        before: {
+          status: room.status,
+          stayCleaningRequested: false,
+          roomNumber: room.number,
+        },
+        after: {
+          status: room.status,
+          stayCleaningRequested: true,
+          stayCleaningRequestedAt: requestedAt.toISOString(),
+          roomNumber: room.number,
+        },
+        ip: ip || null,
+      });
+
+      return updated;
+    });
+
+    const requestedAtIso = updatedRoom.stayCleaningRequestedAt
+      ? updatedRoom.stayCleaningRequestedAt.toISOString()
+      : requestedAt.toISOString();
+    const completedAtIso = updatedRoom.stayCleaningCompletedAt
+      ? updatedRoom.stayCleaningCompletedAt.toISOString()
+      : null;
+
+    this.emitRoomStatusEvent({
+      roomId: updatedRoom.id,
+      roomNumber: updatedRoom.number,
+      status: SharedRoomStatus.OCCUPIED,
+      previousStatus: SharedRoomStatus.OCCUPIED,
+      reason: 'Ménage demandé (client sorti)',
+      stayCleaningRequested: true,
+      stayCleaningRequestedAt: requestedAtIso,
+      stayCleaningCompletedAt: completedAtIso,
+    });
+
+    if (this.notificationsService?.createStayCleaningNotification) {
+      await this.notificationsService.createStayCleaningNotification({
+        targetRoles: ['HOUSEKEEPING'],
+        targetUserIds: updatedRoom.assignedHousekeeperId
+          ? [updatedRoom.assignedHousekeeperId]
+          : undefined,
+        type: 'MENAGE_CHAMBRE_OCCUPEE_DEMANDE',
+        severity: 'WARNING',
+        roomNumber: updatedRoom.number,
+        title: `Ménage demandé : Chambre ${updatedRoom.number} (client sorti)`,
+        detail: `Chambre ${updatedRoom.number} · Étage ${updatedRoom.floor} — À nettoyer avant le retour du client`,
+        link: '/chambres',
+        importantAlert: true,
+      });
+    }
+
+    const resultPayload = {
+      ...updatedRoom,
+      assignedHousekeeperName: updatedRoom.assignedHousekeeper?.fullName ?? null,
+    };
+
+    if (cleanKey && resolvedUserId && this.prisma.syncOperation?.create) {
+      await this.prisma.syncOperation
+        .create({
+          data: {
+            idempotencyKey: cleanKey,
+            userId: resolvedUserId,
+            result: resultPayload as any,
+          },
+        })
+        .catch(() => undefined);
+    }
+
+    return resultPayload;
+  }
+
+  /**
+   * Annulation d'une demande de ménage en séjour par la Réception ou la Direction.
+   */
+  async cancelStayCleaning(
+    id: string,
+    userRole: string,
+    userId?: string,
+    ip?: string,
+  ) {
+    const roleUpper = String(userRole || '').toUpperCase();
+    if (roleUpper !== 'DIRECTION' && roleUpper !== 'RECEPTION') {
+      throw new ForbiddenException(
+        'Seules la Direction et la Réception peuvent annuler une demande de ménage en séjour.',
+      );
+    }
+
+    const room = await this.findOne(id);
+    if (!(room as any).stayCleaningRequested) {
+      return room;
+    }
+
+    const resolvedUserId = await this.resolveExistingActorId(userId);
+
+    const updatedRoom = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.room.update({
+        where: { id },
+        data: {
+          stayCleaningRequested: false,
+          stayCleaningRequestedAt: null,
+        },
+        include: {
+          type: true,
+          assignedHousekeeper: { select: { id: true, fullName: true } },
+          tariffCategory: {
+            include: {
+              tariffs: {
+                where: { isActive: true },
+                orderBy: { displayOrder: 'asc' },
+              },
+            },
+          },
+        },
+      });
+
+      await appendChainedAuditLog(tx, {
+        userId: resolvedUserId,
+        action: 'ROOM_STAY_CLEANING_CANCELLED',
+        entity: 'Room',
+        entityId: room.id,
+        before: {
+          status: room.status,
+          stayCleaningRequested: true,
+          roomNumber: room.number,
+        },
+        after: {
+          status: room.status,
+          stayCleaningRequested: false,
+          roomNumber: room.number,
+        },
+        ip: ip || null,
+      });
+
+      return updated;
+    });
+
+    const completedAtIso = updatedRoom.stayCleaningCompletedAt
+      ? updatedRoom.stayCleaningCompletedAt.toISOString()
+      : null;
+
+    this.emitRoomStatusEvent({
+      roomId: updatedRoom.id,
+      roomNumber: updatedRoom.number,
+      status: updatedRoom.status as unknown as SharedRoomStatus,
+      previousStatus: updatedRoom.status as unknown as SharedRoomStatus,
+      reason: 'Demande de ménage en séjour annulée',
+      stayCleaningRequested: false,
+      stayCleaningRequestedAt: null,
+      stayCleaningCompletedAt: completedAtIso,
+    });
+
+    if (this.notificationsService?.createStayCleaningNotification) {
+      await this.notificationsService.createStayCleaningNotification({
+        targetRoles: ['HOUSEKEEPING'],
+        targetUserIds: updatedRoom.assignedHousekeeperId
+          ? [updatedRoom.assignedHousekeeperId]
+          : undefined,
+        type: 'MENAGE_CHAMBRE_OCCUPEE_ANNULEE',
+        severity: 'INFO',
+        roomNumber: updatedRoom.number,
+        title: `Demande annulée : Chambre ${updatedRoom.number}`,
+        detail: `Chambre ${updatedRoom.number} · Étage ${updatedRoom.floor} — Ménage en séjour annulé par la réception`,
+        link: '/chambres',
+        importantAlert: false,
+      });
+    }
+
+    return {
+      ...updatedRoom,
+      assignedHousekeeperName: updatedRoom.assignedHousekeeper?.fullName ?? null,
+    };
+  }
+
+  /**
+   * Validation du nettoyage d'une chambre occupée (Choix 1 strict : uniquement si stayCleaningRequested = true).
+   * La chambre conserve impérativement le statut OCCUPIED et ne repasse jamais FREE.
+   */
+  async completeStayCleaning(
+    id: string,
+    userRole: string,
+    userId?: string,
+    ip?: string,
+    idempotencyKey?: string,
+  ) {
+    const roleUpper = String(userRole || '').toUpperCase();
+    if (!['DIRECTION', 'RECEPTION', 'HOUSEKEEPING'].includes(roleUpper)) {
+      throw new ForbiddenException(
+        'Seules la Direction, la Réception ou l’équipe Ménage peuvent valider le nettoyage.',
+      );
+    }
+
+    const cleanKey = idempotencyKey?.trim();
+    if (cleanKey && this.prisma.syncOperation?.findUnique) {
+      const existingOp = await this.prisma.syncOperation.findUnique({
+        where: { idempotencyKey: cleanKey },
+      });
+      if (existingOp?.result && existingOp.userId === userId) {
+        return existingOp.result as any;
+      }
+    }
+
+    const room = await this.findOne(id);
+    if (
+      roleUpper === 'HOUSEKEEPING' &&
+      (room as any).assignedHousekeeperId &&
+      userId &&
+      (room as any).assignedHousekeeperId !== userId
+    ) {
+      throw new ForbiddenException(
+        'Cette chambre est confiée à un autre membre du Ménage aujourd’hui.',
+      );
+    }
+
+    if (room.status !== RoomStatus.OCCUPIED) {
+      throw new BadRequestException(
+        'Cette chambre n’est pas en statut occupée.',
+      );
+    }
+
+    if (!(room as any).stayCleaningRequested) {
+      throw new BadRequestException(
+        'Aucun ménage n’a été demandé par la Réception pour cette chambre occupée.',
+      );
+    }
+
+    const resolvedUserId = await this.resolveExistingActorId(userId);
+    const completedAt = new Date();
+
+    const updatedRoom = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.room.update({
+        where: { id },
+        data: {
+          stayCleaningRequested: false,
+          stayCleaningRequestedAt: null,
+          stayCleaningCompletedAt: completedAt,
+        },
+        include: {
+          type: true,
+          assignedHousekeeper: { select: { id: true, fullName: true } },
+          tariffCategory: {
+            include: {
+              tariffs: {
+                where: { isActive: true },
+                orderBy: { displayOrder: 'asc' },
+              },
+            },
+          },
+        },
+      });
+
+      await appendChainedAuditLog(tx, {
+        userId: resolvedUserId,
+        action: 'ROOM_STAY_CLEANING_COMPLETED',
+        entity: 'Room',
+        entityId: room.id,
+        before: {
+          status: RoomStatus.OCCUPIED,
+          stayCleaningRequested: true,
+          roomNumber: room.number,
+        },
+        after: {
+          status: RoomStatus.OCCUPIED,
+          stayCleaningRequested: false,
+          stayCleaningCompletedAt: completedAt.toISOString(),
+          roomNumber: room.number,
+        },
+        ip: ip || null,
+      });
+
+      return updated;
+    });
+
+    const completedAtIso = updatedRoom.stayCleaningCompletedAt
+      ? updatedRoom.stayCleaningCompletedAt.toISOString()
+      : completedAt.toISOString();
+
+    this.emitRoomStatusEvent({
+      roomId: updatedRoom.id,
+      roomNumber: updatedRoom.number,
+      status: SharedRoomStatus.OCCUPIED,
+      previousStatus: SharedRoomStatus.OCCUPIED,
+      reason: 'Recouche effectuée (chambre occupée nettoyée)',
+      stayCleaningRequested: false,
+      stayCleaningRequestedAt: null,
+      stayCleaningCompletedAt: completedAtIso,
+    });
+
+    if (this.notificationsService?.createStayCleaningNotification) {
+      await this.notificationsService.createStayCleaningNotification({
+        targetRoles: ['DIRECTION', 'RECEPTION'],
+        type: 'MENAGE_CHAMBRE_OCCUPEE_TERMINE',
+        severity: 'SUCCESS',
+        roomNumber: updatedRoom.number,
+        title: `Chambre ${updatedRoom.number} nettoyée (client en séjour)`,
+        detail: `Chambre ${updatedRoom.number} · Étage ${updatedRoom.floor} — Prête pour le retour du client`,
+        link: '/chambres',
+        importantAlert: true,
+      });
+    }
+
+    const resultPayload = {
+      ...updatedRoom,
+      assignedHousekeeperName: updatedRoom.assignedHousekeeper?.fullName ?? null,
+    };
+
+    if (cleanKey && resolvedUserId && this.prisma.syncOperation?.create) {
+      await this.prisma.syncOperation
+        .create({
+          data: {
+            idempotencyKey: cleanKey,
+            userId: resolvedUserId,
+            result: resultPayload as any,
+          },
+        })
+        .catch(() => undefined);
+    }
+
+    return resultPayload;
   }
 
   /**

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   AppNotificationDto,
+  HousekeepingNotificationType,
   InterventionNotificationType,
   NotificationSeverity,
   NotificationsListResponse,
@@ -275,6 +276,46 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const created = await this.prisma.notificationMessage.create({
       data: {
         category: 'MAINTENANCE',
+        type: params.type,
+        severity: params.severity,
+        destinationType: 'ROOM',
+        roomNumber: params.roomNumber,
+        destinationLabel: params.detail,
+        guestName: null,
+        title: params.title,
+        link: params.link || '/chambres',
+        importantAlert: Boolean(params.importantAlert),
+        targetRoles: normalizedTargets,
+        targetUserIds,
+      },
+    });
+    this.emitBufferedEvent({
+      type: 'NOTIFICATION_CREATED',
+      rawMessage: created,
+    });
+    return created;
+  }
+
+  async createStayCleaningNotification(params: {
+    targetRoles: string[];
+    targetUserIds?: string[];
+    type: HousekeepingNotificationType;
+    severity: NotificationSeverity;
+    roomNumber: string;
+    title: string;
+    detail: string;
+    link?: string;
+    importantAlert?: boolean;
+  }) {
+    const normalizedTargets = Array.from(
+      new Set((params.targetRoles || []).map((r) => String(r).toUpperCase())),
+    );
+    const targetUserIds = Array.from(
+      new Set((params.targetUserIds || []).filter((id): id is string => Boolean(id))),
+    );
+    const created = await this.prisma.notificationMessage.create({
+      data: {
+        category: 'HOUSEKEEPING',
         type: params.type,
         severity: params.severity,
         destinationType: 'ROOM',

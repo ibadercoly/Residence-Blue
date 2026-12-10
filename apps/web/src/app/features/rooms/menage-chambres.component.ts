@@ -172,6 +172,14 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
                     <div class="text-[20px] text-on-surface-variant font-medium mt-1">
                       Étage {{ room.floor }} · {{ room.category || room.type?.name || 'Standard' }}
                     </div>
+                    @if (room.status === RoomStatus.OCCUPIED) {
+                      <div
+                        class="mt-1 text-base font-bold text-amber-800"
+                        [attr.data-testid]="'menage-stay-cleaning-hint-' + room.number"
+                      >
+                        À nettoyer avant le retour du client
+                      </div>
+                    }
                     @if (room.assignedHousekeeperName) {
                       <div
                         [attr.data-testid]="'menage-assigned-' + room.number"
@@ -182,9 +190,18 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
                       </div>
                     }
                   </div>
-                  <span class="px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-950 text-[20px] font-bold shrink-0">
-                    À nettoyer
-                  </span>
+                  @if (room.status === RoomStatus.OCCUPIED) {
+                    <span
+                      class="px-3.5 py-1.5 rounded-full bg-amber-100 border border-amber-400 text-amber-950 text-[18px] font-bold shrink-0"
+                      [attr.data-testid]="'menage-badge-client-out-' + room.number"
+                    >
+                      Client sorti · Occupée
+                    </span>
+                  } @else {
+                    <span class="px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-950 text-[20px] font-bold shrink-0">
+                      À nettoyer
+                    </span>
+                  }
                 </div>
 
                 <div class="flex flex-col sm:flex-row gap-3 w-full">
@@ -256,6 +273,14 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
                     <div class="text-[20px] text-on-surface-variant">
                       Étage {{ room.floor }}
                     </div>
+                    @if (room.stayCleaningCompletedAt) {
+                      <span
+                        class="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold"
+                        [attr.data-testid]="'menage-stay-cleaned-badge-' + room.number"
+                      >
+                        Recouche faite
+                      </span>
+                    }
                   </div>
                   <span class="px-3 py-1 rounded-full bg-[#e6f4f5] border border-[#99d5da] text-[#003b41] text-[20px] font-bold shrink-0">
                     Client présent
@@ -455,6 +480,7 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
   `,
 })
 export class MenageChambresComponent implements OnInit {
+  readonly RoomStatus = RoomStatus;
   readonly roomsService: RoomsService;
   readonly network: NetworkService;
   readonly outbox: OutboxService;
@@ -589,11 +615,17 @@ export class MenageChambresComponent implements OnInit {
   readonly isSubmittingProblem = signal<boolean>(false);
 
   readonly cleaningRooms = computed(() =>
-    this.roomsService.activeRooms().filter((r) => r.status === RoomStatus.CLEANING),
+    this.roomsService.activeRooms().filter(
+      (r) =>
+        r.status === RoomStatus.CLEANING ||
+        (r.status === RoomStatus.OCCUPIED && Boolean(r.stayCleaningRequested)),
+    ),
   );
 
   readonly occupiedRooms = computed(() =>
-    this.roomsService.activeRooms().filter((r) => r.status === RoomStatus.OCCUPIED),
+    this.roomsService.activeRooms().filter(
+      (r) => r.status === RoomStatus.OCCUPIED && !r.stayCleaningRequested,
+    ),
   );
 
   readonly freeRooms = computed(() =>
@@ -612,11 +644,15 @@ export class MenageChambresComponent implements OnInit {
     if (this.isRoomBusy(room.id)) return;
     this.setRoomBusy(room.id, true);
     try {
-      await this.roomsService.changeRoomStatus(
-        room.id,
-        RoomStatus.FREE,
-        'Chambre nettoyée et prête',
-      );
+      if (room.status === RoomStatus.OCCUPIED && room.stayCleaningRequested) {
+        await this.roomsService.completeStayCleaning(room.id);
+      } else {
+        await this.roomsService.changeRoomStatus(
+          room.id,
+          RoomStatus.FREE,
+          'Chambre nettoyée et prête',
+        );
+      }
     } finally {
       this.setRoomBusy(room.id, false);
     }

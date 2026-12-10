@@ -527,7 +527,7 @@ export class NotificationsService {
   }
 
   async markAsRead(notif: AppNotificationDto): Promise<void> {
-    if (notif.category === 'HOUSEKEEPING') {
+    if (notif.category === 'HOUSEKEEPING' && notif.id.startsWith('room-')) {
       const rawId = notif.id.replace(/^room-/, '');
       this.roomsService?.markAlertRead(rawId);
       return;
