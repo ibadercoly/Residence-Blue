@@ -154,11 +154,11 @@ test.describe('Commit 3 : Alertes en direct (SSE) pour la Réception à deux nav
       await bellBtn.click();
       const soundSwitch = receptionPage.getByTestId('notifications-sound-toggle');
       await expect(soundSwitch).toBeVisible();
-      await expect(soundSwitch).toHaveAttribute('aria-checked', 'false');
-      await soundSwitch.click();
       await expect(soundSwitch).toHaveAttribute('aria-checked', 'true');
       await soundSwitch.click();
       await expect(soundSwitch).toHaveAttribute('aria-checked', 'false');
+      await soundSwitch.click();
+      await expect(soundSwitch).toHaveAttribute('aria-checked', 'true');
       await receptionPage.keyboard.press('Escape');
 
       // Laisse la boucle ReadableStream démarrer côté serveur avant la mutation

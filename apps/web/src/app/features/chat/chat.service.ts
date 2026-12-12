@@ -9,6 +9,7 @@ import {
 import { AuthService } from '../../core/services/auth.service';
 import { NetworkService } from '../../core/offline/network.service';
 import { OutboxService } from '../../core/offline/outbox.service';
+import { playNotificationChime } from '../../core/utils/alert-audio.util';
 
 const CHAT_CACHE_DB = 'residence_blue_chat_cache';
 const MAX_CACHED_MESSAGES = 50;
@@ -75,6 +76,18 @@ export class ChatService {
           void this.loadMessages();
         }
       });
+    }
+  }
+
+  private isChatSoundEnabled(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      return (
+        window.localStorage.getItem('rb_room_alert_sound_enabled') !== 'false' &&
+        window.localStorage.getItem('residence_blue_room_alerts_sound') !== '0'
+      );
+    } catch {
+      return true;
     }
   }
 
@@ -438,8 +451,13 @@ export class ChatService {
       const alreadyExists = this.messages().some((m) => m.id === msg.id);
       this.appendMessage(msg);
       const currentUserId = this.authService?.currentUser()?.id;
-      if (!alreadyExists && msg.senderId !== currentUserId && !this.isChatOpen()) {
-        this.unreadCount.update((c) => c + 1);
+      if (!alreadyExists && msg.senderId !== currentUserId) {
+        if (!this.isChatOpen()) {
+          this.unreadCount.update((c) => c + 1);
+        }
+        if (this.isChatSoundEnabled() && typeof window !== 'undefined') {
+          playNotificationChime('CHAT');
+        }
       }
       if (msg.type === 'AUDIO' && msg.audioUrl) {
         void this.ensureAudioObjectUrl(msg.audioUrl);

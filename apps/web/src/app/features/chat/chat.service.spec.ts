@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { Role } from '@residence-blue/shared';
+import * as alertAudio from '../../core/utils/alert-audio.util';
 import { ChatService } from './chat.service';
 
 describe('ChatService (Web Unit)', () => {
@@ -155,5 +156,60 @@ describe('ChatService (Web Unit)', () => {
     expect(ok).toBe(true);
     expect(recService.messages().map((m) => m.id)).toEqual(['m-dir']);
     recService.stopStream();
+  });
+
+  it('émet une sonnerie à l’arrivée d’un message SSE de l’interlocuteur sauf si le son est coupé', () => {
+    const chimeSpy = jest.spyOn(alertAudio, 'playNotificationChime').mockReturnValue(true);
+    const prevWin = (global as any).window;
+    const storageMap = new Map<string, string>();
+    (global as any).window = {
+      localStorage: {
+        getItem: (k: string) => storageMap.get(k) ?? null,
+      },
+    };
+
+    try {
+      service.applyStreamEvent({
+        eventId: 20,
+        type: 'MESSAGE_CREATED',
+        timestamp: new Date().toISOString(),
+        message: {
+          id: 'sse-sound-1',
+          senderId: 'user-dir-1',
+          senderName: 'Directrice',
+          senderRole: 'DIRECTION',
+          receiverId: null,
+          content: 'Nouveau message',
+          type: 'TEXT',
+          audioUrl: null,
+          isRead: false,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      expect(chimeSpy).toHaveBeenCalledWith('CHAT');
+
+      storageMap.set('rb_room_alert_sound_enabled', 'false');
+      service.applyStreamEvent({
+        eventId: 21,
+        type: 'MESSAGE_CREATED',
+        timestamp: new Date().toISOString(),
+        message: {
+          id: 'sse-sound-2',
+          senderId: 'user-dir-1',
+          senderName: 'Directrice',
+          senderRole: 'DIRECTION',
+          receiverId: null,
+          content: 'Message coupé',
+          type: 'TEXT',
+          audioUrl: null,
+          isRead: false,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      expect(chimeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      (global as any).window = prevWin;
+      chimeSpy.mockRestore();
+    }
   });
 });

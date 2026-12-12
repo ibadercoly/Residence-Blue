@@ -307,8 +307,10 @@ test.describe('Notifications dans la cloche (deux navigateurs, temps réel, acce
       await expect(dropdown).not.toContainText('FCFA');
       await expect(dropdown).not.toContainText('4 500');
 
-      // Activer le son via l'interrupteur dans la cloche (interagit avec la page et active le son)
+      // La sonnerie est activée par défaut ; l'interrupteur permet de la couper et de la réactiver
       const soundBtn = assistantPage.getByTestId('notifications-sound-toggle');
+      await expect(soundBtn).toHaveAttribute('aria-checked', 'true');
+      await soundBtn.click();
       await expect(soundBtn).toHaveAttribute('aria-checked', 'false');
       await soundBtn.click();
       await expect(soundBtn).toHaveAttribute('aria-checked', 'true');

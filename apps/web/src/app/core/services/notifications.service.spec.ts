@@ -55,7 +55,9 @@ describe('NotificationsService (Web Unit)', () => {
     expect(service.badgeLabel()).toBe('');
   });
 
-  it('affiche au plus 1 alerte importante pendant 8 s, sans son avant interaction, avec son après interaction', () => {
+  it('active la sonnerie par défaut, affiche au plus 1 alerte importante pendant 8 s, sans son avant interaction, avec son après interaction', () => {
+    expect(service.soundEnabled()).toBe(true);
+
     const ready1 = makeMsg({
       id: 'n-ready-1',
       type: 'PRETE',
@@ -71,7 +73,7 @@ describe('NotificationsService (Web Unit)', () => {
       importantAlert: true,
     });
 
-    // Avant interaction utilisateur + son coupé : aucun son joué, mais popup s'affiche 8 s
+    // Avant interaction utilisateur : aucun son joué (autoplay navigateur), mais popup s'affiche 8 s
     service.applyStreamEvent({
       eventId: 1,
       type: 'NOTIFICATION_CREATED',
@@ -95,8 +97,8 @@ describe('NotificationsService (Web Unit)', () => {
     jest.advanceTimersByTime(8000);
     expect(service.activeImportantAlert()).toBeNull();
 
-    // Activer l'interrupteur Son (compte comme interaction) -> la prochaine alerte importante déclenche le son
-    service.toggleSound();
+    // Une interaction (ex. marquer comme interactive sans couper le son) permet à la sonnerie active par défaut de jouer
+    service.userInteracted.set(true);
     expect(service.soundEnabled()).toBe(true);
     expect(service.userInteracted()).toBe(true);
 
@@ -117,10 +119,10 @@ describe('NotificationsService (Web Unit)', () => {
     expect(service.lastSoundPlayedType()).toBe('PRETE');
   });
 
-  it('ne déclenche aucune alerte popup ni son pour les messages silencieux', () => {
-    service.toggleSound();
-    const silent = makeMsg({
-      id: 'n-silent',
+  it('émet une sonnerie sur une notification non lue régulière quand le son est actif, et reste silencieux si l’utilisateur coupe le son', () => {
+    service.userInteracted.set(true);
+    const delayNotif = makeMsg({
+      id: 'n-delay',
       type: 'RETARD',
       severity: 'WARNING',
       title: 'En retard de 4 min : 1 Yassa poulet devait être prêt à 17:04',
@@ -129,12 +131,29 @@ describe('NotificationsService (Web Unit)', () => {
     service.applyStreamEvent({
       eventId: 10,
       type: 'NOTIFICATION_CREATED',
-      notification: silent,
+      notification: delayNotif,
       timestamp: new Date().toISOString(),
     });
     expect(service.activeImportantAlert()).toBeNull();
-    expect(service.soundPlayedCount()).toBe(0);
+    expect(service.soundPlayedCount()).toBe(1);
     expect(service.unreadMessages()).toHaveLength(1);
+
+    // L'utilisateur coupe manuellement le son -> les notifications suivantes restent silencieuses
+    expect(service.toggleSound()).toBe(false);
+    const quietNotif = makeMsg({
+      id: 'n-quiet',
+      type: 'PRETE',
+      severity: 'SUCCESS',
+      title: 'Prête à servir : 1 Thiakry',
+      importantAlert: true,
+    });
+    service.applyStreamEvent({
+      eventId: 11,
+      type: 'NOTIFICATION_CREATED',
+      notification: quietNotif,
+      timestamp: new Date().toISOString(),
+    });
+    expect(service.soundPlayedCount()).toBe(1);
   });
 
   it('synchronise l’état lu via les événements SSE et met en file hors ligne', async () => {

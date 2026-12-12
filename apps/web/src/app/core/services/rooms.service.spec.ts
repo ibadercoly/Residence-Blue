@@ -297,12 +297,12 @@ describe('RoomsService', () => {
       }
     });
 
-    it('bascule le son optionnel et marque les alertes comme lues', async () => {
-      expect(service.soundEnabled()).toBe(false);
-      service.toggleAlertSound();
+    it('active la sonnerie par défaut, permet de la couper/réactiver et marque les alertes comme lues', async () => {
       expect(service.soundEnabled()).toBe(true);
       service.toggleAlertSound();
       expect(service.soundEnabled()).toBe(false);
+      service.toggleAlertSound();
+      expect(service.soundEnabled()).toBe(true);
 
       mockRoleSig.set(Role.RECEPTION);
       (global.fetch as jest.Mock).mockResolvedValueOnce({
