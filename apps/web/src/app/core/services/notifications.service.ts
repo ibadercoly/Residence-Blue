@@ -13,7 +13,7 @@ import { DailyStaffService } from './daily-staff.service';
 import { RoomsService } from './rooms.service';
 import { NetworkService } from '../offline/network.service';
 import { OutboxService } from '../offline/outbox.service';
-import { getSharedAudioContext } from '../utils/alert-audio.util';
+import { getSharedAudioContext, playNotificationChime } from '../utils/alert-audio.util';
 
 const SOUND_PREF_KEY = 'rb_room_alert_sound_enabled';
 const NOTIFICATIONS_CACHE_DB = 'residence_blue_notifications_cache';
@@ -147,9 +147,11 @@ export class NotificationsService {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       const markInteracted = () => {
         this.userInteracted.set(true);
+        getSharedAudioContext();
       };
       window.addEventListener('pointerdown', markInteracted, { once: true, passive: true });
       window.addEventListener('keydown', markInteracted, { once: true, passive: true });
+      window.addEventListener('touchstart', markInteracted, { once: true, passive: true });
       window.addEventListener('online', () => {
         if (this.canReceiveOrderNotifications()) {
           void this.loadNotifications();
@@ -179,11 +181,14 @@ export class NotificationsService {
   }
 
   private readSoundPreference(): boolean {
-    if (typeof window === 'undefined') return false;
+    if (typeof window === 'undefined') return true;
     try {
-      return window.localStorage.getItem(SOUND_PREF_KEY) === 'true';
+      const saved = window.localStorage.getItem(SOUND_PREF_KEY);
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+      return window.localStorage.getItem('residence_blue_room_alerts_sound') !== '0';
     } catch {
-      return false;
+      return true;
     }
   }
 
@@ -191,6 +196,7 @@ export class NotificationsService {
     if (typeof window === 'undefined') return;
     try {
       window.localStorage.setItem(SOUND_PREF_KEY, String(enabled));
+      window.localStorage.setItem('residence_blue_room_alerts_sound', enabled ? '1' : '0');
     } catch {
       // Ignorer si le stockage local est indisponible
     }
@@ -476,6 +482,9 @@ export class NotificationsService {
 
   private handleNewNotificationEffects(notif: AppNotificationDto): void {
     this.liveAnnouncement.set(`${notif.title} — ${notif.detail}`);
+    if (!notif.read) {
+      this.playImportantAlertTone(notif.type, notif.severity);
+    }
     if (!notif.importantAlert || this.seenPopupIds.has(notif.id)) return;
     this.seenPopupIds.add(notif.id);
 
@@ -488,8 +497,6 @@ export class NotificationsService {
         this.activeImportantAlert.set(null);
       }, IMPORTANT_POPUP_DURATION_MS);
     }
-
-    this.playImportantAlertTone(notif.type);
   }
 
   dismissImportantAlert(): void {
@@ -500,30 +507,25 @@ export class NotificationsService {
     this.activeImportantAlert.set(null);
   }
 
-  playImportantAlertTone(type: string): void {
+  playImportantAlertTone(type: string, severity?: string): void {
     if (!this.soundEnabled() || !this.userInteracted()) return;
     this.soundPlayedCount.update((c) => c + 1);
     this.lastSoundPlayedType.set(type);
 
     if (typeof window === 'undefined') return;
-    try {
-      const ctx = getSharedAudioContext();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type === 'PLAT_MANQUANT' ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(type === 'PLAT_MANQUANT' ? 540 : 880, now);
-      osc.frequency.setValueAtTime(type === 'PLAT_MANQUANT' ? 420 : 1046, now + 0.14);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.35);
-    } catch {
-      // Ignorer si l'API audio est restreinte par le navigateur
-    }
+    const kind =
+      type === 'PLAT_MANQUANT' ||
+      type === 'RETARD' ||
+      type === 'COMMANDE_ANNULEE' ||
+      type === 'MENAGE_CHAMBRE_OCCUPEE_DEMANDE' ||
+      severity === 'CRITICAL'
+        ? 'URGENT'
+        : type === 'PRETE' ||
+            type === 'MENAGE_CHAMBRE_OCCUPEE_TERMINE' ||
+            severity === 'SUCCESS'
+          ? 'SUCCESS'
+          : 'INFO';
+    playNotificationChime(kind);
   }
 
   async markAsRead(notif: AppNotificationDto): Promise<void> {

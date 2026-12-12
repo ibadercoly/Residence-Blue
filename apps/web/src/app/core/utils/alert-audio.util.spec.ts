@@ -1,5 +1,6 @@
 import {
   getSharedAudioContext,
+  playNotificationChime,
   resetSharedAudioContextForTest,
 } from './alert-audio.util';
 
@@ -71,5 +72,13 @@ describe('alert-audio.util — BUG-046 (réutilisation d’un unique AudioContex
     expect(ctx2).toBe(ctx);
     expect(ctorCalls).toBe(1);
     expect(resumeCalls).toBe(1);
+  });
+
+  it('émet une sonnerie harmonique distincte pour chaque type de notification', () => {
+    const ok = playNotificationChime('URGENT');
+    expect(ok).toBe(true);
+    const ctx = getSharedAudioContext() as any;
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(4);
+    expect(ctx.createGain).toHaveBeenCalledTimes(4);
   });
 });

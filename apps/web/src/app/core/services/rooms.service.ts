@@ -20,7 +20,7 @@ import {
 import { PlanningService } from './planning.service';
 import { AuthService } from './auth.service';
 import { DailyStaffService } from './daily-staff.service';
-import { getSharedAudioContext } from '../utils/alert-audio.util';
+import { NotificationChimeKind, playNotificationChime } from '../utils/alert-audio.util';
 
 export interface RoomUiItem extends RoomDto {
   syncPending?: boolean;
@@ -2017,38 +2017,30 @@ export class RoomsService {
     };
 
     this.roomAlerts.update((list) => [item, ...list].slice(0, 25));
-    this.playRoomAlertTone();
+    const chimeKind: NotificationChimeKind =
+      input.status === RoomStatus.MAINTENANCE || input.stayCleaningRequested
+        ? 'URGENT'
+        : input.status === RoomStatus.FREE
+          ? 'SUCCESS'
+          : 'ROOM';
+    this.playRoomAlertTone(chimeKind);
   }
 
   private readSoundPreference(): boolean {
     try {
-      if (typeof localStorage === 'undefined') return false;
-      return localStorage.getItem(this.alertSoundStorageKey) === '1';
+      if (typeof localStorage === 'undefined') return true;
+      const roomPref = localStorage.getItem(this.alertSoundStorageKey);
+      if (roomPref === '0') return false;
+      if (roomPref === '1') return true;
+      return localStorage.getItem('rb_room_alert_sound_enabled') !== 'false';
     } catch {
-      return false;
+      return true;
     }
   }
 
-  private playRoomAlertTone(): void {
+  private playRoomAlertTone(kind: NotificationChimeKind = 'ROOM'): void {
     if (!this.soundEnabled() || typeof window === 'undefined') return;
-    try {
-      const ctx = getSharedAudioContext();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, now);
-      osc.frequency.setValueAtTime(880, now + 0.08);
-      gain.gain.setValueAtTime(0.05, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.23);
-    } catch {
-      // Lecture audio bloqu\u00e9e par le navigateur
-    }
+    playNotificationChime(kind);
   }
 
   private buildInitialRooms(): RoomUiItem[] {
