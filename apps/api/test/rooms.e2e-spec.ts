@@ -183,6 +183,19 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
         .expect(400);
 
       expect(response.body.message).toContain('Transition interdite');
+
+      // Tenter un check-out direct OCCUPIED -> CLEANING hors Planning -> 403 Forbidden
+      await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}/status`)
+        .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
+        .send({ status: RoomStatus.CLEANING })
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}/status`)
+        .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
+        .send({ status: RoomStatus.CLEANING })
+        .expect(403);
     });
 
     it('doit autoriser HOUSEKEEPING à libérer la chambre (CLEANING -> FREE)', async () => {

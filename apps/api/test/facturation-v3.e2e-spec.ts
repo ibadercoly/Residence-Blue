@@ -382,21 +382,20 @@ describe('Facturation V3 — Règles métier, Atomicité, Sécurité & PDF (e2e)
     expect(reversed.body.payments[0].isReversal).toBe(true);
     expect(reversed.body.payments[0].amountFcfa).toBe(-50000);
 
-    // Check-out refusé tant que solde > 0 (sans force)
+    // Check-out depuis Facturation strictement interdit (403) même pour DIRECTION — centralisé dans le Planning
     await request(app.getHttpServer())
       .post(`/api/invoices/${stayA.invoice.id}/checkout`)
       .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
       .send({})
-      .expect(400);
+      .expect(403);
 
-    // Check-out forcé interdit pour RECEPTION
     await request(app.getHttpServer())
       .post(`/api/invoices/${stayA.invoice.id}/checkout`)
-      .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
+      .set('Authorization', `Bearer ${roleTokens['DIRECTION']}`)
       .send({ force: true, reason: 'Départ sans payer' })
       .expect(403);
 
-    // Solder A et B (recalculé à 109000 avec service 5%) puis lancer 2 check-outs concurrents
+    // Solder A et B (recalculé à 109000 avec service 5%) puis émettre A et B en concurrence via /issue (sans check-out)
     const payARes = await request(app.getHttpServer())
       .post(`/api/invoices/${stayA.invoice.id}/payments`)
       .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
@@ -427,13 +426,20 @@ describe('Facturation V3 — Règles métier, Atomicité, Sécurité & PDF (e2e)
         .expect(201);
     }
 
+    // Même soldée, /invoices/:id/checkout reste refusé (403)
+    await request(app.getHttpServer())
+      .post(`/api/invoices/${stayA.invoice.id}/checkout`)
+      .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
+      .send({})
+      .expect(403);
+
     const [coA, coB] = await Promise.all([
       request(app.getHttpServer())
-        .post(`/api/invoices/${stayA.invoice.id}/checkout`)
+        .post(`/api/invoices/${stayA.invoice.id}/issue`)
         .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
         .send({}),
       request(app.getHttpServer())
-        .post(`/api/invoices/${stayB.invoice.id}/checkout`)
+        .post(`/api/invoices/${stayB.invoice.id}/issue`)
         .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
         .send({}),
     ]);
@@ -449,6 +455,18 @@ describe('Facturation V3 — Règles métier, Atomicité, Sécurité & PDF (e2e)
     const seqA = Number(coA.body.invoiceNumber.split('-')[2]);
     const seqB = Number(coB.body.invoiceNumber.split('-')[2]);
     expect(Math.abs(seqA - seqB)).toBe(1);
+
+    // Vérifier que /issue n'a PAS déclenché de check-out ni libéré la chambre
+    const roomBeforeCheckout = await prisma.room.findUnique({ where: { id: stayA.room.id } });
+    const resBeforeCheckout = await prisma.reservation.findUnique({ where: { id: stayA.reservation.id } });
+    expect(roomBeforeCheckout?.status).toBe(RoomStatus.OCCUPIED);
+    expect(resBeforeCheckout?.status).toBe(ReservationStatus.CHECKED_IN);
+
+    // Check-out exclusif depuis la route Planning (/api/reservations/:id/check-out)
+    await request(app.getHttpServer())
+      .post(`/api/reservations/${stayA.reservation.id}/check-out`)
+      .set('Authorization', `Bearer ${roleTokens['RECEPTION']}`)
+      .expect(200);
 
     // Vérifier chambre passée à CLEANING et réservation CHECKED_OUT en BD
     const roomAfter = await prisma.room.findUnique({ where: { id: stayA.room.id } });

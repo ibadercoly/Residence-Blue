@@ -612,9 +612,18 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
                   <select
                     id="room-status"
                     [(ngModel)]="formStatus"
+                    [disabled]="roomsService.editingRoom()?.status === RoomStatus.OCCUPIED"
+                    [title]="
+                      roomsService.editingRoom()?.status === RoomStatus.OCCUPIED
+                        ? 'Veuillez faire le check-out depuis le Planning pour libérer cette chambre.'
+                        : ''
+                    "
                     data-testid="select-room-status"
-                    class="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant/60 text-on-surface text-sm font-medium outline-none focus:ring-2 focus:ring-primary/20"
+                    class="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant/60 text-on-surface text-sm font-medium outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
+                    @if (roomsService.editingRoom()?.status === RoomStatus.OCCUPIED) {
+                      <option [value]="RoomStatus.OCCUPIED">Occupée (check-out via Planning)</option>
+                    }
                     <option [value]="RoomStatus.FREE">Libre</option>
                     <option [value]="RoomStatus.MAINTENANCE">En maintenance</option>
                   </select>
@@ -1912,7 +1921,7 @@ export class RoomsComponent implements OnInit {
           number: this.formNumber.trim(),
           floor: Number(this.formFloor),
           category: categoryName,
-          status: this.formStatus,
+          status: editing.status === RoomStatus.OCCUPIED ? RoomStatus.OCCUPIED : this.formStatus,
           ...(optionalPrice !== undefined ? { pricePerNight: optionalPrice } : {}),
           breakfastIncluded: this.formBreakfastIncluded,
           adultsCapacity: Number(this.formAdults),

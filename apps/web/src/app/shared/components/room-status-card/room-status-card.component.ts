@@ -432,16 +432,25 @@ import { AuthService } from '../../../core/services/auth.service';
                         (action)="onRequestStayCleaning.emit(room.id)"
                       ></app-action-button>
                     }
-                    <!-- Action principale : Check-out -->
-                    <app-action-button
-                      label="Check-out"
-                      icon="logout"
-                      variant="solid"
-                      color="primary"
-                      [attr.data-action]="'check-out-' + room.number"
-                      [testId]="'action-btn-check-out-' + room.number"
-                      (action)="onStatusChange.emit({ status: RoomStatus.CLEANING, reason: 'Check-out client' })"
-                    ></app-action-button>
+                    <!-- Libération directe bloquée : le Check-out se fait exclusivement depuis le Planning -->
+                    <span
+                      class="block w-full cursor-not-allowed"
+                      title="Veuillez faire le check-out depuis le Planning pour libérer cette chambre."
+                      [attr.data-testid]="'action-release-tooltip-' + room.number"
+                    >
+                      <button
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        title="Veuillez faire le check-out depuis le Planning pour libérer cette chambre."
+                        [attr.data-action]="'release-disabled-' + room.number"
+                        [attr.data-testid]="'action-btn-release-disabled-' + room.number"
+                        class="h-10 px-3 w-full rounded-xl bg-stone-200 dark:bg-slate-700 text-stone-500 dark:text-slate-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 opacity-60 cursor-not-allowed pointer-events-none"
+                      >
+                        <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">logout</span>
+                        <span class="truncate">Libérer</span>
+                      </button>
+                    </span>
                   }
                   @if (canReportProblem) {
                     @if (pendingIntervention) {

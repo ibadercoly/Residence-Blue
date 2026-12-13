@@ -235,15 +235,22 @@ describe('Exactitude financière, concurrence & rapports — LOT 2 (e2e)', () =>
       expect(categories).toContain('RESTAURANT');
       expect(note.totalFcfa).toBe(stayTotalExpected + 4500);
 
-      // Solder et faire le check-out facturation
+      // Solder d'abord la note
       await request(app.getHttpServer())
         .post(`/api/invoices/${note.id}/payments`)
         .set('Authorization', `Bearer ${recToken}`)
         .send({ method: 'CASH', amountFcfa: note.totalFcfa })
         .expect(201);
 
-      const co = await request(app.getHttpServer())
+      // /invoices/:id/checkout est désormais bloqué (403) : utiliser /issue pour émettre la facture FA
+      await request(app.getHttpServer())
         .post(`/api/invoices/${note.id}/checkout`)
+        .set('Authorization', `Bearer ${recToken}`)
+        .send({})
+        .expect(403);
+
+      const co = await request(app.getHttpServer())
+        .post(`/api/invoices/${note.id}/issue`)
         .set('Authorization', `Bearer ${recToken}`)
         .send({})
         .expect(200);

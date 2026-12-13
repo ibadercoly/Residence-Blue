@@ -24,6 +24,7 @@ import {
   PlanningFilterType,
   PlanningDailyMetrics,
   ReservationStatusType,
+  isCancelledPlanningStatus,
   isInactivePlanningStatus,
 } from '../models/planning.model';
 
@@ -148,6 +149,7 @@ export class PlanningService implements OnDestroy {
 
   private readonly handleOutboxSynced = (): void => {
     void this.fetchFromServer();
+    void this.roomsService?.fetchFromServer?.();
   };
 
   private readonly handleOutboxConflict = (event: Event): void => {
@@ -433,11 +435,11 @@ export class PlanningService implements OnDestroy {
 
     const weekStartIso = days[0].dateIso;
     const weekEndIso = days[days.length - 1].dateIso;
-    const active = this.allReservations().filter((r) => !isInactivePlanningStatus(r.status));
+    const visible = this.allReservations().filter((r) => !isCancelledPlanningStatus(r.status));
 
     return this.catalogRooms.map(room => {
-      // Trouver les réservations actives qui intersectent la semaine courante
-      const roomReservations = active
+      // Trouver les réservations visibles (y compris CHECKED_OUT « Parti ») qui intersectent la semaine courante
+      const roomReservations = visible
         .filter(r => r.roomNumber === room.number)
         .filter(r => !(r.checkOutDate <= weekStartIso || r.checkInDate > weekEndIso))
         .map(r => {
@@ -471,11 +473,12 @@ export class PlanningService implements OnDestroy {
     const filter = this.filterMode();
 
     return rooms.filter(room => {
+      const hasActiveReservation = room.reservations.some((r) => !isInactivePlanningStatus(r.status));
       // Filtre statut
-      if (filter === 'FREE' && room.reservations.length > 0) {
+      if (filter === 'FREE' && hasActiveReservation) {
         return false;
       }
-      if (filter === 'OCCUPIED' && room.reservations.length === 0) {
+      if (filter === 'OCCUPIED' && !hasActiveReservation) {
         return false;
       }
 
@@ -511,7 +514,7 @@ export class PlanningService implements OnDestroy {
           : res.status === 'CONFIRME'
             ? 'Confirmée'
             : res.status === 'TERMINE' || res.status === 'CHECKED_OUT'
-              ? 'Terminé'
+              ? 'Parti'
               : res.status === 'ANNULE' || res.status === 'CANCELLED'
                 ? 'Annulée'
                 : "Départ aujourd'hui"),
@@ -715,24 +718,33 @@ export class PlanningService implements OnDestroy {
       return { success: false, newStatus: 'CONFIRME', message: 'Réservation introuvable.' };
     }
 
+    if (
+      res.status === 'CHECKED_OUT' ||
+      res.status === 'TERMINE' ||
+      res.status === 'ANNULE' ||
+      res.status === 'CANCELLED'
+    ) {
+      return {
+        success: false,
+        newStatus: res.status,
+        message: 'Ce séjour est déjà clôturé.',
+      };
+    }
+
     this.rollbackMap.set(id, { ...res });
 
     let nextStatus: ReservationStatusType = 'EN_SEJOUR';
     let nextLabel = 'En séjour';
     let msg = '';
 
-    if (res.status === 'CONFIRME' || res.status === 'ARRIVEE_AUJ') {
-      nextStatus = 'EN_SEJOUR';
-      nextLabel = 'En séjour';
-      msg = `Check-in validé pour ${res.guestName} (Chambre ${res.roomNumber}). Clé remise.`;
-    } else if (res.status === 'EN_SEJOUR') {
-      nextStatus = 'DEPART_AUJ';
-      nextLabel = 'Départ aujourd\'hui';
-      msg = `Check-out validé pour ${res.guestName} (Chambre ${res.roomNumber}). Chambre libérée.`;
+    if (res.status === 'EN_SEJOUR' || res.status === 'DEPART_AUJ' || res.status === 'CHECKOUT') {
+      nextStatus = 'CHECKED_OUT';
+      nextLabel = 'Parti';
+      msg = `Check-out validé pour ${res.guestName} (Chambre ${res.roomNumber}). Chambre passée à nettoyer.`;
     } else {
       nextStatus = 'EN_SEJOUR';
       nextLabel = 'En séjour';
-      msg = `Statut réinitialisé en séjour pour ${res.guestName}.`;
+      msg = `Check-in validé pour ${res.guestName} (Chambre ${res.roomNumber}). Clé remise.`;
     }
 
     const updatedRes: PlanningReservation = {

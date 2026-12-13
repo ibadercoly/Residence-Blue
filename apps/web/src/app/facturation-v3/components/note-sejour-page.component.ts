@@ -282,23 +282,19 @@ interface GroupedCategoryLines {
                 <span>Imprimer</span>
               </button>
 
-              @if (!n.isIssued && n.documentType !== 'CREDIT_NOTE') {
+              @if (!n.isIssued && n.documentType !== 'CREDIT_NOTE' && n.balanceFcfa <= 0) {
                 <button
                   type="button"
-                  data-testid="btn-checkout"
-                  [disabled]="service.busyAction() || !n.canCheckout"
-                  (click)="runCheckout()"
+                  data-testid="btn-issue-invoice"
+                  [disabled]="service.busyAction()"
+                  (click)="runIssueInvoice()"
                   class="rb-btn rb-btn-primary"
-                  [title]="
-                    n.canCheckout
-                      ? 'Émettre la facture, clôturer le séjour et passer la chambre à nettoyer'
-                      : 'Reste à payer non nul : soldez la note avant le check-out'
-                  "
+                  title="Émettre le numéro officiel de facture FA (sans effectuer de check-out)"
                 >
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true"
-                    >check_circle</span
+                    >receipt_long</span
                   >
-                  <span>Check-out</span>
+                  <span>Émettre la facture</span>
                 </button>
               }
 
@@ -319,36 +315,14 @@ interface GroupedCategoryLines {
           }
         </div>
 
-        <!-- Panneau Check-out forcé (DIRECTION uniquement quand reste > 0) -->
         @if (note(); as n) {
-          @if (!n.isIssued && n.documentType !== 'CREDIT_NOTE' && !n.canCheckout && service.isDirection()) {
-            <div
-              class="no-print mt-4 rounded-xl border border-[#e0b878] bg-[#fff8ec] p-3.5"
-              data-testid="forced-checkout-box"
+          @if (n.documentType !== 'CREDIT_NOTE') {
+            <p
+              class="no-print mt-2 text-xs font-medium text-[#3d494a]"
+              data-testid="checkout-planning-info"
             >
-              <div class="text-xs font-extrabold uppercase tracking-wide text-[#78350f]">
-                Check-out forcé (réservé DIRECTION — solde restant : {{ formatFcfa(n.balanceFcfa) }})
-              </div>
-              <div class="mt-2 flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="text"
-                  data-testid="forced-checkout-reason"
-                  [ngModel]="forcedCheckoutReason()"
-                  (ngModelChange)="forcedCheckoutReason.set($event)"
-                  placeholder="Motif obligatoire du check-out avec solde impayé..."
-                  class="min-h-[42px] flex-1 rounded-lg border border-[#b78f48] bg-white px-3 text-sm text-[#161d20]"
-                />
-                <button
-                  type="button"
-                  data-testid="btn-confirm-forced-checkout"
-                  [disabled]="service.busyAction() || forcedCheckoutReason().trim().length < 3"
-                  (click)="runForcedCheckout()"
-                  class="rb-btn rb-btn-danger-outline"
-                >
-                  Forcer le check-out
-                </button>
-              </div>
-            </div>
+              Le départ du client se fait depuis le Planning.
+            </p>
           }
 
           <!-- Panneau Création d'avoir (DIRECTION & COMPTABLE sur facture émise) -->
@@ -831,10 +805,7 @@ interface GroupedCategoryLines {
                 </p>
               } @else if (n.balanceFcfa <= 0) {
                 <div class="mt-4 rounded-xl border border-[#00666f] bg-[#e6f3f4] p-3 text-sm font-bold text-[#004f56]">
-                  Cette note est entièrement soldée.
-                  @if (!n.isIssued) {
-                    <span>Vous pouvez procéder au Check-out dans l'en-tête.</span>
-                  }
+                  Cette note est entièrement soldée. Le départ du client se fait depuis le Planning.
                 </div>
               } @else {
                 <div class="mt-4 space-y-4">
@@ -1083,8 +1054,7 @@ export class NoteSejourPageComponent implements OnInit {
   readonly paymentAmount = signal<number | string>('');
   readonly paymentRef = signal<string>('');
 
-  // Check-out forcé & avoir & écriture inverse
-  readonly forcedCheckoutReason = signal<string>('');
+  // Avoir & écriture inverse
   readonly showCreditForm = signal<boolean>(false);
   readonly creditReason = signal<string>('');
   readonly creditAmount = signal<number | string>('');
@@ -1186,7 +1156,7 @@ export class NoteSejourPageComponent implements OnInit {
     if (n.documentType === 'CREDIT_NOTE') return 'Avoir';
     switch (n.status) {
       case 'PAID':
-        return n.isIssued ? 'Soldée (émise)' : 'Soldée à clôturer';
+        return n.isIssued ? 'Soldée (émise)' : 'Soldée';
       case 'PARTIAL':
         return 'Partielle';
       case 'CANCELLED':
@@ -1310,22 +1280,10 @@ export class NoteSejourPageComponent implements OnInit {
     }
   }
 
-  async runCheckout(): Promise<void> {
+  async runIssueInvoice(): Promise<void> {
     const n = this.note();
-    if (!n || !n.canCheckout) return;
-    await this.service.checkout(n.id);
-  }
-
-  async runForcedCheckout(): Promise<void> {
-    const n = this.note();
-    if (!n || this.forcedCheckoutReason().trim().length < 3) return;
-    const ok = await this.service.checkout(n.id, {
-      force: true,
-      reason: this.forcedCheckoutReason().trim(),
-    });
-    if (ok) {
-      this.forcedCheckoutReason.set('');
-    }
+    if (!n || n.isIssued || n.documentType === 'CREDIT_NOTE' || n.balanceFcfa > 0) return;
+    await this.service.issueInvoice(n.id);
   }
 
   async submitCreditNote(): Promise<void> {

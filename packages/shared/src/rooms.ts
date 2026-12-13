@@ -194,11 +194,20 @@ export function isRoomStatusTransitionAllowed(
     return { allowed: true };
   }
 
-  // DIRECTION a accès à toutes les transitions valides (sauf OCCUPIED -> FREE)
+  // DIRECTION a accès à toutes les transitions valides (sauf OCCUPIED -> FREE et Check-out direct hors Planning)
   if (from === RoomStatus.OCCUPIED && to === RoomStatus.FREE) {
     return {
       allowed: false,
       reason: 'Transition interdite : une chambre occupée doit impérativement passer par le nettoyage (CLEANING) avant d’être remise en vente (FREE).',
+    };
+  }
+
+  // Centralisation stricte du Check-out : le passage OCCUPIED -> CLEANING doit passer exclusivement par le Planning
+  if (from === RoomStatus.OCCUPIED && to === RoomStatus.CLEANING) {
+    return {
+      allowed: false,
+      forbidden: true,
+      reason: 'Veuillez faire le check-out depuis le Planning pour libérer cette chambre.',
     };
   }
 
@@ -219,9 +228,8 @@ export function isRoomStatusTransitionAllowed(
 
     case Role.RECEPTION:
     case 'RECEPTIONIST':
-      // Réception : Check-in (FREE -> OCCUPIED), Check-out (OCCUPIED -> CLEANING), ou mise en MAINTENANCE
+      // Réception : Check-in (FREE -> OCCUPIED), mise en MAINTENANCE, ou validation ménage (CLEANING -> FREE)
       if (from === RoomStatus.FREE && to === RoomStatus.OCCUPIED) return { allowed: true };
-      if (from === RoomStatus.OCCUPIED && to === RoomStatus.CLEANING) return { allowed: true };
       if (to === RoomStatus.MAINTENANCE) return { allowed: true };
       if (from === RoomStatus.CLEANING && to === RoomStatus.FREE) return { allowed: true };
       return {

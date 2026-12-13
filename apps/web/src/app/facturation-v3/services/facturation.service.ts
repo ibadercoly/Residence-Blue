@@ -720,35 +720,27 @@ export class FacturationService {
     }
   }
 
-  async checkout(
-    invoiceId: string,
-    options: { force?: boolean; reason?: string } = {},
-  ): Promise<boolean> {
+  async issueInvoice(invoiceId: string): Promise<boolean> {
     this.busyAction.set(true);
     this.clearMessages();
     try {
-      const res = await this.apiFetch(`/api/invoices/${encodeURIComponent(invoiceId)}/checkout`, {
+      const res = await this.apiFetch(`/api/invoices/${encodeURIComponent(invoiceId)}/issue`, {
         method: 'POST',
         headers: this.buildHeaders(),
-        body: JSON.stringify({
-          ...(options.force ? { force: true } : {}),
-          ...(options.reason?.trim() ? { reason: options.reason.trim() } : {}),
-        }),
+        body: JSON.stringify({}),
       });
       if (!res.ok) {
-        this.errorMessage.set(await this.extractError(res, 'Check-out impossible.'));
+        this.errorMessage.set(await this.extractError(res, 'Émission de la facture impossible.'));
         return false;
       }
       const updated = (await res.json()) as BillingNoteDetail;
       this.currentNote.set(updated);
       this.successMessage.set(
-        `Check-out effectué — Facture ${updated.displayNumber} émise, chambre à nettoyer.`,
+        `Facture ${updated.displayNumber} émise. Le départ du client se fait depuis le Planning.`,
       );
-      this.roomsService?.fetchFromServer?.().catch(() => {});
-      this.planningService?.fetchFromServer?.().catch(() => {});
       return true;
     } catch {
-      this.errorMessage.set('Erreur réseau lors du check-out.');
+      this.errorMessage.set("Erreur réseau lors de l'émission de la facture.");
       return false;
     } finally {
       this.busyAction.set(false);

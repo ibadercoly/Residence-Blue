@@ -38,6 +38,12 @@ export function isInactivePlanningStatus(status?: string | null): boolean {
   );
 }
 
+/** Retourne true uniquement si la réservation est annulée (masquée de la grille). */
+export function isCancelledPlanningStatus(status?: string | null): boolean {
+  const upper = (status || '').toUpperCase();
+  return upper === 'ANNULE' || upper === 'CANCELLED';
+}
+
 export interface PlanningReservation {
   id: string;
   guestName: string;

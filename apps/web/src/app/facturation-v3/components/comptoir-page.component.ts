@@ -81,7 +81,7 @@ interface FilterPillOption {
         <div class="min-w-0">
           <h1 class="rb-title text-3xl font-bold leading-tight">Facturation</h1>
           <p class="mt-1 text-sm font-medium text-[#3d494a]">
-            Le Comptoir — Notes ouvertes, encaissements et check-out rapide
+            Le Comptoir — Notes ouvertes et encaissements
           </p>
         </div>
 
@@ -509,17 +509,7 @@ interface FilterPillOption {
                     >
                       Ouvrir
                     </a>
-                    @if (isReadyForCheckout(row)) {
-                      <button
-                        type="button"
-                        [disabled]="busyRowId() === row.id"
-                        (click)="checkoutRow($event, row)"
-                        [attr.data-testid]="'checkout-note-' + row.id"
-                        class="rb-btn-sm rb-btn-primary"
-                      >
-                        {{ busyRowId() === row.id ? 'Clôture...' : 'Clôturer' }}
-                      </button>
-                    } @else {
+                    @if (row.balanceFcfa > 0) {
                       <a
                         [routerLink]="['/facturation', row.id]"
                         fragment="encaissement"
@@ -571,7 +561,9 @@ interface FilterPillOption {
                   </div>
 
                   <div
-                    class="grid grid-cols-2 gap-2 pt-1"
+                    class="grid gap-2 pt-1"
+                    [class.grid-cols-2]="row.balanceFcfa > 0"
+                    [class.grid-cols-1]="row.balanceFcfa <= 0"
                     (click)="$event.stopPropagation()"
                   >
                     <a
@@ -580,16 +572,7 @@ interface FilterPillOption {
                     >
                       Ouvrir
                     </a>
-                    @if (isReadyForCheckout(row)) {
-                      <button
-                        type="button"
-                        [disabled]="busyRowId() === row.id"
-                        (click)="checkoutRow($event, row)"
-                        class="rb-btn-sm rb-btn-primary w-full"
-                      >
-                        {{ busyRowId() === row.id ? 'Clôture...' : 'Clôturer' }}
-                      </button>
-                    } @else {
+                    @if (row.balanceFcfa > 0) {
                       <a
                         [routerLink]="['/facturation', row.id]"
                         fragment="encaissement"
@@ -879,7 +862,6 @@ export class ComptoirPageComponent implements OnInit, OnDestroy {
   readonly activeFilter = signal<BillingCounterFilter>('TO_PROCESS');
   readonly sortBy = signal<BillingSortField>('updatedAt');
   readonly sortOrder = signal<BillingSortOrder>('desc');
-  readonly busyRowId = signal<string | null>(null);
   readonly cashClosureModalOpen = signal<boolean>(false);
   readonly confirmingReopen = signal<boolean>(false);
   readonly countedCashInput = signal<string>('0');
@@ -1061,26 +1043,8 @@ export class ComptoirPageComponent implements OnInit, OnDestroy {
     return billingStatusBadge(row);
   }
 
-  isReadyForCheckout(row: BillingSummaryCard): boolean {
-    return !row.isIssued && row.documentType === 'INVOICE' && row.balanceFcfa <= 0;
-  }
-
   openRow(id: string): void {
     void this.router?.navigate(['/facturation', id]);
-  }
-
-  async checkoutRow(event: Event, row: BillingSummaryCard): Promise<void> {
-    event.stopPropagation();
-    if (this.busyRowId()) return;
-    this.busyRowId.set(row.id);
-    try {
-      const ok = await this.service.checkout(row.id);
-      if (ok) {
-        await this.service.loadCounter(this.currentQueryParams());
-      }
-    } finally {
-      this.busyRowId.set(null);
-    }
   }
 
   openCashClosureModal(): void {
