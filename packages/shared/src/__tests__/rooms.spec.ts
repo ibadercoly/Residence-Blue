@@ -65,6 +65,27 @@ describe('Règles métier des chambres & Machine à états', () => {
       );
       expect(result.allowed).toBe(true);
     });
+
+    it('doit autoriser la demande de ménage : FREE -> CLEANING', () => {
+      const result = isRoomStatusTransitionAllowed(
+        RoomStatus.FREE,
+        RoomStatus.CLEANING,
+        Role.RECEPTION,
+      );
+      expect(result.allowed).toBe(true);
+    });
+
+    it('doit REFUSER (403) la validation de propreté CLEANING -> FREE : exclusivité Ménage / Direction', () => {
+      const result = isRoomStatusTransitionAllowed(
+        RoomStatus.CLEANING,
+        RoomStatus.FREE,
+        Role.RECEPTION,
+      );
+      expect(result.allowed).toBe(false);
+      expect(result.forbidden).toBe(true);
+      expect(result.reason).toMatch(/réservé/i);
+      expect(result.reason).toMatch(/Ménage ou à la Direction/i);
+    });
   });
 
   describe('3. Transitions autorisées pour HOUSEKEEPING', () => {
@@ -73,6 +94,15 @@ describe('Règles métier des chambres & Machine à états', () => {
         RoomStatus.CLEANING,
         RoomStatus.FREE,
         Role.HOUSEKEEPING,
+      );
+      expect(result.allowed).toBe(true);
+    });
+
+    it('doit autoriser la Direction à valider la propreté : CLEANING -> FREE', () => {
+      const result = isRoomStatusTransitionAllowed(
+        RoomStatus.CLEANING,
+        RoomStatus.FREE,
+        Role.DIRECTION,
       );
       expect(result.allowed).toBe(true);
     });

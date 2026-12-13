@@ -42,12 +42,12 @@ Les statuts possibles d'une chambre sont :
 | Statut Actuel | Statut Cible | Rôles Autorisés | Justification Métier |
 | :--- | :--- | :--- | :--- |
 | **`FREE`** | **`OCCUPIED`** | `DIRECTION`, `RECEPTION` | Check-in du client à la réception. |
-| **`FREE`** | **`CLEANING`** | `DIRECTION`, `HOUSEKEEPING` | Rafraîchissement ou re-nettoyage d'une chambre restée vacante. |
+| **`FREE`** | **`CLEANING`** | `DIRECTION`, `RECEPTION`, `HOUSEKEEPING` | Demande de ménage (rafraîchissement d'une chambre vacante ou clic « Ménage » de la Réception). |
 | **`FREE`** | **`MAINTENANCE`** | `DIRECTION`, `RECEPTION`, `HOUSEKEEPING`, `MAINTENANCE` | Panne détectée avant occupation. |
-| **`OCCUPIED`** | **`CLEANING`** | `DIRECTION`, `RECEPTION` | Check-out / Départ du client. |
+| **`OCCUPIED`** | **`CLEANING`** | `DIRECTION`, `RECEPTION` | Check-out / Départ du client (uniquement depuis le Planning). |
 | **`OCCUPIED`** | **`MAINTENANCE`** | `DIRECTION`, `RECEPTION`, `MAINTENANCE` | Incident technique urgent nécessitant intervention pendant le séjour. |
 | **`OCCUPIED`** | **`FREE`** | ❌ **STRICTEMENT INTERDIT** | **Règle absolue :** Une chambre occupée ne peut JAMAIS redevenir libre sans passage préalable par le nettoyage (`CLEANING`). |
-| **`CLEANING`** | **`FREE`** | `DIRECTION`, `HOUSEKEEPING`, `RECEPTION` | Ménage achevé et contrôlé : la chambre est remise en vente. |
+| **`CLEANING`** | **`FREE`** | `DIRECTION`, `HOUSEKEEPING` | Ménage achevé et contrôlé : la chambre est remise en vente. **Exclusivité Ménage / Direction** : la Réception ne peut ni valider ni annuler une demande de ménage (403). |
 | **`CLEANING`** | **`MAINTENANCE`** | `DIRECTION`, `HOUSEKEEPING`, `MAINTENANCE` | Problème technique découvert pendant le nettoyage. |
 | **`CLEANING`** | **`OCCUPIED`** | ❌ **INTERDIT** | Interdiction d'enregistrer un client dans une chambre sale. |
 | **`MAINTENANCE`** | **`CLEANING`** | `DIRECTION`, `MAINTENANCE`, `HOUSEKEEPING` | Travaux terminés nécessitant un nettoyage approfondi. |

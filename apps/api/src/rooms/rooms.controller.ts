@@ -282,10 +282,18 @@ export class RoomsController {
     @UploadedFile() file: UploadedImageFile | undefined,
     @Req() req: Request,
   ) {
-    const userId = (req as any).user?.id || undefined;
+    const user = (req as any).user;
+    const userId = user?.id || undefined;
     const ip = req.ip || req.socket.remoteAddress || undefined;
 
-    return this.roomsService.updateRoom(id, dto, file, userId, ip);
+    return this.roomsService.updateRoom(
+      id,
+      dto,
+      file,
+      userId,
+      ip,
+      this.resolveEffectiveRoomRole(user),
+    );
   }
 
   /**
@@ -300,10 +308,18 @@ export class RoomsController {
     @UploadedFile() file: UploadedImageFile | undefined,
     @Req() req: Request,
   ) {
-    const userId = (req as any).user?.id || undefined;
+    const user = (req as any).user;
+    const userId = user?.id || undefined;
     const ip = req.ip || req.socket.remoteAddress || undefined;
 
-    return this.roomsService.updateRoom(id, dto, file, userId, ip);
+    return this.roomsService.updateRoom(
+      id,
+      dto,
+      file,
+      userId,
+      ip,
+      this.resolveEffectiveRoomRole(user),
+    );
   }
 
   /**

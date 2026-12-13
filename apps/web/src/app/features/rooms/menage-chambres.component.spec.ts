@@ -148,12 +148,14 @@ describe('MenageChambresComponent', () => {
     ]);
   });
 
-  it('passe une chambre À nettoyer -> Propre (J’ai nettoyé) puis la retire du groupe À nettoyer', async () => {
+  it('passe une chambre À nettoyer -> Propre (bouton « Chambre nettoyée ») puis la retire du groupe À nettoyer', async () => {
     await component.markCleaned(component.cleaningRooms()[0]);
 
     expect(changeRoomStatusMock).toHaveBeenCalledWith('r-101', RoomStatus.FREE, 'Chambre nettoyée et prête');
     expect(component.cleaningRooms()).toHaveLength(0);
     expect(component.freeRooms().map((r) => r.number)).toEqual(['101', '103']);
+    // Confirmation visuelle attendue côté Ménage
+    expect(component.roomsService.successMessage()).toBe('Chambre 101 : chambre prête.');
   });
 
   it('passe une chambre Propre -> À nettoyer', async () => {

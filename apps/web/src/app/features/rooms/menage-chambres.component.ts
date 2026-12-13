@@ -213,7 +213,7 @@ export const MENAGE_PROBLEM_CHOICES: ProblemChoiceOption[] = INTERVENTION_PROBLE
                     class="flex-1 min-h-[64px] px-5 py-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-[20px] font-bold inline-flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer"
                   >
                     <span class="material-symbols-outlined text-[26px]" aria-hidden="true">check_circle</span>
-                    <span>J'ai nettoyé</span>
+                    <span>Chambre nettoyée</span>
                   </button>
 
                   @if (hasPendingIntervention(room)) {
@@ -647,11 +647,15 @@ export class MenageChambresComponent implements OnInit {
       if (room.status === RoomStatus.OCCUPIED && room.stayCleaningRequested) {
         await this.roomsService.completeStayCleaning(room.id);
       } else {
-        await this.roomsService.changeRoomStatus(
+        const ok = await this.roomsService.changeRoomStatus(
           room.id,
           RoomStatus.FREE,
           'Chambre nettoyée et prête',
         );
+        // Confirmation visuelle explicite attendue par le Ménage : « Chambre prête ».
+        if (ok && this.network.isOnline()) {
+          this.roomsService.successMessage.set(`Chambre ${room.number} : chambre prête.`);
+        }
       }
     } finally {
       this.setRoomBusy(room.id, false);
