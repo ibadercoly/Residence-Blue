@@ -113,6 +113,28 @@ describe('RoomStatusCardComponent', () => {
     expect(deletedRoom).toBe(component.room);
   });
 
+  it('devrait émettre CLEANING quand on demande le ménage sur une chambre libre propre', () => {
+    let payload: { status: RoomStatus; reason?: string } | null = null;
+    component.onStatusChange.subscribe((event) => {
+      payload = event;
+    });
+
+    component.onRequestRoomCleaning();
+
+    expect(payload).toEqual({ status: RoomStatus.CLEANING, reason: 'Ménage demandé' });
+  });
+
+  it('devrait émettre FREE quand on valide le ménage sur une chambre libre sale', () => {
+    let payload: { status: RoomStatus; reason?: string } | null = null;
+    component.onStatusChange.subscribe((event) => {
+      payload = event;
+    });
+
+    component.onValidateRoomCleaning();
+
+    expect(payload).toEqual({ status: RoomStatus.FREE, reason: 'Ménage achevé et contrôlé' });
+  });
+
   it('devrait naviguer dans le menu au clavier avec onTriggerKeydown', () => {
     // Ouvre avec ArrowDown
     component.onTriggerKeydown({ key: 'ArrowDown', preventDefault: () => {} } as KeyboardEvent);

@@ -233,7 +233,7 @@ test.describe('Chambres - Boutons d\'action et Pastilles d\'état réutilisables
     const states = [
       { num: '101', name: 'carte_etat_free.png', expectedBtn: 'Libre', badgeText: 'Libre' },
       { num: '102', name: 'carte_etat_occupied.png', expectedBtn: 'Occupée', badgeText: 'Occupée' },
-      { num: '103', name: 'carte_etat_cleaning.png', expectedBtn: 'Marquer propre', badgeText: 'À nettoyer' },
+      { num: '103', name: 'carte_etat_cleaning.png', expectedBtn: 'Ménage', badgeText: 'À nettoyer' },
       { num: '104', name: 'carte_etat_maintenance.png', expectedBtn: 'Remettre en service', badgeText: 'Maintenance' },
     ];
 

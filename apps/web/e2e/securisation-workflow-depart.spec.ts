@@ -268,13 +268,16 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
     await expect(bar).toHaveClass(/bg-slate-200/);
     await expect(bar.getByTestId('res-bar-parti-badge')).toContainText('Parti');
 
-    // Vérifier que la chambre est passée en CLEANING et que le bouton de propreté "Marquer propre" fonctionne (CLEANING -> FREE)
+    // Vérifier que la chambre est passée en CLEANING (badge « Libre » bleu) puis que le bouton « Ménage »
+    // valide le nettoyage : la pastille redevient verte (CLEANING -> FREE).
     await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
+    const occupancyBadge = page.getByTestId(`room-occupation-badge-${roomNumber}`);
+    await expect(occupancyBadge).toHaveAttribute('data-cleanliness', 'dirty', { timeout: 15000 });
     const markCleanBtn = page.getByTestId(`action-btn-mark-clean-${roomNumber}`);
     await expect(markCleanBtn).toBeVisible({ timeout: 15000 });
+    await expect(markCleanBtn).toContainText('Ménage');
     await markCleanBtn.click();
-    await expect(page.getByTestId(`room-occupation-badge-${roomNumber}`)).toContainText('Libre', {
-      timeout: 15000,
-    });
+    await expect(occupancyBadge).toContainText('Libre', { timeout: 15000 });
+    await expect(occupancyBadge).toHaveAttribute('data-cleanliness', 'clean', { timeout: 15000 });
   });
 });

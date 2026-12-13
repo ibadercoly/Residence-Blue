@@ -379,11 +379,24 @@ import { AuthService } from '../../../core/services/auth.service';
                   <span
                     class="inline-flex items-center justify-center gap-1.5 h-10 px-3 w-full rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold select-none"
                     [attr.data-testid]="'room-occupation-badge-' + room.number"
-                    title="Le check-in s'effectue depuis le Planning."
+                    data-cleanliness="clean"
+                    title="Chambre libre et propre. Le check-in s'effectue depuis le Planning."
                   >
                     <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">check_circle</span>
                     <span class="truncate">Libre</span>
                   </span>
+                  @if (currentRole !== Role.MAINTENANCE) {
+                    <app-action-button
+                      label="Ménage"
+                      icon="cleaning_services"
+                      variant="outline"
+                      color="primary"
+                      [attr.data-action]="'request-cleaning-' + room.number"
+                      [testId]="'action-btn-request-cleaning-' + room.number"
+                      [ariaLabel]="'Ménage : signaler cette chambre comme à nettoyer'"
+                      (action)="onRequestRoomCleaning()"
+                    ></app-action-button>
+                  }
                   @if (canReportProblem) {
                     @if (pendingIntervention) {
                       <button
@@ -464,16 +477,27 @@ import { AuthService } from '../../../core/services/auth.service';
                 }
 
                 @case (RoomStatus.CLEANING) {
+                  <!-- Chambre libre mais sale : état « Libre » bleu, l'action Ménage valide la propreté -->
+                  <span
+                    class="inline-flex items-center justify-center gap-1.5 h-10 px-3 w-full rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-xs font-bold select-none"
+                    [attr.data-testid]="'room-occupation-badge-' + room.number"
+                    data-cleanliness="dirty"
+                    title="Chambre libre, ménage à faire. Le check-in s'effectue depuis le Planning."
+                  >
+                    <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">cleaning_services</span>
+                    <span class="truncate">Libre</span>
+                  </span>
                   @if (currentRole !== Role.MAINTENANCE) {
-                    <!-- Action principale : Marquer propre -->
+                    <!-- Action principale : valider le ménage, la chambre redevient propre (verte) -->
                     <app-action-button
-                      label="Marquer propre"
-                      icon="done_all"
+                      label="Ménage"
+                      icon="cleaning_services"
                       variant="solid"
                       color="success"
                       [attr.data-action]="'mark-free-' + room.number"
                       [testId]="'action-btn-mark-clean-' + room.number"
-                      (action)="onStatusChange.emit({ status: RoomStatus.FREE, reason: 'Ménage achevé et contrôlé' })"
+                      [ariaLabel]="'Ménage : valider que la chambre est propre'"
+                      (action)="onValidateRoomCleaning()"
                     ></app-action-button>
                   }
                   @if (canReportProblem) {
@@ -596,7 +620,8 @@ import { AuthService } from '../../../core/services/auth.service';
     .actions-grid {
       display: grid;
       gap: 8px;
-      grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+      /* Maximum 2 colonnes : l'ajout du bouton « Ménage » ne doit jamais écraser le libellé des actions */
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
       width: 100%;
       align-items: center;
     }
@@ -744,6 +769,28 @@ export class RoomStatusCardComponent {
   onActionDelete(): void {
     this.closeMenu(true);
     this.onDelete.emit(this.room);
+  }
+
+  /**
+   * Chambre libre et propre : le clic sur « Ménage » signale la chambre comme à nettoyer.
+   * La carte passe alors au badge bleu « Libre » (état CLEANING).
+   */
+  onRequestRoomCleaning(): void {
+    this.onStatusChange.emit({
+      status: RoomStatus.CLEANING,
+      reason: 'Ménage demandé',
+    });
+  }
+
+  /**
+   * Chambre libre mais sale : le clic sur « Ménage » valide le nettoyage.
+   * La carte passe alors au badge vert « Libre » (état FREE).
+   */
+  onValidateRoomCleaning(): void {
+    this.onStatusChange.emit({
+      status: RoomStatus.FREE,
+      reason: 'Ménage achevé et contrôlé',
+    });
   }
 
   get canReportProblem(): boolean {
