@@ -169,14 +169,11 @@ describe('RoomsService', () => {
     });
 
     it('doit refuser une transition interdite par la machine à états (ex. OCCUPIED vers FREE direct)', async () => {
-      // Met d'abord la chambre à OCCUPIED
       mockRoleSig.set(Role.RECEPTION);
       const room = service.rooms()[0];
-      (global.fetch as jest.Mock).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ ...room, status: RoomStatus.OCCUPIED }),
-      });
-      await service.changeRoomStatus(room.id, RoomStatus.OCCUPIED);
+      service.rooms.update((list) =>
+        list.map((r) => (r.id === room.id ? { ...r, status: RoomStatus.OCCUPIED } : r)),
+      );
 
       // Tente la transition directe OCCUPIED -> FREE
       const success = await service.changeRoomStatus(room.id, RoomStatus.FREE);
@@ -192,17 +189,17 @@ describe('RoomsService', () => {
         ok: true,
         json: async () => ({
           ...room,
-          status: RoomStatus.OCCUPIED,
+          status: RoomStatus.CLEANING,
         }),
       });
 
-      const success = await service.changeRoomStatus(room.id, RoomStatus.OCCUPIED);
+      const success = await service.changeRoomStatus(room.id, RoomStatus.CLEANING);
       expect(success).toBe(true);
 
       const updated = service.rooms().find((r) => r.id === room.id);
-      expect(updated?.status).toBe(RoomStatus.OCCUPIED);
+      expect(updated?.status).toBe(RoomStatus.CLEANING);
       expect(updated?.syncPending).toBe(false);
-      expect(mockIdb.put).toHaveBeenCalledWith('rooms', expect.objectContaining({ status: RoomStatus.OCCUPIED }));
+      expect(mockIdb.put).toHaveBeenCalledWith('rooms', expect.objectContaining({ status: RoomStatus.CLEANING }));
     });
 
     it('doit mettre en file d attente hors-ligne (outbox) avec indicateur syncPending si le réseau est coupé', async () => {
@@ -210,16 +207,16 @@ describe('RoomsService', () => {
       mockRoleSig.set(Role.RECEPTION);
       const room = service.rooms()[0]; // 101 FREE
 
-      const success = await service.changeRoomStatus(room.id, RoomStatus.OCCUPIED);
+      const success = await service.changeRoomStatus(room.id, RoomStatus.CLEANING);
       expect(success).toBe(true);
 
       const updated = service.rooms().find((r) => r.id === room.id);
-      expect(updated?.status).toBe(RoomStatus.OCCUPIED);
+      expect(updated?.status).toBe(RoomStatus.CLEANING);
       expect(updated?.syncPending).toBe(true);
       expect(mockOutbox.enqueue).toHaveBeenCalledWith(
         'PATCH_ROOM_STATUS',
         `/api/rooms/${room.id}/status`,
-        expect.objectContaining({ status: RoomStatus.OCCUPIED }),
+        expect.objectContaining({ status: RoomStatus.CLEANING }),
         expect.any(String),
       );
       expect(service.counts().pendingSync).toBe(1);
@@ -235,7 +232,7 @@ describe('RoomsService', () => {
         json: async () => ({ message: 'Transition rejetée par le serveur' }),
       });
 
-      const success = await service.changeRoomStatus(room.id, RoomStatus.OCCUPIED);
+      const success = await service.changeRoomStatus(room.id, RoomStatus.CLEANING);
       expect(success).toBe(false);
 
       const rolledBack = service.rooms().find((r) => r.id === room.id);

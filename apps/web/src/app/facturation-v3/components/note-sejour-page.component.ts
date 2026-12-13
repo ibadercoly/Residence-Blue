@@ -321,7 +321,7 @@ interface GroupedCategoryLines {
               class="no-print mt-2 text-xs font-medium text-[#3d494a]"
               data-testid="checkout-planning-info"
             >
-              Le départ du client se fait depuis le Planning.
+              Le départ du client s'effectue depuis le Planning.
             </p>
           }
 

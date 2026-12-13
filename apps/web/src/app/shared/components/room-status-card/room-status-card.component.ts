@@ -375,18 +375,15 @@ import { AuthService } from '../../../core/services/auth.service';
             <div class="actions-grid">
               @switch (room.status) {
                 @case (RoomStatus.FREE) {
-                  @if (currentRole === Role.DIRECTION || currentRole === Role.RECEPTION) {
-                    <!-- Action principale : Check-in -->
-                    <app-action-button
-                      label="Check-in"
-                      icon="login"
-                      variant="solid"
-                      color="success"
-                      [attr.data-action]="'check-in-' + room.number"
-                      [testId]="'action-btn-check-in-' + room.number"
-                      (action)="onStatusChange.emit({ status: RoomStatus.OCCUPIED, reason: 'Check-in client' })"
-                    ></app-action-button>
-                  }
+                  <!-- Occupation en lecture seule : le Check-in s'effectue exclusivement depuis le Planning -->
+                  <span
+                    class="inline-flex items-center justify-center gap-1.5 h-10 px-3 w-full rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold select-none"
+                    [attr.data-testid]="'room-occupation-badge-' + room.number"
+                    title="Le check-in s'effectue depuis le Planning."
+                  >
+                    <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">check_circle</span>
+                    <span class="truncate">Libre</span>
+                  </span>
                   @if (canReportProblem) {
                     @if (pendingIntervention) {
                       <button
@@ -432,24 +429,14 @@ import { AuthService } from '../../../core/services/auth.service';
                         (action)="onRequestStayCleaning.emit(room.id)"
                       ></app-action-button>
                     }
-                    <!-- Libération directe bloquée : le Check-out se fait exclusivement depuis le Planning -->
+                    <!-- Occupation en lecture seule : le Check-out / libération s'effectue exclusivement depuis le Planning -->
                     <span
-                      class="block w-full cursor-not-allowed"
-                      title="Veuillez faire le check-out depuis le Planning pour libérer cette chambre."
-                      [attr.data-testid]="'action-release-tooltip-' + room.number"
+                      class="inline-flex items-center justify-center gap-1.5 h-10 px-3 w-full rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-bold select-none"
+                      [attr.data-testid]="'room-occupation-badge-' + room.number"
+                      title="Le départ (Check-out) s'effectue depuis le Planning."
                     >
-                      <button
-                        type="button"
-                        disabled
-                        aria-disabled="true"
-                        title="Veuillez faire le check-out depuis le Planning pour libérer cette chambre."
-                        [attr.data-action]="'release-disabled-' + room.number"
-                        [attr.data-testid]="'action-btn-release-disabled-' + room.number"
-                        class="h-10 px-3 w-full rounded-xl bg-stone-200 dark:bg-slate-700 text-stone-500 dark:text-slate-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 opacity-60 cursor-not-allowed pointer-events-none"
-                      >
-                        <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">logout</span>
-                        <span class="truncate">Libérer</span>
-                      </button>
+                      <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">bed</span>
+                      <span class="truncate">Occupée</span>
                     </span>
                   }
                   @if (canReportProblem) {

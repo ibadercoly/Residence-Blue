@@ -172,7 +172,7 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
     await expect(page.locator('[data-testid="btn-checkout"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="forced-checkout-box"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="checkout-planning-info"]')).toContainText(
-      'Le départ du client se fait depuis le Planning.',
+      "Le départ du client s'effectue depuis le Planning.",
     );
 
     // Solder la note en totalité et vérifier que même soldée, aucun bouton Check-out n'apparaît
@@ -198,7 +198,7 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
     expect(apiCheckout.status()).toBe(403);
   });
 
-  test('2. Chambres : bouton Libérer désactivé avec infobulle sur chambre occupée et transition directe refusée (403)', async ({
+  test('2. Chambres : aucun bouton Check-in ni Libérer dans le DOM et transitions occupation API refusées (403)', async ({
     page,
     request,
   }) => {
@@ -209,14 +209,12 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
     const card = page.locator(`.room-card[data-room-number="${roomNumber}"]`);
     await expect(card).toBeVisible({ timeout: 15000 });
 
-    const disabledBtn = page.getByTestId(`action-btn-release-disabled-${roomNumber}`);
-    await expect(disabledBtn).toBeVisible();
-    await expect(disabledBtn).toBeDisabled();
-    await expect(disabledBtn).toHaveAttribute(
-      'title',
-      'Veuillez faire le check-out depuis le Planning pour libérer cette chambre.',
-    );
-    await expect(page.getByTestId(`action-btn-check-out-${roomNumber}`)).toHaveCount(0);
+    // Badge lecture seule "Occupée" présent, aucun bouton Check-in / Libérer / Check-out dans tout l'écran Chambres
+    await expect(page.getByTestId(`room-occupation-badge-${roomNumber}`)).toContainText('Occupée');
+    await expect(page.locator('[data-testid^="action-btn-check-in-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="action-btn-check-out-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="action-btn-release-disabled-"]')).toHaveCount(0);
+    await expect(page.locator('button', { hasText: /^(Check-in|Libérer|Check-out)$/i })).toHaveCount(0);
 
     // Sécurité API : PATCH /api/rooms/:id/status OCCUPIED -> CLEANING refusé (403)
     const apiRoomCheckout = await request.patch(`/api/rooms/${roomId}/status`, {
@@ -224,9 +222,21 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
       data: { status: 'CLEANING', reason: 'Tentative hors Planning' },
     });
     expect(apiRoomCheckout.status()).toBe(403);
+
+    // Sécurité API : PATCH /api/rooms/:id/status FREE -> OCCUPIED refusé (403) sur une chambre libre
+    const roomsListRes = await request.get('/api/rooms', { headers });
+    const roomsList = (await roomsListRes.json()) as Array<{ id: string; status: string }>;
+    const anyFree = roomsList.find((r) => r.status === 'FREE');
+    if (anyFree) {
+      const apiRoomCheckin = await request.patch(`/api/rooms/${anyFree.id}/status`, {
+        headers,
+        data: { status: 'OCCUPIED', reason: 'Tentative check-in hors Planning' },
+      });
+      expect(apiRoomCheckin.status()).toBe(403);
+    }
   });
 
-  test('3. Planning : Check-out passe la réservation en Parti (gris clair), libère la chambre en CLEANING', async ({
+  test('3. Planning -> Check-out (Parti gris clair) puis Ménage conserve Marquer propre (CLEANING -> FREE)', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -258,9 +268,12 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
     await expect(bar).toHaveClass(/bg-slate-200/);
     await expect(bar.getByTestId('res-bar-parti-badge')).toContainText('Parti');
 
-    // Vérifier que la chambre est passée en CLEANING dans l'écran Chambres
+    // Vérifier que la chambre est passée en CLEANING et que le bouton de propreté "Marquer propre" fonctionne (CLEANING -> FREE)
     await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId(`action-btn-mark-clean-${roomNumber}`)).toBeVisible({
+    const markCleanBtn = page.getByTestId(`action-btn-mark-clean-${roomNumber}`);
+    await expect(markCleanBtn).toBeVisible({ timeout: 15000 });
+    await markCleanBtn.click();
+    await expect(page.getByTestId(`room-occupation-badge-${roomNumber}`)).toContainText('Libre', {
       timeout: 15000,
     });
   });

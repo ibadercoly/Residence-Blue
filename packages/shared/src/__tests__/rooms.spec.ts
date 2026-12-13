@@ -37,13 +37,14 @@ describe('Règles métier des chambres & Machine à états', () => {
   });
 
   describe('2. Transitions autorisées pour RECEPTION', () => {
-    it('doit autoriser le check-in : FREE -> OCCUPIED', () => {
+    it('doit refuser le check-in direct hors Planning (FREE -> OCCUPIED -> 403)', () => {
       const result = isRoomStatusTransitionAllowed(
         RoomStatus.FREE,
         RoomStatus.OCCUPIED,
         Role.RECEPTION,
       );
-      expect(result.allowed).toBe(true);
+      expect(result.allowed).toBe(false);
+      expect(result.forbidden).toBe(true);
     });
 
     it('doit refuser le check-out direct hors Planning (OCCUPIED -> CLEANING -> 403)', () => {

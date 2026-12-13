@@ -145,9 +145,9 @@ test.describe('Ménage en séjour sur chambre occupée (Choix 1 + SSE)', () => {
       await expect(hkPage.getByTestId('menage-stay-cleaned-badge-101')).toBeVisible();
       await expect(hkPage.getByTestId('menage-card-free-101')).toHaveCount(0);
 
-      // 6. Côté Réception, la carte 101 garde Libérer désactivé (OCCUPIED), affiche "Recouche effectuée" et une alerte/notification temps réel arrive
-      await expect(recPage.getByTestId('action-btn-release-disabled-101')).toBeVisible({ timeout: 15000 });
-      await expect(recPage.getByTestId('action-btn-release-disabled-101')).toBeDisabled();
+      // 6. Côté Réception, la carte 101 affiche le badge lecture seule Occupée (sans bouton Libérer/Check-out), affiche "Recouche effectuée" et une alerte/notification temps réel arrive
+      await expect(recPage.getByTestId('room-occupation-badge-101')).toBeVisible({ timeout: 15000 });
+      await expect(recPage.getByTestId('action-btn-check-out-101')).toHaveCount(0);
       await expect(recPage.getByTestId('room-card-stay-cleaned-badge-101')).toBeVisible({
         timeout: 15000,
       });

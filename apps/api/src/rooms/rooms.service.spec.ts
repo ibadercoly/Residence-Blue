@@ -83,27 +83,44 @@ describe('RoomsService (Tests Unitaires Métier)', () => {
   });
 
   describe('updateStatus & Machine à états', () => {
-    it('doit autoriser le check-in (FREE -> OCCUPIED) pour RECEPTION et créer un log d’audit', async () => {
+    it('doit autoriser le passage CLEANING -> FREE (propreté ménage) et créer un log d’audit', async () => {
+      mockPrisma.room.findUnique.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: RoomStatus.CLEANING,
+      });
+      mockPrisma.room.update.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: RoomStatus.FREE,
+      });
       const updated = await service.updateStatus(
         sampleRoom.id,
-        { status: RoomStatus.OCCUPIED, reason: 'Check-in client' },
-        Role.RECEPTION,
+        { status: RoomStatus.FREE, reason: 'Ménage terminé' },
+        Role.HOUSEKEEPING,
         'user-uuid-1',
         '127.0.0.1',
       );
-
-      expect(updated.status).toBe(RoomStatus.OCCUPIED);
+      expect(updated.status).toBe(RoomStatus.FREE);
       expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             action: 'ROOM_STATUS_CHANGE',
             entity: 'Room',
             entityId: sampleRoom.id,
-            before: expect.objectContaining({ status: RoomStatus.FREE }),
-            after: expect.objectContaining({ status: RoomStatus.OCCUPIED }),
+            before: expect.objectContaining({ status: RoomStatus.CLEANING }),
+            after: expect.objectContaining({ status: RoomStatus.FREE }),
           }),
         }),
       );
+    });
+
+    it('doit REFUSER (403) le check-in direct (FREE -> OCCUPIED) hors Planning même pour DIRECTION', async () => {
+      await expect(
+        service.updateStatus(
+          sampleRoom.id,
+          { status: RoomStatus.OCCUPIED, reason: 'Check-in direct' },
+          Role.DIRECTION,
+        ),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('doit REJETER catégoriquement la transition OCCUPIED -> FREE même pour DIRECTION', async () => {
