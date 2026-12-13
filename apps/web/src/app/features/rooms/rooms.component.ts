@@ -624,9 +624,22 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
                     @if (roomsService.editingRoom()?.status === RoomStatus.OCCUPIED) {
                       <option [value]="RoomStatus.OCCUPIED">Occupée (check-out via Planning)</option>
                     }
-                    <option [value]="RoomStatus.FREE">Libre</option>
+                    @if (roomsService.editingRoom()?.status === RoomStatus.CLEANING) {
+                      <option [value]="RoomStatus.CLEANING">À nettoyer (ménage en attente)</option>
+                    }
+                    @if (roomsService.editingRoom()?.status !== RoomStatus.CLEANING || canValidateCleaning()) {
+                      <option [value]="RoomStatus.FREE">Libre</option>
+                    }
                     <option [value]="RoomStatus.MAINTENANCE">En maintenance</option>
                   </select>
+                  @if (roomsService.editingRoom()?.status === RoomStatus.CLEANING && !canValidateCleaning()) {
+                    <p
+                      class="text-[11px] text-on-surface-variant font-medium mt-1"
+                      data-testid="hint-cleaning-validation-reserved"
+                    >
+                      La validation du ménage est réservée au Ménage ou à la Direction.
+                    </p>
+                  }
                 </div>
               </div>
             </section>
@@ -1362,6 +1375,15 @@ export class RoomsComponent implements OnInit {
   readonly canSelectTechnician = computed(() => {
     const r = this.roomsService.currentRole();
     return Boolean(this.authService?.isDirector()) || r === Role.DIRECTION || r === Role.RECEPTION;
+  });
+
+  /**
+   * Validation de propreté (CLEANING -> FREE) : réservée au Ménage et à la Direction.
+   * La Réception peut demander un ménage, mais plus annuler ni valider cette action.
+   */
+  readonly canValidateCleaning = computed(() => {
+    const r = String(this.roomsService.currentRole() ?? '').toUpperCase();
+    return r === Role.DIRECTION || r === Role.HOUSEKEEPING || r === 'ADMIN' || r === 'MANAGER';
   });
 
   readonly dailyStaff: DailyStaffService | null = (() => {

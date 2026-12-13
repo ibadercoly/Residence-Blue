@@ -182,6 +182,8 @@ export interface UpdateRoomTypeDto {
  * Matrice de validation des transitions de statut d'une chambre.
  * Règle stricte (docs/roles.md) :
  * - OCCUPIED -> FREE est strictement interdit (passage obligatoire par CLEANING).
+ * - La validation de propreté (CLEANING -> FREE) est réservée à HOUSEKEEPING et DIRECTION :
+ *   la RECEPTION peut demander un ménage (FREE -> CLEANING) mais ne peut plus l'annuler.
  * - Droits par rôle respectés (DIRECTION, RECEPTION, HOUSEKEEPING, MAINTENANCE).
  */
 export function isRoomStatusTransitionAllowed(
@@ -247,10 +249,19 @@ export function isRoomStatusTransitionAllowed(
           reason: 'Veuillez faire le check-out depuis le Planning pour libérer cette chambre.',
         };
       }
-      // Réception : mise en MAINTENANCE, retour ménage (FREE -> CLEANING), ou validation ménage (CLEANING -> FREE)
+      // Réception : mise en MAINTENANCE et demande de ménage (FREE -> CLEANING) uniquement.
+      // La validation de propreté (CLEANING -> FREE) est réservée au Ménage et à la Direction :
+      // une demande de ménage ne peut plus être annulée par la Réception.
       if (to === RoomStatus.MAINTENANCE) return { allowed: true };
       if (from === RoomStatus.FREE && to === RoomStatus.CLEANING) return { allowed: true };
-      if (from === RoomStatus.CLEANING && to === RoomStatus.FREE) return { allowed: true };
+      if (from === RoomStatus.CLEANING && to === RoomStatus.FREE) {
+        return {
+          allowed: false,
+          forbidden: true,
+          reason:
+            'Validation du ménage réservée au Ménage ou à la Direction : la Réception ne peut pas remettre cette chambre en vente.',
+        };
+      }
       return {
         allowed: false,
         forbidden: true,

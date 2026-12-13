@@ -55,7 +55,13 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
       include: { type: true },
     });
 
-    if (!existingRoom) {
+    // Les suites de tests peuvent supprimer une chambre du seed : on restaure le jeu complet
+    // (upsert par numéro, donc sans doublon) pour que les assertions de volume restent fiables.
+    const seedRoomCount = await prisma.room.count({
+      where: { number: { in: seedRoomNumbers } },
+    });
+
+    if (!existingRoom || seedRoomCount < seedRoomNumbers.length) {
       await seedRooms();
       existingRoom = await prisma.room.findFirst({
         where: { number: { in: seedRoomNumbers } },
@@ -223,6 +229,59 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
         .expect(200);
 
       expect(response.body.status).toBe(RoomStatus.FREE);
+    });
+
+    it('doit réserver la validation de propreté (CLEANING -> FREE) au Ménage et à la Direction : 403 pour RECEPTION, 200 pour les deux autres', async () => {
+      await prisma.room.update({
+        where: { id: testRoomId },
+        data: { status: 'CLEANING' },
+      });
+
+      // La Réception ne peut pas annuler une demande de ménage ni remettre la chambre en vente
+      await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}/status`)
+        .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
+        .send({ status: RoomStatus.FREE, reason: 'Validation par la réception' })
+        .expect(403);
+
+      const afterReception = await prisma.room.findUnique({ where: { id: testRoomId } });
+      expect(afterReception?.status).toBe('CLEANING');
+
+      // La Direction peut valider
+      const dirRes = await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}/status`)
+        .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
+        .send({ status: RoomStatus.FREE, reason: 'Contrôle direction' })
+        .expect(200);
+      expect(dirRes.body.status).toBe(RoomStatus.FREE);
+
+      // Le Ménage peut valider
+      await prisma.room.update({
+        where: { id: testRoomId },
+        data: { status: 'CLEANING' },
+      });
+      const hkRes = await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}/status`)
+        .set('Authorization', `Bearer ${roleTokens[Role.HOUSEKEEPING]}`)
+        .send({ status: RoomStatus.FREE, reason: 'Chambre nettoyée et prête' })
+        .expect(200);
+      expect(hkRes.body.status).toBe(RoomStatus.FREE);
+    });
+
+    it("doit interdire la validation de propreté par l'édition d'une chambre (PATCH /api/rooms/:id) pour RECEPTION", async () => {
+      await prisma.room.update({
+        where: { id: testRoomId },
+        data: { status: 'CLEANING' },
+      });
+
+      await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}`)
+        .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
+        .send({ status: RoomStatus.FREE })
+        .expect(403);
+
+      const afterEdit = await prisma.room.findUnique({ where: { id: testRoomId } });
+      expect(afterEdit?.status).toBe('CLEANING');
     });
 
     it('doit interdire à HOUSEKEEPING et RECEPTION de remettre une chambre MAINTENANCE en service (403) mais l’autoriser à DIRECTION et MAINTENANCE avec motif persisté', async () => {
@@ -405,10 +464,10 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
       const idempotencyKey = 'uuid-test-idempotency-key-' + Date.now();
       await prisma.room.update({ where: { id: testRoomId }, data: { status: RoomStatus.CLEANING } });
 
-      // Première exécution : validation ménage (CLEANING -> FREE)
+      // Première exécution : validation ménage (CLEANING -> FREE) par le Ménage
       const res1 = await request(app.getHttpServer())
         .patch(`/api/rooms/${testRoomId}/status`)
-        .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
+        .set('Authorization', `Bearer ${roleTokens[Role.HOUSEKEEPING]}`)
         .set('Idempotency-Key', idempotencyKey)
         .send({ status: RoomStatus.FREE })
         .expect(200);
@@ -418,7 +477,7 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
       // Rejeu immédiat avec la même clé idempotente
       const res2 = await request(app.getHttpServer())
         .patch(`/api/rooms/${testRoomId}/status`)
-        .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
+        .set('Authorization', `Bearer ${roleTokens[Role.HOUSEKEEPING]}`)
         .set('Idempotency-Key', idempotencyKey)
         .send({ status: RoomStatus.FREE })
         .expect(200);
@@ -565,17 +624,42 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
     });
 
     it('doit REFUSER la suppression avec 409 Conflict si la chambre a un historique', async () => {
-      // testRoomId est une chambre du seed (101, 102...), elle possède un historique
-      const res = await request(app.getHttpServer())
-        .delete(`/api/rooms/${testRoomId}`)
-        .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
-        .expect(409);
+      // Historique créé explicitement : le test ne dépend plus du contenu résiduel de la base E2E.
+      const guest = await prisma.guest.create({
+        data: {
+          firstName: 'Test',
+          lastName: 'Historique',
+          fullName: 'Test Historique',
+          phone: '+221700000000',
+        },
+      });
+      const reservation = await prisma.reservation.create({
+        data: {
+          reference: `E2E-ROOM-HISTORY-${Date.now()}`,
+          guestId: guest.id,
+          roomId: testRoomId,
+          checkInDate: new Date('2026-01-10'),
+          checkOutDate: new Date('2026-01-12'),
+          nights: 2,
+          totalFcfa: 70000,
+        },
+      });
 
-      expect(res.body.message).toContain('réservation');
-      expect(res.body.canDeactivate).toBe(true);
+      try {
+        const res = await request(app.getHttpServer())
+          .delete(`/api/rooms/${testRoomId}`)
+          .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
+          .expect(409);
 
-      const stillExists = await prisma.room.findUnique({ where: { id: testRoomId } });
-      expect(stillExists).not.toBeNull();
+        expect(res.body.message).toContain('réservation');
+        expect(res.body.canDeactivate).toBe(true);
+
+        const stillExists = await prisma.room.findUnique({ where: { id: testRoomId } });
+        expect(stillExists).not.toBeNull();
+      } finally {
+        await prisma.reservation.deleteMany({ where: { id: reservation.id } });
+        await prisma.guest.deleteMany({ where: { id: guest.id } });
+      }
     });
 
     it('doit SUPPRIMER définitivement une chambre vierge et effacer son image (200 OK)', async () => {

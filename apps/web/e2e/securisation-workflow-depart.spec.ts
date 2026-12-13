@@ -240,7 +240,9 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await loginViaUi(page);
+    // Depuis la vérification de l'interface Ménage, la validation CLEANING -> FREE est
+    // réservée au Ménage et à la Direction : ce scénario valide donc le nettoyage en Direction.
+    await loginViaUi(page, dirUser!.email, dirUser!.password);
 
     await page.goto('/planning', { waitUntil: 'domcontentloaded' });
     const bar = page.getByTestId(`res-bar-${reservationId}`);

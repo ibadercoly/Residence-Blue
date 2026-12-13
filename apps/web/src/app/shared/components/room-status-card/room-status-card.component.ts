@@ -487,7 +487,7 @@ import { AuthService } from '../../../core/services/auth.service';
                     <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">cleaning_services</span>
                     <span class="truncate">Libre</span>
                   </span>
-                  @if (currentRole !== Role.MAINTENANCE) {
+                  @if (canValidateCleaning) {
                     <!-- Action principale : valider le ménage, la chambre redevient propre (verte) -->
                     <app-action-button
                       label="Ménage"
@@ -499,6 +499,16 @@ import { AuthService } from '../../../core/services/auth.service';
                       [ariaLabel]="'Ménage : valider que la chambre est propre'"
                       (action)="onValidateRoomCleaning()"
                     ></app-action-button>
+                  } @else {
+                    <!-- La validation de propreté est réservée au Ménage et à la Direction -->
+                    <span
+                      class="inline-flex items-center justify-center gap-1.5 h-10 px-3 w-full rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-xs font-bold select-none"
+                      [attr.data-testid]="'room-cleaning-waiting-' + room.number"
+                      title="La validation du ménage est réservée au Ménage ou à la Direction."
+                    >
+                      <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">hourglass_top</span>
+                      <span class="truncate">En attente du Ménage</span>
+                    </span>
                   }
                   @if (canReportProblem) {
                     @if (pendingIntervention) {
@@ -791,6 +801,19 @@ export class RoomStatusCardComponent {
       status: RoomStatus.FREE,
       reason: 'Ménage achevé et contrôlé',
     });
+  }
+
+  /**
+   * Validation de propreté (CLEANING -> FREE) : réservée au Ménage et à la Direction.
+   * La Réception peut demander un ménage, mais plus le valider ni l'annuler.
+   */
+  get canValidateCleaning(): boolean {
+    return (
+      this.currentRole === Role.HOUSEKEEPING ||
+      this.currentRole === Role.DIRECTION ||
+      String(this.currentRole).toUpperCase() === 'ADMIN' ||
+      String(this.currentRole).toUpperCase() === 'MANAGER'
+    );
   }
 
   get canReportProblem(): boolean {

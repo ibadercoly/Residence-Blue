@@ -613,8 +613,28 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     file?: UploadedImageFile,
     userId?: string,
     ip?: string,
+    role?: string,
   ) {
     const current = await this.findOne(id);
+
+    // Le statut ne peut jamais être modifié via l'édition d'une chambre :
+    // il doit passer par la machine à états (PATCH /api/rooms/:id/status) avec le rôle de l'acteur.
+    if (dto.status && dto.status !== current.status) {
+      const transitionCheck = isRoomStatusTransitionAllowed(
+        current.status as unknown as SharedRoomStatus,
+        dto.status as unknown as SharedRoomStatus,
+        role ?? '',
+      );
+      if (!transitionCheck.allowed) {
+        const msg =
+          transitionCheck.reason ||
+          `Transition non autorisée de ${current.status} vers ${dto.status}.`;
+        if (transitionCheck.forbidden) {
+          throw new ForbiddenException(msg);
+        }
+        throw new BadRequestException(msg);
+      }
+    }
 
     if (dto.number && dto.number.trim() !== current.number) {
       const cleanNumber = dto.number.trim();

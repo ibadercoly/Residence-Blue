@@ -113,6 +113,42 @@ describe('RoomsService (Tests Unitaires Métier)', () => {
       );
     });
 
+    it('doit REFUSER (403) la validation de propreté CLEANING -> FREE pour RECEPTION (exclusivité Ménage / Direction)', async () => {
+      mockPrisma.room.findUnique.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: RoomStatus.CLEANING,
+      });
+
+      await expect(
+        service.updateStatus(
+          sampleRoom.id,
+          { status: RoomStatus.FREE, reason: 'Validation par la réception' },
+          Role.RECEPTION,
+          'user-uuid-2',
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('doit autoriser la Direction à valider la propreté (CLEANING -> FREE)', async () => {
+      mockPrisma.room.findUnique.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: RoomStatus.CLEANING,
+      });
+      mockPrisma.room.update.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: RoomStatus.FREE,
+      });
+
+      const updated = await service.updateStatus(
+        sampleRoom.id,
+        { status: RoomStatus.FREE, reason: 'Contrôle direction' },
+        Role.DIRECTION,
+      );
+
+      expect(updated.status).toBe(RoomStatus.FREE);
+    });
+
     it('doit REFUSER (403) le check-in direct (FREE -> OCCUPIED) hors Planning même pour DIRECTION', async () => {
       await expect(
         service.updateStatus(
