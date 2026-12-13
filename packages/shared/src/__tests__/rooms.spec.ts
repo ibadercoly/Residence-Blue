@@ -75,7 +75,7 @@ describe('Règles métier des chambres & Machine à états', () => {
       expect(result.allowed).toBe(true);
     });
 
-    it('doit REFUSER (403) la validation de propreté CLEANING -> FREE : exclusivité Ménage / Direction', () => {
+    it('doit REFUSER (403) la validation de propreté CLEANING -> FREE : exclusivité de l’équipe Ménage', () => {
       const result = isRoomStatusTransitionAllowed(
         RoomStatus.CLEANING,
         RoomStatus.FREE,
@@ -84,7 +84,7 @@ describe('Règles métier des chambres & Machine à états', () => {
       expect(result.allowed).toBe(false);
       expect(result.forbidden).toBe(true);
       expect(result.reason).toMatch(/réservé/i);
-      expect(result.reason).toMatch(/Ménage ou à la Direction/i);
+      expect(result.reason).toMatch(/équipe Ménage/i);
     });
   });
 
@@ -98,13 +98,24 @@ describe('Règles métier des chambres & Machine à états', () => {
       expect(result.allowed).toBe(true);
     });
 
-    it('doit autoriser la Direction à valider la propreté : CLEANING -> FREE', () => {
+    it('doit REFUSER la validation de propreté à la Direction : seul le Ménage nettoie (CLEANING -> FREE)', () => {
       const result = isRoomStatusTransitionAllowed(
         RoomStatus.CLEANING,
         RoomStatus.FREE,
         Role.DIRECTION,
       );
-      expect(result.allowed).toBe(true);
+      expect(result.allowed).toBe(false);
+      expect(result.forbidden).toBe(true);
+      expect(result.reason).toMatch(/réservée à l’équipe Ménage/i);
+    });
+
+    it('doit autoriser la Direction et la Réception à signaler une chambre à nettoyer (FREE -> CLEANING)', () => {
+      expect(
+        isRoomStatusTransitionAllowed(RoomStatus.FREE, RoomStatus.CLEANING, Role.DIRECTION).allowed,
+      ).toBe(true);
+      expect(
+        isRoomStatusTransitionAllowed(RoomStatus.FREE, RoomStatus.CLEANING, Role.RECEPTION).allowed,
+      ).toBe(true);
     });
 
     it('doit interdire le check-in à HOUSEKEEPING (FREE -> OCCUPIED)', () => {

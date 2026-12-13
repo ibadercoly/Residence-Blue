@@ -387,13 +387,13 @@ import { AuthService } from '../../../core/services/auth.service';
                   </span>
                   @if (currentRole !== Role.MAINTENANCE) {
                     <app-action-button
-                      label="Ménage"
+                      label="Signaler à nettoyer"
                       icon="cleaning_services"
                       variant="outline"
                       color="primary"
                       [attr.data-action]="'request-cleaning-' + room.number"
                       [testId]="'action-btn-request-cleaning-' + room.number"
-                      [ariaLabel]="'Ménage : signaler cette chambre comme à nettoyer'"
+                      [ariaLabel]="'Signaler cette chambre comme à nettoyer pour l’équipe Ménage'"
                       (action)="onRequestRoomCleaning()"
                     ></app-action-button>
                   }
@@ -500,11 +500,11 @@ import { AuthService } from '../../../core/services/auth.service';
                       (action)="onValidateRoomCleaning()"
                     ></app-action-button>
                   } @else {
-                    <!-- La validation de propreté est réservée au Ménage et à la Direction -->
+                    <!-- La validation de propreté est réservée à l'équipe Ménage -->
                     <span
                       class="inline-flex items-center justify-center gap-1.5 h-10 px-3 w-full rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-xs font-bold select-none"
                       [attr.data-testid]="'room-cleaning-waiting-' + room.number"
-                      title="La validation du ménage est réservée au Ménage ou à la Direction."
+                      title="La validation du ménage est réservée à l'équipe Ménage."
                     >
                       <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">hourglass_top</span>
                       <span class="truncate">En attente du Ménage</span>
@@ -804,16 +804,11 @@ export class RoomStatusCardComponent {
   }
 
   /**
-   * Validation de propreté (CLEANING -> FREE) : réservée au Ménage et à la Direction.
-   * La Réception peut demander un ménage, mais plus le valider ni l'annuler.
+   * Validation de propreté (CLEANING -> FREE) : réservée à l'équipe Ménage.
+   * La Réception et la Direction signalent/demandent le ménage, mais ne nettoient pas.
    */
   get canValidateCleaning(): boolean {
-    return (
-      this.currentRole === Role.HOUSEKEEPING ||
-      this.currentRole === Role.DIRECTION ||
-      String(this.currentRole).toUpperCase() === 'ADMIN' ||
-      String(this.currentRole).toUpperCase() === 'MANAGER'
-    );
+    return String(this.currentRole).toUpperCase() === Role.HOUSEKEEPING;
   }
 
   get canReportProblem(): boolean {

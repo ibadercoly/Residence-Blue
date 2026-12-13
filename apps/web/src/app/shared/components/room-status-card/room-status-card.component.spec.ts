@@ -135,17 +135,17 @@ describe('RoomStatusCardComponent', () => {
     expect(payload).toEqual({ status: RoomStatus.FREE, reason: 'Ménage achevé et contrôlé' });
   });
 
-  it('devrait réserver la validation de propreté au Ménage et à la Direction, jamais à la Réception', () => {
+  it('devrait réserver la validation de propreté à l’équipe Ménage uniquement', () => {
     component.currentRole = Role.RECEPTION;
+    expect(component.canValidateCleaning).toBe(false);
+
+    component.currentRole = Role.DIRECTION;
     expect(component.canValidateCleaning).toBe(false);
 
     component.currentRole = Role.MAINTENANCE;
     expect(component.canValidateCleaning).toBe(false);
 
     component.currentRole = Role.HOUSEKEEPING;
-    expect(component.canValidateCleaning).toBe(true);
-
-    component.currentRole = Role.DIRECTION;
     expect(component.canValidateCleaning).toBe(true);
   });
 

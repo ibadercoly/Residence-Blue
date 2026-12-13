@@ -3,12 +3,14 @@ import { loginViaUi } from './auth-e2e.helper';
 
 /**
  * Lot 1 — Écran Chambres : distinction « Libre et propre » / « Libre et sale »
- * et bouton d'action « Ménage » sur les chambres libres.
+ * et action « Signaler à nettoyer » sur les chambres libres.
  *
  * Correspondance avec les statuts de l'API (aucun champ `isClean` en base) :
  * - FREE     = libre et propre  -> badge « Libre » vert
- * - CLEANING = libre mais sale  -> badge « Libre » bleu
+ * - CLEANING = libre mais sale  -> badge « Libre » bleu, lecture seule pour la Direction/Réception
  * - OCCUPIED = client présent   -> badge « Occupée » ambre (inchangé)
+ *
+ * La validation CLEANING -> FREE appartient exclusivement à l'équipe Ménage.
  */
 test.describe('Chambres — bouton Ménage et badges Libre propre/sale', () => {
   const rooms = [
@@ -108,14 +110,30 @@ test.describe('Chambres — bouton Ménage et badges Libre propre/sale', () => {
 
     const cleaningButton = card.locator('[data-testid="action-btn-request-cleaning-101"]');
     await expect(cleaningButton).toBeVisible();
-    await expect(cleaningButton.locator('.btn-text')).toHaveText('Ménage');
+    await expect(cleaningButton.locator('.btn-text')).toHaveText('Signaler à nettoyer');
 
     // Règle absolue du lot : aucun bouton Check-in / Check-out sur la carte.
     await expect(card.locator('.actions-footer')).not.toContainText('Check-in');
     await expect(card.locator('.actions-footer')).not.toContainText('Check-out');
   });
 
-  test('chambre libre mais sale : badge bleu et bouton Ménage présent', async ({ page }) => {
+  test('clic sur Signaler à nettoyer : la Direction demande le ménage (PATCH CLEANING)', async ({
+    page,
+  }) => {
+    const card = page.locator('.room-card[data-room-number="101"]');
+    const badge = card.locator('[data-testid="room-occupation-badge-101"]');
+
+    await expect(badge).toHaveAttribute('data-cleanliness', 'clean');
+    await card.locator('[data-testid="action-btn-request-cleaning-101"]').click();
+
+    await expect(badge).toHaveAttribute('data-cleanliness', 'dirty');
+    expect(lastStatusPatch).toEqual({
+      id: '00000000-0000-4000-8000-000000000101',
+      body: { status: 'CLEANING', reason: 'Ménage demandé' },
+    });
+  });
+
+  test('chambre libre mais sale : badge bleu, aucun bouton de validation pour la Direction', async ({ page }) => {
     const card = page.locator('.room-card[data-room-number="102"]');
     await expect(card).toBeVisible();
 
@@ -125,25 +143,22 @@ test.describe('Chambres — bouton Ménage et badges Libre propre/sale', () => {
     await expect(badge).toHaveAttribute('data-cleanliness', 'dirty');
     await expect(badge).toHaveClass(/bg-blue-50/);
 
-    const cleaningButton = card.locator('[data-testid="action-btn-mark-clean-102"]');
-    await expect(cleaningButton).toBeVisible();
-    await expect(cleaningButton.locator('.btn-text')).toHaveText('Ménage');
+    // Seul le Ménage valide la propreté : la Direction est en lecture seule.
+    await expect(card.locator('[data-testid="action-btn-mark-clean-102"]')).toHaveCount(0);
+    await expect(card.locator('[data-testid="room-cleaning-waiting-102"]')).toContainText(
+      'En attente du Ménage',
+    );
   });
 
-  test('clic sur Ménage d’une chambre libre sale : la chambre passe au vert', async ({ page }) => {
+  test('la Direction ne peut pas valider le ménage depuis l’écran Chambres (aucun PATCH émis)', async ({
+    page,
+  }) => {
     const card = page.locator('.room-card[data-room-number="102"]');
     const badge = card.locator('[data-testid="room-occupation-badge-102"]');
 
     await expect(badge).toHaveAttribute('data-cleanliness', 'dirty');
-    await card.locator('[data-testid="action-btn-mark-clean-102"]').click();
-
-    await expect(badge).toHaveAttribute('data-cleanliness', 'clean');
-    await expect(badge).toHaveClass(/bg-emerald-50/);
-    await expect(card.locator('[data-testid="action-btn-request-cleaning-102"]')).toBeVisible();
-
-    expect(lastStatusPatch).toEqual({
-      id: '00000000-0000-4000-8000-000000000102',
-      body: { status: 'FREE', reason: 'Ménage achevé et contrôlé' },
-    });
+    await expect(card.locator('[data-testid="action-btn-mark-clean-102"]')).toHaveCount(0);
+    await expect(card.locator('[data-testid="room-cleaning-waiting-102"]')).toBeVisible();
+    expect(lastStatusPatch).toBeNull();
   });
 });

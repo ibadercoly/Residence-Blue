@@ -42,12 +42,12 @@ Les statuts possibles d'une chambre sont :
 | Statut Actuel | Statut Cible | Rôles Autorisés | Justification Métier |
 | :--- | :--- | :--- | :--- |
 | **`FREE`** | **`OCCUPIED`** | `DIRECTION`, `RECEPTION` | Check-in du client à la réception. |
-| **`FREE`** | **`CLEANING`** | `DIRECTION`, `RECEPTION`, `HOUSEKEEPING` | Demande de ménage (rafraîchissement d'une chambre vacante ou clic « Ménage » de la Réception). |
+| **`FREE`** | **`CLEANING`** | `DIRECTION`, `RECEPTION`, `HOUSEKEEPING` | Demande de ménage (rafraîchissement d'une chambre vacante ou clic « Signaler à nettoyer » de la Réception/Direction). |
 | **`FREE`** | **`MAINTENANCE`** | `DIRECTION`, `RECEPTION`, `HOUSEKEEPING`, `MAINTENANCE` | Panne détectée avant occupation. |
 | **`OCCUPIED`** | **`CLEANING`** | `DIRECTION`, `RECEPTION` | Check-out / Départ du client (uniquement depuis le Planning). |
 | **`OCCUPIED`** | **`MAINTENANCE`** | `DIRECTION`, `RECEPTION`, `MAINTENANCE` | Incident technique urgent nécessitant intervention pendant le séjour. |
 | **`OCCUPIED`** | **`FREE`** | ❌ **STRICTEMENT INTERDIT** | **Règle absolue :** Une chambre occupée ne peut JAMAIS redevenir libre sans passage préalable par le nettoyage (`CLEANING`). |
-| **`CLEANING`** | **`FREE`** | `DIRECTION`, `HOUSEKEEPING` | Ménage achevé et contrôlé : la chambre est remise en vente. **Exclusivité Ménage / Direction** : la Réception ne peut ni valider ni annuler une demande de ménage (403). |
+| **`CLEANING`** | **`FREE`** | `HOUSEKEEPING` | Ménage achevé et contrôlé : la chambre est remise en vente. **Exclusivité de l'équipe Ménage** : la Réception et la Direction signalent ou demandent le ménage mais ne peuvent ni le valider ni l'annuler (403), y compris via `PATCH /api/rooms/:id`. |
 | **`CLEANING`** | **`MAINTENANCE`** | `DIRECTION`, `HOUSEKEEPING`, `MAINTENANCE` | Problème technique découvert pendant le nettoyage. |
 | **`CLEANING`** | **`OCCUPIED`** | ❌ **INTERDIT** | Interdiction d'enregistrer un client dans une chambre sale. |
 | **`MAINTENANCE`** | **`CLEANING`** | `DIRECTION`, `MAINTENANCE`, `HOUSEKEEPING` | Travaux terminés nécessitant un nettoyage approfondi. |
