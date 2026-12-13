@@ -284,7 +284,7 @@ test.describe('Facturation V3 — E2E complet, Responsive & Rupture', () => {
     await expect(page.locator('[data-testid="btn-checkout"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="forced-checkout-box"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="checkout-planning-info"]')).toContainText(
-      'Le départ du client se fait depuis le Planning.',
+      "Le départ du client s'effectue depuis le Planning.",
     );
 
     // Émettre la facture FA-... sans déclencher de check-out

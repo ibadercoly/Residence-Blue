@@ -144,14 +144,26 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
       });
     });
 
-    it('doit autoriser le check-in (FREE -> OCCUPIED) pour RECEPTION et inscrire dans audit_log', async () => {
-      const response = await request(app.getHttpServer())
+    it('doit autoriser le passage propreté (FREE -> CLEANING) pour RECEPTION et inscrire dans audit_log, mais refuser FREE -> OCCUPIED (403)', async () => {
+      await request(app.getHttpServer())
         .patch(`/api/rooms/${testRoomId}/status`)
         .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
         .send({ status: RoomStatus.OCCUPIED })
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}/status`)
+        .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
+        .send({ status: RoomStatus.OCCUPIED })
+        .expect(403);
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}/status`)
+        .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
+        .send({ status: RoomStatus.CLEANING })
         .expect(200);
 
-      expect(response.body.status).toBe(RoomStatus.OCCUPIED);
+      expect(response.body.status).toBe(RoomStatus.CLEANING);
 
       // Vérification dans l'audit_log (append-only)
       const auditEntry = await prisma.auditLog.findFirst({
@@ -165,7 +177,7 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
 
       expect(auditEntry).toBeDefined();
       expect((auditEntry?.before as any)?.status).toBe('FREE');
-      expect((auditEntry?.after as any)?.status).toBe('OCCUPIED');
+      expect((auditEntry?.after as any)?.status).toBe('CLEANING');
     });
 
     it('doit refuser une transition illégale (OCCUPIED -> FREE sans passer par CLEANING)', async () => {
@@ -391,23 +403,24 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
   describe('4. Idempotence & Mode Hors-ligne (SyncOperations)', () => {
     it('doit enregistrer une opération idempotente et renvoyer le même résultat si rejouée', async () => {
       const idempotencyKey = 'uuid-test-idempotency-key-' + Date.now();
+      await prisma.room.update({ where: { id: testRoomId }, data: { status: RoomStatus.CLEANING } });
 
-      // Première exécution : check-in (FREE -> OCCUPIED)
+      // Première exécution : validation ménage (CLEANING -> FREE)
       const res1 = await request(app.getHttpServer())
         .patch(`/api/rooms/${testRoomId}/status`)
         .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
         .set('Idempotency-Key', idempotencyKey)
-        .send({ status: RoomStatus.OCCUPIED })
+        .send({ status: RoomStatus.FREE })
         .expect(200);
 
-      expect(res1.body.status).toBe(RoomStatus.OCCUPIED);
+      expect(res1.body.status).toBe(RoomStatus.FREE);
 
       // Rejeu immédiat avec la même clé idempotente
       const res2 = await request(app.getHttpServer())
         .patch(`/api/rooms/${testRoomId}/status`)
         .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
         .set('Idempotency-Key', idempotencyKey)
-        .send({ status: RoomStatus.OCCUPIED })
+        .send({ status: RoomStatus.FREE })
         .expect(200);
 
       expect(res2.body).toEqual(res1.body);
