@@ -31,7 +31,6 @@ import {
   PaymentMethod,
   Prisma,
   ReservationStatus,
-  RoomStatus,
 } from '@prisma/client';
 import {
   BillingArchivesResponse,
@@ -623,7 +622,7 @@ export class BillingService {
         tourismTaxPerNightPerPerson: settings.tourismTaxPerNightPerPerson ?? null,
         discountThresholdPercent: settings.discountThresholdPercent ?? null,
       },
-      canCheckout: inv.documentType === InvoiceDocumentType.INVOICE && inv.balanceFcfa === 0 && inv.status !== InvoiceStatus.CANCELLED,
+      canCheckout: false,
       issuedAt: new Date(inv.issuedAt).toISOString(),
       settledAt: inv.settledAt ? new Date(inv.settledAt).toISOString() : null,
     };
@@ -1476,8 +1475,18 @@ export class BillingService {
   }
 
   async checkoutAndIssue(
+    _id: string,
+    _dto: CheckoutInvoiceDto,
+    _actor: BillingActorContext,
+  ): Promise<BillingNoteDetail> {
+    throw new ForbiddenException(
+      'Le check-out doit obligatoirement être effectué depuis le Planning (/api/reservations/:id/check-out).',
+    );
+  }
+
+  async issueInvoice(
     id: string,
-    dto: CheckoutInvoiceDto,
+    _dto: CheckoutInvoiceDto,
     actor: BillingActorContext,
   ): Promise<BillingNoteDetail> {
     if (!this.isUuid(id)) {
@@ -1496,29 +1505,15 @@ export class BillingService {
           throw new NotFoundException(`Facture "${id}" introuvable.`);
         }
         if (inv.documentType === InvoiceDocumentType.CREDIT_NOTE) {
-          throw new BadRequestException("Un avoir ne peut pas déclencher de check-out.");
+          throw new BadRequestException("Un avoir ne peut pas être émis comme facture.");
         }
         if (inv.status === InvoiceStatus.CANCELLED) {
           throw new BadRequestException("Impossible d'émettre une facture annulée.");
         }
-
-        const hasBalance = inv.balanceFcfa > 0;
-        if (hasBalance) {
-          if (!dto.force) {
-            throw new BadRequestException(
-              `Check-out refusé : il reste ${inv.balanceFcfa} FCFA à régler sur cette note.`,
-            );
-          }
-          if (actor.actorRole !== 'DIRECTION') {
-            throw new ForbiddenException(
-              'Le check-out forcé avec un reste à payer est réservé exclusivement à la DIRECTION.',
-            );
-          }
-          if (!dto.reason || dto.reason.trim().length < 5) {
-            throw new BadRequestException(
-              'Un motif obligatoire (au moins 5 caractères) est requis pour un check-out forcé.',
-            );
-          }
+        if (inv.balanceFcfa > 0) {
+          throw new BadRequestException(
+            `Émission refusée : il reste ${inv.balanceFcfa} FCFA à régler sur cette note.`,
+          );
         }
 
         let assignedNumber = inv.invoiceNumber;
@@ -1534,48 +1529,13 @@ export class BillingService {
             invoiceNumber: assignedNumber,
             isIssued: true,
             issuedAt: issuedNow ? new Date() : inv.issuedAt,
-            forcedCheckout: hasBalance ? true : inv.forcedCheckout,
-            forcedCheckoutReason: hasBalance ? dto.reason!.trim() : inv.forcedCheckoutReason,
           },
           include: this.detailInclude,
         });
 
-        if (inv.reservationId && inv.reservation?.status !== ReservationStatus.CHECKED_OUT) {
-          await tx.reservation.update({
-            where: { id: inv.reservationId },
-            data: {
-              status: ReservationStatus.CHECKED_OUT,
-              checkedOutAt: new Date(),
-            },
-          });
-        }
-
-        let roomBroadcast: {
-          roomId: string;
-          roomNumber: string;
-          previousStatus: RoomStatus;
-        } | null = null;
-        if (inv.roomId) {
-          const roomBefore = await tx.room.findUnique({
-            where: { id: inv.roomId },
-            select: { id: true, number: true, status: true },
-          });
-          await tx.room.update({
-            where: { id: inv.roomId },
-            data: { status: RoomStatus.CLEANING },
-          });
-          if (roomBefore) {
-            roomBroadcast = {
-              roomId: roomBefore.id,
-              roomNumber: roomBefore.number,
-              previousStatus: roomBefore.status,
-            };
-          }
-        }
-
         await appendChainedAuditLog(tx, {
           userId: actor.actorId || null,
-          action: hasBalance ? 'FORCED_CHECKOUT' : 'INVOICE_ISSUE',
+          action: 'INVOICE_ISSUE',
           entity: 'Invoice',
           entityId: id,
           ip: actor.ip || null,
@@ -1584,29 +1544,16 @@ export class BillingService {
             reservationId: inv.reservationId,
             roomId: inv.roomId,
             balanceFcfa: inv.balanceFcfa,
-            forcedCheckout: !!hasBalance,
-            reason: dto.reason?.trim() || null,
             actorRole: actor.actorRole,
           },
         });
 
-        const detail = await tx.invoice.findUnique({ where: { id }, include: this.detailInclude });
-        return { detail, roomBroadcast };
+        return tx.invoice.findUnique({ where: { id }, include: this.detailInclude });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 10000, timeout: 15000 },
     );
 
-    if (updated.roomBroadcast) {
-      this.roomEvents?.emitRoomStatus({
-        roomId: updated.roomBroadcast.roomId,
-        roomNumber: updated.roomBroadcast.roomNumber,
-        status: RoomStatus.CLEANING as any,
-        previousStatus: updated.roomBroadcast.previousStatus as any,
-        reason: 'Check-out facturation — ménage requis',
-      });
-    }
-
-    return this.formatDetail(updated.detail);
+    return this.formatDetail(updated);
   }
 
   async createCreditNote(

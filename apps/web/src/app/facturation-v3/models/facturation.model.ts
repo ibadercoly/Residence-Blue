@@ -79,7 +79,7 @@ export function billingStatusBadge(
           border: 'var(--rb-badge-ok-border, #9fd0d4)',
         }
       : {
-          label: 'Soldée à clôturer',
+          label: 'Soldée',
           bg: 'var(--rb-badge-ok-bg, #d8f0f2)',
           text: 'var(--rb-badge-ok-text, #004f56)',
           border: 'var(--rb-badge-ok-border-strong, #00666f)',

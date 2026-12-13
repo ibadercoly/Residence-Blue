@@ -280,8 +280,15 @@ test.describe('Facturation V3 — E2E complet, Responsive & Rupture', () => {
     await expect(page.locator('[data-testid="note-status-badge"]')).toContainText('Soldée');
     await expect(page.locator('[data-testid="encaissement-balance"]')).toContainText('0 FCFA');
 
-    // Check-out (doit émettre la facture FA-...)
-    await page.locator('[data-testid="btn-checkout"]').click();
+    // Vérifier l'absence de bouton Check-out et la présence du texte d'information Planning
+    await expect(page.locator('[data-testid="btn-checkout"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="forced-checkout-box"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="checkout-planning-info"]')).toContainText(
+      'Le départ du client se fait depuis le Planning.',
+    );
+
+    // Émettre la facture FA-... sans déclencher de check-out
+    await page.locator('[data-testid="btn-issue-invoice"]').click();
     await expect(page.locator('[data-testid="note-display-number"]')).toContainText(/FA-\d{4}-\d{4}/);
 
     // Capturer La Note desktop

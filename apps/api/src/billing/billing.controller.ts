@@ -210,14 +210,11 @@ export class BillingController {
 
   @Post(':id/checkout')
   @Acces('facturation', 'ECRITURE')
-  @HttpCode(HttpStatus.OK)
-  async checkoutInvoice(
-    @Param('id') id: string,
-    @Body() dto: CheckoutInvoiceDto,
-    @Req() req: Request,
-  ) {
-    const actor = this.extractActor(req);
-    return this.billingService.checkoutAndIssue(id, dto, actor);
+  @HttpCode(HttpStatus.FORBIDDEN)
+  async checkoutInvoice() {
+    throw new ForbiddenException(
+      'Le check-out doit obligatoirement être effectué depuis le Planning (/api/reservations/:id/check-out).',
+    );
   }
 
   @Post(':id/issue')
@@ -229,7 +226,7 @@ export class BillingController {
     @Req() req: Request,
   ) {
     const actor = this.extractActor(req);
-    return this.billingService.checkoutAndIssue(id, dto, actor);
+    return this.billingService.issueInvoice(id, dto, actor);
   }
 
   @Post(':id/credit-notes')

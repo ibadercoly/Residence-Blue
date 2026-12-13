@@ -382,15 +382,24 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
                 <div
                   [style.grid-column]="(res.startDayIndex + 2) + ' / ' + (res.startDayIndex + res.durationDays + 2)"
                   style="grid-row: 1;"
-                  class="z-10 self-center mx-1 h-9 rounded-lg px-2.5 flex items-center justify-between cursor-pointer shadow-xs transition-transform hover:scale-[1.01] min-w-0"
+                  class="z-10 self-center mx-1 h-9 rounded-lg px-2.5 flex items-center justify-between gap-1.5 cursor-pointer shadow-xs transition-transform hover:scale-[1.01] min-w-0"
                   [ngClass]="getReservationColorClass(res.status)"
                   (click)="onReservationClick(res.id, $event)"
-                  [title]="res.guestName + ' (' + res.status + ') - Cliquer pour ouvrir le détail'"
+                  [title]="res.guestName + ' (' + (res.status === 'CHECKED_OUT' || res.status === 'TERMINE' ? 'Parti' : res.status) + ') - Cliquer pour ouvrir le détail'"
+                  [attr.data-res-status]="res.status"
                   [attr.data-testid]="'res-bar-' + res.id"
                 >
-                  <span class="truncate text-xs font-semibold block w-full select-none" data-testid="res-guest-name">
+                  <span class="truncate text-xs font-semibold block min-w-0 select-none" data-testid="res-guest-name">
                     {{ res.guestName }}
                   </span>
+                  @if (res.status === 'CHECKED_OUT' || res.status === 'TERMINE') {
+                    <span
+                      class="shrink-0 rounded bg-slate-300/90 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-800"
+                      data-testid="res-bar-parti-badge"
+                    >
+                      Parti
+                    </span>
+                  }
                 </div>
               }
             </div>
@@ -402,7 +411,7 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
         </div>
       </section>
 
-      <!-- Légende sous la grille (3 couleurs seulement : confirmée, en séjour, départ aujourd'hui) -->
+      <!-- Légende sous la grille -->
       <div
         class="hidden md:flex items-center gap-6 mt-3 px-2 text-xs text-outline font-medium"
         data-testid="planning-legend"
@@ -418,6 +427,10 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
         <div class="flex items-center gap-2">
           <span class="w-3 h-3 rounded-full bg-amber-500 shrink-0"></span>
           <span>Départ aujourd'hui</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full bg-slate-400 shrink-0"></span>
+          <span>Parti</span>
         </div>
       </div>
 
@@ -645,47 +658,69 @@ const PLANNING_TAB_STORAGE_KEY = 'rb_planning_active_tab';
             </div>
           </div>
 
-          <!-- 4 BOUTONS STRICTS : Modifier, Prolonger, Check-in / Check-out, Annuler -->
+          <!-- Actions du tiroir -->
           <div class="flex flex-col gap-2.5 pt-4 mt-auto" data-testid="drawer-actions">
-            <!-- Bouton 1 : Modifier -->
-            <app-action-button
-              label="Modifier"
-              icon="edit"
-              variant="outline"
-              color="neutral"
-              testId="drawer-btn-modifier"
-              (action)="onModifier(detail.id)"
-            ></app-action-button>
+            @if (detail.status === 'CHECKED_OUT' || detail.status === 'TERMINE') {
+              <div
+                class="rounded-xl border border-slate-300 bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 flex items-center gap-2"
+                data-testid="drawer-checked-out-badge"
+              >
+                <span class="material-symbols-outlined text-[18px]">check_circle</span>
+                <span>Départ effectué (Parti) — Chambre en nettoyage</span>
+              </div>
+            } @else {
+              <!-- Bouton 1 : Modifier -->
+              <app-action-button
+                label="Modifier"
+                icon="edit"
+                variant="outline"
+                color="neutral"
+                testId="drawer-btn-modifier"
+                (action)="onModifier(detail.id)"
+              ></app-action-button>
 
-            <!-- Bouton 2 : Prolonger -->
-            <app-action-button
-              label="Prolonger (+1 nuit)"
-              icon="more_time"
-              variant="outline"
-              color="neutral"
-              testId="drawer-btn-prolonger"
-              (action)="onProlonger(detail.id)"
-            ></app-action-button>
+              <!-- Bouton 2 : Prolonger -->
+              <app-action-button
+                label="Prolonger (+1 nuit)"
+                icon="more_time"
+                variant="outline"
+                color="neutral"
+                testId="drawer-btn-prolonger"
+                (action)="onProlonger(detail.id)"
+              ></app-action-button>
 
-            <!-- Bouton 3 : Check-in ou Check-out selon l'état -->
-            <app-action-button
-              [label]="detail.status === 'EN_SEJOUR' ? 'Check-out' : 'Check-in'"
-              [icon]="detail.status === 'EN_SEJOUR' ? 'logout' : 'login'"
-              variant="solid"
-              [color]="detail.status === 'EN_SEJOUR' ? 'amber' : 'success'"
-              testId="drawer-btn-checkin-checkout"
-              (action)="onToggleCheckInOut(detail.id)"
-            ></app-action-button>
+              <!-- Bouton 3 : Check-in ou Check-out selon l'état -->
+              <app-action-button
+                [label]="
+                  detail.status === 'EN_SEJOUR' || detail.status === 'DEPART_AUJ' || detail.status === 'CHECKOUT'
+                    ? 'Check-out'
+                    : 'Check-in'
+                "
+                [icon]="
+                  detail.status === 'EN_SEJOUR' || detail.status === 'DEPART_AUJ' || detail.status === 'CHECKOUT'
+                    ? 'logout'
+                    : 'login'
+                "
+                variant="solid"
+                [color]="
+                  detail.status === 'EN_SEJOUR' || detail.status === 'DEPART_AUJ' || detail.status === 'CHECKOUT'
+                    ? 'amber'
+                    : 'success'
+                "
+                testId="drawer-btn-checkin-checkout"
+                (action)="onToggleCheckInOut(detail.id)"
+              ></app-action-button>
 
-            <!-- Bouton 4 : Annuler -->
-            <app-action-button
-              label="Annuler la réservation"
-              icon="cancel"
-              variant="outline"
-              color="danger"
-              testId="drawer-btn-annuler"
-              (action)="requestCancel(detail.id)"
-            ></app-action-button>
+              <!-- Bouton 4 : Annuler -->
+              <app-action-button
+                label="Annuler la réservation"
+                icon="cancel"
+                variant="outline"
+                color="danger"
+                testId="drawer-btn-annuler"
+                (action)="requestCancel(detail.id)"
+              ></app-action-button>
+            }
 
             @if (pendingCancelId() === detail.id) {
               <div
@@ -961,7 +996,7 @@ export class PlanningPageComponent {
         return 'bg-amber-100 text-amber-950 border border-amber-300';
       case 'TERMINE':
       case 'CHECKED_OUT':
-        return 'bg-slate-100 text-slate-700 border border-slate-300';
+        return 'bg-slate-200 text-slate-600 border border-slate-300 opacity-85';
       case 'ANNULE':
       case 'CANCELLED':
         return 'bg-rose-50 text-rose-800 border border-rose-200';

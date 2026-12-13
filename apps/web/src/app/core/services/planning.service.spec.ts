@@ -285,10 +285,10 @@ describe('PlanningService', () => {
     expect(checkInRes.success).toBe(true);
     expect(checkInRes.newStatus).toBe('EN_SEJOUR');
 
-    // M. Faye est EN_SEJOUR -> Check-out
+    // M. Faye est EN_SEJOUR -> Check-out centralisé
     const checkOutRes = service.toggleCheckInCheckOut('res-103-faye');
     expect(checkOutRes.success).toBe(true);
-    expect(checkOutRes.newStatus).toBe('DEPART_AUJ');
+    expect(checkOutRes.newStatus).toBe('CHECKED_OUT');
   });
 
   it('devrait annuler une réservation et la retirer de la liste', () => {
@@ -673,7 +673,7 @@ describe('PlanningService', () => {
     });
   });
 
-  it('devrait exclure les réservations TERMINE et ANNULE des chiffres du jour et de la grille active', () => {
+  it('devrait exclure TERMINE et ANNULE des chiffres du jour, masquer ANNULE et garder TERMINE sur la grille', () => {
     const beforeMetrics = service.dailyMetrics();
     service.allReservations.update((list) => [
       ...list,
@@ -686,7 +686,7 @@ describe('PlanningService', () => {
         checkInDate: '2026-11-10',
         checkOutDate: '2026-11-12',
         status: 'TERMINE',
-        statusLabel: 'Terminé',
+        statusLabel: 'Parti',
         nights: 2,
         totalFcfa: 170000,
         remainingFcfa: 0,
@@ -714,7 +714,8 @@ describe('PlanningService', () => {
 
     const room106 = service.roomsWithWeekReservations().find((r) => r.number === '106');
     const room302 = service.roomsWithWeekReservations().find((r) => r.number === '302');
-    expect(room106?.reservations).toHaveLength(0);
+    expect(room106?.reservations).toHaveLength(1);
+    expect(room106?.reservations[0].status).toBe('TERMINE');
     expect(room302?.reservations).toHaveLength(0);
   });
 

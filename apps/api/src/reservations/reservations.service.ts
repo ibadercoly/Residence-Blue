@@ -54,7 +54,7 @@ export class ReservationsService {
       return { status: 'EN_SEJOUR', statusLabel: 'En séjour' };
     }
     if (status === ReservationStatus.CHECKED_OUT) {
-      return { status: 'TERMINE', statusLabel: 'Terminé' };
+      return { status: 'CHECKED_OUT', statusLabel: 'Parti' };
     }
     if (status === ReservationStatus.CANCELLED) {
       return { status: 'ANNULE', statusLabel: 'Annulée' };
@@ -959,7 +959,11 @@ export class ReservationsService {
 
       await tx.room.update({
         where: { id: existing.roomId },
-        data: { status: RoomStatus.CLEANING },
+        data: {
+          status: RoomStatus.CLEANING,
+          stayCleaningRequested: false,
+          stayCleaningRequestedAt: null,
+        },
       });
 
       await appendChainedAuditLog(tx, {
@@ -979,6 +983,8 @@ export class ReservationsService {
       status: RoomStatus.CLEANING as unknown as SharedRoomStatus,
       previousStatus: previousRoomStatus as unknown as SharedRoomStatus,
       reason: 'Check-out — chambre à nettoyer',
+      stayCleaningRequested: false,
+      stayCleaningRequestedAt: null,
     });
 
     return this.formatReservation(updated);

@@ -300,19 +300,24 @@ test.describe('Comptoir Tableau Unique & Archives (300 notes, base E2E séparée
 
     await page.locator('[data-testid="filter-pill-PAID_TODAY"]').click();
     await expect(page.locator('[data-testid="comptoir-rows"]')).toContainText('TableauBulk_016');
-    await expect(page.locator('[data-testid="comptoir-rows"]')).toContainText('Soldée à clôturer');
+    await expect(page.locator('[data-testid="comptoir-rows"]')).toContainText('Soldée');
+    await expect(page.locator('[data-testid="comptoir-rows"]')).not.toContainText('Clôturer');
     await expect(page.locator('[data-testid="comptoir-rows"]')).not.toContainText('Note ouverte');
 
-    // Cliquer sur Clôturer sur TableauBulk_016 -> check-out => sort du Comptoir
+    // Vérifier qu'aucun bouton Clôturer ou Check-out n'est présent sur TableauBulk_016 (uniquement Ouvrir)
     const settledRow = page.locator('[data-testid="comptoir-rows"] > [role="row"]', {
       hasText: 'TableauBulk_016',
     });
-    await expect(settledRow.locator('button', { hasText: 'Clôturer' })).toBeVisible();
-    await settledRow.locator('button', { hasText: 'Clôturer' }).click();
-    await expect(page.locator('[data-testid="comptoir-success-banner"]')).toBeVisible();
-    await expect(
-      page.locator('[data-testid="comptoir-rows"] > [role="row"]', { hasText: 'TableauBulk_016' }),
-    ).toHaveCount(0);
+    await expect(settledRow.locator('button', { hasText: /Clôturer|Check-out/i })).toHaveCount(0);
+    await expect(settledRow.locator('a', { hasText: 'Ouvrir' })).toBeVisible();
+
+    // Émettre TableauBulk_016 depuis sa note (sans check-out) pour qu'elle passe aux Archives
+    await settledRow.locator('a', { hasText: 'Ouvrir' }).click();
+    await page.waitForURL('**/facturation/*');
+    await page.locator('[data-testid="btn-issue-invoice"]').click();
+    await expect(page.locator('[data-testid="note-display-number"]')).toContainText(/FA-\d{4}-\d{4}/);
+    await page.goto('/facturation', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="facturation-comptoir"]')).toBeVisible();
 
     // 6. Recherche côté serveur
     await page.locator('[data-testid="filter-pill-TO_PROCESS"]').click();

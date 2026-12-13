@@ -46,13 +46,14 @@ describe('Règles métier des chambres & Machine à états', () => {
       expect(result.allowed).toBe(true);
     });
 
-    it('doit autoriser le check-out : OCCUPIED -> CLEANING', () => {
+    it('doit refuser le check-out direct hors Planning (OCCUPIED -> CLEANING -> 403)', () => {
       const result = isRoomStatusTransitionAllowed(
         RoomStatus.OCCUPIED,
         RoomStatus.CLEANING,
         Role.RECEPTION,
       );
-      expect(result.allowed).toBe(true);
+      expect(result.allowed).toBe(false);
+      expect(result.forbidden).toBe(true);
     });
 
     it('doit autoriser le signalement de maintenance : FREE -> MAINTENANCE', () => {
