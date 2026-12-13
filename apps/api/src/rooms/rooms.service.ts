@@ -1324,9 +1324,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     idempotencyKey?: string,
   ) {
     const roleUpper = String(userRole || '').toUpperCase();
-    if (!['DIRECTION', 'RECEPTION', 'HOUSEKEEPING'].includes(roleUpper)) {
+    if (roleUpper !== 'HOUSEKEEPING') {
       throw new ForbiddenException(
-        'Seules la Direction, la Réception ou l’équipe Ménage peuvent valider le nettoyage.',
+        'Seule l’équipe Ménage peut valider le nettoyage d’une chambre occupée.',
       );
     }
 

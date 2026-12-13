@@ -637,7 +637,7 @@ import { ReportInterventionModalComponent } from '../../shared/components/report
                       class="text-[11px] text-on-surface-variant font-medium mt-1"
                       data-testid="hint-cleaning-validation-reserved"
                     >
-                      La validation du ménage est réservée au Ménage ou à la Direction.
+                      La validation du ménage est réservée à l'équipe Ménage.
                     </p>
                   }
                 </div>
@@ -1378,12 +1378,12 @@ export class RoomsComponent implements OnInit {
   });
 
   /**
-   * Validation de propreté (CLEANING -> FREE) : réservée au Ménage et à la Direction.
-   * La Réception peut demander un ménage, mais plus annuler ni valider cette action.
+   * Validation de propreté (CLEANING -> FREE) : réservée à l'équipe Ménage.
+   * La Réception et la Direction signalent/demandent le ménage, mais ne nettoient pas.
    */
   readonly canValidateCleaning = computed(() => {
     const r = String(this.roomsService.currentRole() ?? '').toUpperCase();
-    return r === Role.DIRECTION || r === Role.HOUSEKEEPING || r === 'ADMIN' || r === 'MANAGER';
+    return r === Role.HOUSEKEEPING;
   });
 
   readonly dailyStaff: DailyStaffService | null = (() => {

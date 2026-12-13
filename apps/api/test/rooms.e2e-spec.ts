@@ -231,7 +231,7 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
       expect(response.body.status).toBe(RoomStatus.FREE);
     });
 
-    it('doit réserver la validation de propreté (CLEANING -> FREE) au Ménage et à la Direction : 403 pour RECEPTION, 200 pour les deux autres', async () => {
+    it('doit réserver la validation de propreté (CLEANING -> FREE) à l’équipe Ménage : 403 pour RECEPTION et DIRECTION, 200 pour HOUSEKEEPING', async () => {
       await prisma.room.update({
         where: { id: testRoomId },
         data: { status: 'CLEANING' },
@@ -244,22 +244,17 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
         .send({ status: RoomStatus.FREE, reason: 'Validation par la réception' })
         .expect(403);
 
-      const afterReception = await prisma.room.findUnique({ where: { id: testRoomId } });
-      expect(afterReception?.status).toBe('CLEANING');
-
-      // La Direction peut valider
-      const dirRes = await request(app.getHttpServer())
+      // La Direction se contente de signaler le ménage : elle ne valide pas la propreté
+      await request(app.getHttpServer())
         .patch(`/api/rooms/${testRoomId}/status`)
         .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
         .send({ status: RoomStatus.FREE, reason: 'Contrôle direction' })
-        .expect(200);
-      expect(dirRes.body.status).toBe(RoomStatus.FREE);
+        .expect(403);
+
+      const afterRefusals = await prisma.room.findUnique({ where: { id: testRoomId } });
+      expect(afterRefusals?.status).toBe('CLEANING');
 
       // Le Ménage peut valider
-      await prisma.room.update({
-        where: { id: testRoomId },
-        data: { status: 'CLEANING' },
-      });
       const hkRes = await request(app.getHttpServer())
         .patch(`/api/rooms/${testRoomId}/status`)
         .set('Authorization', `Bearer ${roleTokens[Role.HOUSEKEEPING]}`)
@@ -268,7 +263,7 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
       expect(hkRes.body.status).toBe(RoomStatus.FREE);
     });
 
-    it("doit interdire la validation de propreté par l'édition d'une chambre (PATCH /api/rooms/:id) pour RECEPTION", async () => {
+    it("doit interdire la validation de propreté par l'édition d'une chambre (PATCH /api/rooms/:id) pour RECEPTION et DIRECTION", async () => {
       await prisma.room.update({
         where: { id: testRoomId },
         data: { status: 'CLEANING' },
@@ -277,6 +272,12 @@ describe('API Chambres & Porte de Sécurité (E2E & Intégration)', () => {
       await request(app.getHttpServer())
         .patch(`/api/rooms/${testRoomId}`)
         .set('Authorization', `Bearer ${roleTokens[Role.RECEPTION]}`)
+        .send({ status: RoomStatus.FREE })
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .patch(`/api/rooms/${testRoomId}`)
+        .set('Authorization', `Bearer ${roleTokens[Role.DIRECTION]}`)
         .send({ status: RoomStatus.FREE })
         .expect(403);
 

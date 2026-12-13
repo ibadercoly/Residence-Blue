@@ -46,6 +46,7 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
   const baseURL = process.env['E2E_BASE_URL'] || 'http://127.0.0.1:4201';
   let headers: Record<string, string> = {};
   let dirUser: { email: string; password: string } | null = null;
+  let hkUser: { email: string; password: string } | null = null;
   let roomId = '';
   let roomNumber = '';
   let reservationId = '';
@@ -54,6 +55,7 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
 
   test.beforeAll(async ({ playwright }) => {
     dirUser = createE2eUser('DIRECTION');
+    hkUser = createE2eUser('HOUSEKEEPING');
     const req = await playwright.request.newContext({ baseURL });
     try {
       headers = await getApiAuthHeaders(req);
@@ -136,18 +138,18 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
             }
           }
         }
-        if (roomId) {
+        if (roomId && hkUser) {
+          // Seule l'équipe Ménage peut valider CLEANING -> FREE
+          const hkHeaders = await getApiAuthHeaders(req, hkUser.email, hkUser.password);
           await req.patch(`/api/rooms/${roomId}/status`, {
-            headers: dirHeaders,
+            headers: hkHeaders,
             data: { status: 'FREE', reason: 'Nettoyage E2E' },
           });
         }
       }
     } finally {
       await req.dispose();
-      if (dirUser) {
-        deleteE2eUsers([dirUser.email]);
-      }
+      deleteE2eUsers([dirUser?.email ?? '', hkUser?.email ?? '']);
     }
   });
 
@@ -236,13 +238,11 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
     }
   });
 
-  test('3. Planning -> Check-out (Parti gris clair) puis Ménage conserve Marquer propre (CLEANING -> FREE)', async ({
+  test('3. Planning -> Check-out (Parti gris clair) : la chambre passe CLEANING et la Réception ne peut pas valider la propreté', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    // Depuis la vérification de l'interface Ménage, la validation CLEANING -> FREE est
-    // réservée au Ménage et à la Direction : ce scénario valide donc le nettoyage en Direction.
-    await loginViaUi(page, dirUser!.email, dirUser!.password);
+    await loginViaUi(page);
 
     await page.goto('/planning', { waitUntil: 'domcontentloaded' });
     const bar = page.getByTestId(`res-bar-${reservationId}`);
@@ -270,16 +270,15 @@ test.describe('Sécurisation du workflow Check-out (Facturation / Chambres / Pla
     await expect(bar).toHaveClass(/bg-slate-200/);
     await expect(bar.getByTestId('res-bar-parti-badge')).toContainText('Parti');
 
-    // Vérifier que la chambre est passée en CLEANING (badge « Libre » bleu) puis que le bouton « Ménage »
-    // valide le nettoyage : la pastille redevient verte (CLEANING -> FREE).
+    // Vérifier que la chambre est passée en CLEANING (badge « Libre » bleu) et que la Réception
+    // est en lecture seule : la validation CLEANING -> FREE est réservée à l'équipe Ménage.
     await page.goto('/chambres', { waitUntil: 'domcontentloaded' });
     const occupancyBadge = page.getByTestId(`room-occupation-badge-${roomNumber}`);
     await expect(occupancyBadge).toHaveAttribute('data-cleanliness', 'dirty', { timeout: 15000 });
-    const markCleanBtn = page.getByTestId(`action-btn-mark-clean-${roomNumber}`);
-    await expect(markCleanBtn).toBeVisible({ timeout: 15000 });
-    await expect(markCleanBtn).toContainText('Ménage');
-    await markCleanBtn.click();
-    await expect(occupancyBadge).toContainText('Libre', { timeout: 15000 });
-    await expect(occupancyBadge).toHaveAttribute('data-cleanliness', 'clean', { timeout: 15000 });
+    await expect(page.getByTestId(`action-btn-mark-clean-${roomNumber}`)).toHaveCount(0);
+    await expect(page.getByTestId(`room-cleaning-waiting-${roomNumber}`)).toContainText(
+      'En attente du Ménage',
+    );
+    await expect(page.getByTestId(`action-btn-request-cleaning-${roomNumber}`)).toHaveCount(0);
   });
 });

@@ -437,7 +437,8 @@ export class RoomsController {
 
   /**
    * Valide que le ménage d'une chambre occupée demandée par la Réception est terminé.
-   * La chambre conserve le statut OCCUPIED. Habilité pour HOUSEKEEPING, RECEPTION et DIRECTION.
+   * La chambre conserve le statut OCCUPIED. Habilité exclusivement pour HOUSEKEEPING :
+   * la Direction et la Réception se contentent de demander ou d'annuler le ménage.
    */
   @AllowDeferredRoles()
   @Post(':id/stay-cleaning/complete')

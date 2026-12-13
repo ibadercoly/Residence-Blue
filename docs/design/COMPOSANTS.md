@@ -152,7 +152,7 @@ Ce document répertorie l'ensemble des composants d'interface utilisateur à dé
 
 ### 5.5. `RoomCardComponent`
 - **Rôle :** Carte d'état d'une chambre (Numéro, Nom poétique, Catégorie, Étage, Statut ménage/occupation, Tarif nuitée).
-- **Distinction occupation / propreté (écran Chambres) :** badge « Libre » **vert** si la chambre est libre et propre (`FREE`), badge « Libre » **bleu** si elle est libre mais en attente de ménage (`CLEANING`), badge « Occupée » ambre si un client est présent (`OCCUPIED`). Un bouton d'action « Ménage » est disponible sur les chambres libres : il signale une chambre propre comme à nettoyer, ou valide le ménage d'une chambre sale. La **validation de propreté** (`CLEANING` → `FREE`) est réservée au **Ménage** et à la **Direction** ; la Réception ne voit qu'un état en lecture seule « En attente du Ménage ». Aucun bouton Check-in / Check-out n'est présent sur cette carte : ces actions restent centralisées dans le Planning.
+- **Distinction occupation / propreté (écran Chambres) :** badge « Libre » **vert** si la chambre est libre et propre (`FREE`), badge « Libre » **bleu** si elle est libre mais en attente de ménage (`CLEANING`), badge « Occupée » ambre si un client est présent (`OCCUPIED`). Une action « Signaler à nettoyer » est disponible sur les chambres libres : elle transmet la demande à l'équipe Ménage (la chambre passe en `CLEANING`). La **validation de propreté** (`CLEANING` → `FREE`) est réservée à l'**équipe Ménage** ; la Réception et la Direction voient un état en lecture seule « En attente du Ménage ». Aucun bouton Check-in / Check-out n'est présent sur cette carte : ces actions restent centralisées dans le Planning.
 - **Écrans l'utilisant :** 01, 02 (vue compacte), 04 (sélection radio), 05.
 
 ---

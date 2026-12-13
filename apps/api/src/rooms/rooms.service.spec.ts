@@ -113,7 +113,7 @@ describe('RoomsService (Tests Unitaires Métier)', () => {
       );
     });
 
-    it('doit REFUSER (403) la validation de propreté CLEANING -> FREE pour RECEPTION (exclusivité Ménage / Direction)', async () => {
+    it('doit REFUSER (403) la validation de propreté CLEANING -> FREE pour RECEPTION (exclusivité de l’équipe Ménage)', async () => {
       mockPrisma.room.findUnique.mockResolvedValueOnce({
         ...sampleRoom,
         status: RoomStatus.CLEANING,
@@ -130,23 +130,38 @@ describe('RoomsService (Tests Unitaires Métier)', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('doit autoriser la Direction à valider la propreté (CLEANING -> FREE)', async () => {
+    it('doit REFUSER (403) la validation de propreté à la Direction : seul le Ménage nettoie (CLEANING -> FREE)', async () => {
       mockPrisma.room.findUnique.mockResolvedValueOnce({
         ...sampleRoom,
         status: RoomStatus.CLEANING,
       });
-      mockPrisma.room.update.mockResolvedValueOnce({
+
+      await expect(
+        service.updateStatus(
+          sampleRoom.id,
+          { status: RoomStatus.FREE, reason: 'Contrôle direction' },
+          Role.DIRECTION,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('doit autoriser la Direction à signaler une chambre à nettoyer (FREE -> CLEANING)', async () => {
+      mockPrisma.room.findUnique.mockResolvedValueOnce({
         ...sampleRoom,
         status: RoomStatus.FREE,
+      });
+      mockPrisma.room.update.mockResolvedValueOnce({
+        ...sampleRoom,
+        status: RoomStatus.CLEANING,
       });
 
       const updated = await service.updateStatus(
         sampleRoom.id,
-        { status: RoomStatus.FREE, reason: 'Contrôle direction' },
+        { status: RoomStatus.CLEANING, reason: 'À nettoyer' },
         Role.DIRECTION,
       );
 
-      expect(updated.status).toBe(RoomStatus.FREE);
+      expect(updated.status).toBe(RoomStatus.CLEANING);
     });
 
     it('doit REFUSER (403) le check-in direct (FREE -> OCCUPIED) hors Planning même pour DIRECTION', async () => {
@@ -281,6 +296,15 @@ describe('RoomsService (Tests Unitaires Métier)', () => {
       expect(done.status).toBe('OCCUPIED');
       expect(done.stayCleaningRequested).toBe(false);
       expect(done.stayCleaningCompletedAt).toBeTruthy();
+    });
+
+    it('refuse completeStayCleaning à la Direction et à la Réception : seule l’équipe Ménage nettoie', async () => {
+      await expect(
+        service.completeStayCleaning(sampleRoom.id, Role.DIRECTION, 'dir-1'),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.completeStayCleaning(sampleRoom.id, Role.RECEPTION, 'rec-1'),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

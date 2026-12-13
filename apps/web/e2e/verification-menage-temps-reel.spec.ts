@@ -100,7 +100,7 @@ test.describe('Ménage — temps réel SSE entre Réception et Ménage', () => {
       await cardA.locator('[data-testid="action-btn-request-cleaning-101"]').click();
       await expect(badgeA).toHaveAttribute('data-cleanliness', 'dirty');
 
-      // --- A : la Réception ne peut pas valider la propreté : action réservée au Ménage / Direction ---
+      // --- A : la Réception ne peut pas valider la propreté : action réservée à l'équipe Ménage ---
       await expect(cardA.locator('[data-testid="action-btn-mark-clean-101"]')).toHaveCount(0);
       await expect(cardA.locator('[data-testid="room-cleaning-waiting-101"]')).toBeVisible();
       await expect(cardA.locator('[data-testid="room-cleaning-waiting-101"]')).toContainText(

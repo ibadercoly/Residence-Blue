@@ -175,11 +175,19 @@ describe('Ménage en séjour sur chambre occupée (Choix 1 + SSE) (e2e)', () => 
       const hkPayload = await readUntil(hkReader, '"stayCleaningRequested":true');
       expect(hkPayload).toContain(testRoomId);
 
-      // 6. MAINTENANCE / CUISINIER refusés sur complete (403)
+      // 6. MAINTENANCE / CUISINIER / DIRECTION / RECEPTION refusés sur complete (403) :
+      // seule l'équipe Ménage valide le nettoyage d'une chambre occupée.
       await request(app.getHttpServer())
         .post(`/api/rooms/${testRoomId}/stay-cleaning/complete`)
         .set('Authorization', `Bearer ${roleTokens['MAINTENANCE'].token}`)
         .expect(403);
+
+      for (const role of ['DIRECTION', 'RECEPTION'] as const) {
+        await request(app.getHttpServer())
+          .post(`/api/rooms/${testRoomId}/stay-cleaning/complete`)
+          .set('Authorization', `Bearer ${roleTokens[role].token}`)
+          .expect(403);
+      }
 
       // 7. HOUSEKEEPING valide le nettoyage ("J'ai nettoyé") -> chambre reste OCCUPIED !
       const doneKey = `stay-done-${Date.now()}`;
