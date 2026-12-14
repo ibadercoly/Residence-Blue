@@ -11,8 +11,9 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { Role } from '@residence-blue/shared';
 import { Acces } from '../common/decorators/acces.decorator';
 import { AlwaysAvailable } from '../common/decorators/always-available.decorator';
@@ -25,7 +26,9 @@ import {
   RefuseReplacementDto,
   UpdateShiftDto,
 } from './dto/shifts.dto';
+import { StaffHoursExportQueryDto } from './dto/staff-hours-export.dto';
 import { ShiftsService } from './shifts.service';
+import { StaffHoursExportService } from './staff-hours-export.service';
 
 @Controller('shifts')
 @AlwaysAvailable()
@@ -33,6 +36,7 @@ export class ShiftsController {
   constructor(
     private readonly shiftsService: ShiftsService,
     private readonly notifications: NotificationsService,
+    private readonly staffHoursExport: StaffHoursExportService,
   ) {}
 
   private extractIp(req: Request): string | null {
@@ -41,6 +45,40 @@ export class ShiftsController {
       return forwarded.split(',')[0].trim();
     }
     return req.ip || null;
+  }
+
+  /**
+   * Export PDF des heures du personnel sur une période (DIRECTION uniquement).
+   * `from` et `to` sont obligatoires (YYYY-MM-DD, 31 jours maximum).
+   */
+  @Get('staff-hours/export')
+  @Roles(Role.DIRECTION)
+  async exportStaffHoursPdf(
+    @Query() query: StaffHoursExportQueryDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const user = (req as any)?.user as
+      | { id?: string; role?: string }
+      | undefined;
+    const file = await this.staffHoursExport.generatePdf(query, {
+      userId: user?.id,
+      actorRole: user?.role,
+      ip: this.extractIp(req) || undefined,
+    });
+
+    // Même convention que les exports Rapports : fetch() en octet-stream évite
+    // l'interception de l'en-tête `attachment` par les gestionnaires de téléchargement.
+    const rawStreamMode = req.headers?.accept === 'application/octet-stream';
+    res.setHeader('Content-Type', rawStreamMode ? 'application/octet-stream' : file.contentType);
+    if (rawStreamMode) {
+      res.setHeader('X-Export-Filename', file.fileName);
+    } else {
+      res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    }
+    res.setHeader('Content-Length', String(file.buffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(file.buffer);
   }
 
   /** Liste des horaires types actifs (lecture pour tous les rôles actifs). */

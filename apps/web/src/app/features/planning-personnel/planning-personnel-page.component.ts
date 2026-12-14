@@ -352,6 +352,17 @@ const MONTHS_FULL_FR = [
         </div>
       }
 
+      @if (staffHoursExportError(); as exportError) {
+        <div
+          role="alert"
+          data-testid="staff-hours-export-error"
+          class="flex items-center gap-3 rounded-2xl border border-rose-300 bg-rose-50 px-5 py-4 text-[18px] font-bold text-rose-950"
+        >
+          <span class="material-symbols-outlined text-[24px] text-rose-800 shrink-0" aria-hidden="true">picture_as_pdf</span>
+          <span>{{ exportError }}</span>
+        </div>
+      }
+
       <!-- Notifications récentes du planning -->
       @if (notifications().length > 0) {
         <section
@@ -707,9 +718,25 @@ const MONTHS_FULL_FR = [
                   </div>
                 </div>
 
-                <!-- Droite : Bouton principal d'action (Direction uniquement) -->
+                <!-- Droite : Actions Direction (export PDF + planification) -->
                 @if (isDirector()) {
-                  <div class="team-header-action">
+                  <div class="team-header-action inline-flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      (click)="exportStaffHoursPdf()"
+                      [disabled]="exportingStaffHoursPdf() || !isOnline()"
+                      data-testid="btn-export-staff-hours-pdf"
+                      aria-label="Exporter les heures du personnel en PDF pour la semaine affichée"
+                      class="inline-flex min-h-[48px] h-12 items-center justify-center gap-1.5 rounded-[14px] border border-outline-variant/60 bg-surface-container-lowest px-4 text-[18px] font-bold text-on-surface hover:bg-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <span class="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">
+                        {{ exportingStaffHoursPdf() ? 'hourglass_top' : 'picture_as_pdf' }}
+                      </span>
+                      <span class="hidden min-[800px]:inline whitespace-nowrap">
+                        {{ exportingStaffHoursPdf() ? 'Génération...' : 'Exporter PDF' }}
+                      </span>
+                    </button>
+
                     <button
                       type="button"
                       (click)="openCreateShiftModal()"
@@ -1250,6 +1277,8 @@ export class PlanningPersonnelPageComponent implements OnInit {
   readonly colleagues = this.shiftsService.colleagues;
   readonly notifications = this.shiftsService.shiftNotifications;
   readonly pendingDirection = this.shiftsService.pendingDirectionRequests;
+  readonly exportingStaffHoursPdf = this.shiftsService.exportingStaffHoursPdf;
+  readonly staffHoursExportError = this.shiftsService.staffHoursExportError;
 
   readonly myShifts = computed(() => this.shiftsService.myShiftsData()?.shifts ?? []);
   readonly outgoingRequests = computed(
@@ -1503,6 +1532,14 @@ export class PlanningPersonnelPageComponent implements OnInit {
     if (this.weekStartKey() === target) return;
     this.weekStartKey.set(target);
     void this.loadWeekGlobalShifts();
+  }
+
+  /** Export PDF des heures du personnel pour la semaine affichée (Direction uniquement). */
+  exportStaffHoursPdf(): void {
+    if (!this.isDirector() || this.exportingStaffHoursPdf()) return;
+    const from = this.weekStartKey();
+    const to = addDaysToDateKey(from, 6);
+    void this.shiftsService.downloadStaffHoursPdf(from, to);
   }
 
   setRoleFilter(role: string): void {

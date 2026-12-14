@@ -44,6 +44,110 @@ export class ShiftsService {
   readonly saving = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
   readonly successMessage = signal<string | null>(null);
+  readonly exportingStaffHoursPdf = signal<boolean>(false);
+  readonly staffHoursExportError = signal<string | null>(null);
+
+  clearStaffHoursExportError(): void {
+    this.staffHoursExportError.set(null);
+  }
+
+  /**
+   * Télécharge l'export PDF des heures du personnel sur une période (Direction uniquement).
+   * L'export est généré par le serveur : il est indisponible hors ligne.
+   */
+  async downloadStaffHoursPdf(from: string, to: string): Promise<void> {
+    if (this.exportingStaffHoursPdf()) return;
+
+    this.staffHoursExportError.set(null);
+
+    if (this.networkService && !this.networkService.isOnline()) {
+      this.staffHoursExportError.set(
+        'L’export PDF des heures du personnel nécessite une connexion au serveur.',
+      );
+      return;
+    }
+
+    if (!this.authService) {
+      this.staffHoursExportError.set('Service d’authentification indisponible.');
+      return;
+    }
+
+    this.exportingStaffHoursPdf.set(true);
+    try {
+      const params = new URLSearchParams({ from, to });
+      const token = this.authService.getAccessToken?.() ?? null;
+      const headers: Record<string, string> = {
+        Accept: 'application/octet-stream',
+        'ngsw-bypass': 'true',
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
+      const res = await this.authService.authenticatedFetch(
+        `/api/shifts/staff-hours/export?${params.toString()}`,
+        {
+          method: 'GET',
+          headers,
+          credentials: 'include',
+          cache: 'no-store',
+        },
+      );
+
+      if (res.status === 403) {
+        this.staffHoursExportError.set(
+          'Export réservé à la Direction : vous n’avez pas les droits nécessaires.',
+        );
+        return;
+      }
+
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => null)) as
+          | { message?: string | string[] }
+          | null;
+        const message = Array.isArray(payload?.message)
+          ? payload?.message[0]
+          : payload?.message;
+        this.staffHoursExportError.set(
+          typeof message === 'string' && message.trim().length > 0
+            ? message
+            : 'Impossible de générer l’export PDF des heures pour cette période.',
+        );
+        return;
+      }
+
+      const buffer = await res.arrayBuffer();
+      if (buffer.byteLength === 0) {
+        this.staffHoursExportError.set('Le fichier PDF généré est vide.');
+        return;
+      }
+
+      const headerName = res.headers.get('X-Export-Filename')?.trim();
+      const fileName =
+        headerName && /^[a-zA-Z0-9_.-]+$/.test(headerName)
+          ? headerName
+          : `heures-personnel-${from}_${to}.pdf`;
+
+      if (typeof URL !== 'undefined' && typeof document !== 'undefined') {
+        const blob = new Blob([buffer], { type: 'application/pdf' });
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = fileName;
+        anchor.style.display = 'none';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+      }
+    } catch {
+      this.staffHoursExportError.set(
+        'Erreur réseau lors du téléchargement de l’export PDF des heures.',
+      );
+    } finally {
+      this.exportingStaffHoursPdf.set(false);
+    }
+  }
 
   private async cachePut(key: string, payload: unknown): Promise<void> {
     try {
