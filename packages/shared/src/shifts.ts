@@ -174,6 +174,32 @@ export function getWeekStartMondayKey(dateKey: string): string {
 }
 
 /**
+ * Durée d'un service en minutes.
+ * Si heureFin <= heureDebut (ex: 23:00 -> 07:00), le service se termine le lendemain.
+ */
+export function computeShiftDurationMinutes(heureDebut: string, heureFin: string): number {
+  if (!isValidHhMm(heureDebut) || !isValidHhMm(heureFin)) {
+    throw new Error(
+      `Horaire invalide: "${heureDebut}" - "${heureFin}". Format attendu HH:MM.`,
+    );
+  }
+  const startMin = parseTimeToMinutes(heureDebut);
+  let endMin = parseTimeToMinutes(heureFin);
+  if (endMin <= startMin) {
+    endMin += 24 * 60;
+  }
+  return endMin - startMin;
+}
+
+/** Formate une durée en minutes au format lisible français : "8 h", "7 h 30", "0 h". */
+export function formatDurationHoursMinutes(minutes: number): string {
+  const safe = Math.max(0, Math.round(Number.isFinite(minutes) ? minutes : 0));
+  const hours = Math.floor(safe / 60);
+  const mins = safe % 60;
+  return mins === 0 ? `${hours} h` : `${hours} h ${String(mins).padStart(2, '0')}`;
+}
+
+/**
  * Calcule les bornes absolues [startMs, endMs] d'un service dans Africa/Dakar (UTC+0).
  * Si heureFin <= heureDebut (ex: 23:00 -> 07:00), le service se termine le lendemain.
  */
@@ -186,15 +212,12 @@ export function computeShiftWindowMs(
     throw new Error(`Format de date invalide: "${dateKey}".`);
   }
   const startMin = parseTimeToMinutes(heureDebut);
-  let endMin = parseTimeToMinutes(heureFin);
-  if (endMin <= startMin) {
-    endMin += 24 * 60;
-  }
+  const durationMinutes = computeShiftDurationMinutes(heureDebut, heureFin);
   const [y, m, d] = dateKey.split('-').map(Number);
   const midnightMs = Date.UTC(y, m - 1, d, 0, 0, 0, 0);
   return {
     startMs: midnightMs + startMin * 60_000,
-    endMs: midnightMs + endMin * 60_000,
+    endMs: midnightMs + startMin * 60_000 + durationMinutes * 60_000,
   };
 }
 
